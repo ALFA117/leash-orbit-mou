@@ -18,8 +18,13 @@ jobs:
         with:
           targets: wasm32v1-none
       - uses: Swatinem/rust-cache@v2
+      # soroban-sdk 28 builds contracts only through stellar-cli; same version as scripts/run.sh expects.
+      - name: Install stellar-cli
+        run: |
+          curl -sSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz | tar xz -C /usr/local/bin stellar
+          stellar --version
       # channel-guard and channel-factory tests import the compiled channel and factory contracts.
-      - run: cargo build --locked --release --target wasm32v1-none -p channel -p channel-factory
+      - run: stellar contract build --locked
       - run: cargo test --locked --workspace
 
   client:
