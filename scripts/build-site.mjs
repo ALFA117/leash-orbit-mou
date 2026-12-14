@@ -20,6 +20,7 @@ writeFileSync(out + "index.html", html);
 
 for (const f of ["ambient.js", "proof.json", "icon.svg", "apple-icon.png", "og.png", "manifest.webmanifest"]) cpSync(root + "web/" + f, out + f);
 cpSync(root + "node_modules/motion/dist/motion.js", out + "vendor/motion.js");
+for (const f of ["demo.mp4", "demo-poster.jpg"]) if (existsSync(root + "docs/" + f)) cpSync(root + "docs/" + f, out + f);
 writeFileSync(out + "robots.txt", `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`);
 writeFileSync(out + "sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${SITE}/</loc></url></urlset>\n`);
 writeFileSync(out + "vercel.json", JSON.stringify({ cleanUrls: true, headers: [{ source: "/(.*)", headers: [{ key: "X-Content-Type-Options", value: "nosniff" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }] }] }, null, 2) + "\n");

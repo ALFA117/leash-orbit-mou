@@ -14,6 +14,8 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 - The 8 attacks were run again against testnet: still 8 of 8 blocked.
 - **Security:** the demo server listens on `127.0.0.1` only and refuses other sites (Origin check) and DNS rebinding (Host check), WebSocket included. Server-side cap on question length.
 - README: sequence diagram of the whole flow; the new testnet transactions.
+- **Demo video** (`docs/demo.mp4`, 1:38): a screen recording of the live demo on testnet with captions, also on the landing page. Only the one-minute refund wait is cut.
+- `SUBMISSION.md` with the DoraHacks text.
 
 ## Before the submission period
 

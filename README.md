@@ -6,6 +6,8 @@ Pepe is an AI agent that buys AI inference and pays for every token as it stream
 
 Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testnet today.
 
+**Demo video (1:38): [docs/demo.mp4](docs/demo.mp4)**, a screen recording of the live demo on testnet.
+
 **Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count and the 8 attacks with the errors they really returned, each with its stellar.expert link. The live demo signs with testnet keys, so it runs on your machine with the command below.
 
 ```bash
