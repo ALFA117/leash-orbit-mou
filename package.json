@@ -15,7 +15,8 @@
     "agent": "tsx src/agent/cli.ts",
     "demo": "tsx src/demo/server.ts",
     "attacks": "tsx src/demo/attacks-cli.ts",
-    "reclaim": "tsx src/agent/reclaim-cli.ts"
+    "reclaim": "tsx src/agent/reclaim-cli.ts",
+    "approve-provider": "tsx src/owner/approve-provider.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

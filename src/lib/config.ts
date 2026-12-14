@@ -23,6 +23,8 @@ export interface Deployment {
   agentRuleId: number;
   ownerRuleId: number;
   provider: string;
+  /** Second provider the owner approved later (pnpm approve-provider). */
+  provider2?: string;
   ownerPublicKey: string;
   agentPublicKey: string;
   dailyLimit: string;

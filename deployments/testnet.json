@@ -14,5 +14,6 @@
   "ownerPublicKey": "a72fc55e94f0e9e23e5b1216040a70713593e15904caa1c99cc65c13a5524706",
   "agentPublicKey": "d06921fcf0d594ef224f3e983aaf212f5b812d7fd64fad6a209b3f9d019f757e",
   "dailyLimit": "50000000",
-  "maxRefundWait": 120
+  "maxRefundWait": 120,
+  "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
 }

@@ -11,6 +11,8 @@ export interface Actors {
   /** The human acting through rule 0 (owner). */
   owner: SmartAccountAuth;
   provider: Keypair;
+  /** Second provider, if the owner approved one (pnpm approve-provider). */
+  provider2?: Keypair;
 }
 
 export function loadActors(): Actors {
@@ -31,5 +33,6 @@ export function loadActors(): Actors {
       signer: { secretHex: need(s, "OWNER_SECRET_HEX"), publicHex: dep.ownerPublicKey, verifier: dep.ed25519Verifier },
     },
     provider: Keypair.fromSecret(need(s, "PROVIDER_SECRET")),
+    provider2: dep.provider2 && s.PROVIDER2_SECRET ? Keypair.fromSecret(s.PROVIDER2_SECRET) : undefined,
   };
 }
