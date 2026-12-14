@@ -382,7 +382,11 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
       </div>
       <div data-live>
       <p class="say">Pick a question or write one, then press the yellow button.</p>
-      <div class="chips" role="group" aria-label="Example questions">
+      <div class="pick" id="prov-pick" hidden>
+        <p class="say" style="margin:0 0 8px;font-size:14px">Pay which provider? The owner approved both. One daily budget covers them together.</p>
+        <div class="chips" role="group" aria-label="Provider to pay" id="prov-chips"></div>
+      </div>
+      <div class="chips" role="group" aria-label="Example questions" id="q-chips">
         <button class="chip" type="button" aria-pressed="true">Why pay per token?</button>
         <button class="chip" type="button" aria-pressed="false">What is a payment channel?</button>
         <button class="chip" type="button" aria-pressed="false">Explain Stellar in one paragraph</button>
@@ -451,6 +455,9 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
         <h3 style="margin:20px 0 4px;font-size:18px">Provider vanished? Pepe gets it back</h3>
         <p class="say" style="margin:0 0 8px;font-size:14px">Pepe closes alone, the provider gets <span id="s-rc-wait">12</span> ledgers to cash the last voucher, then the rest goes back. Recorded on <span id="s-rc-date">–</span>: <b id="s-rc-back">–</b> USDC back to Pepe.</p>
         <ul class="list" id="s-rc-txs"><li><span class="sk"></span></li></ul>
+        <h3 style="margin:20px 0 4px;font-size:18px">The owner adds a provider</h3>
+        <p class="say" style="margin:0 0 8px;font-size:14px">Only the owner's key can change the allowlist (attack 05 shows Pepe trying). Pepe then paid Provider B <b id="s-pb-tokens">–</b> tokens from the same budget: spent today went from <span id="s-pb-before">–</span> to <span id="s-pb-after">–</span> of 5 USDC.</p>
+        <ul class="list" id="s-pb-txs"><li><span class="sk"></span></li></ul>
       </div>
       <div data-live>
       <div class="gauge"><span style="font-weight:800">Spent today</span><b id="spent"><span class="sk"></span></b></div>
@@ -576,18 +583,30 @@ const PROMPTS = [
   "Explain Stellar to a developer in one short paragraph.",
 ];
 const clearErr = () => { $("prompt-err").textContent = ""; $("prompt").removeAttribute("aria-invalid"); };
-document.querySelectorAll(".chip").forEach((c, i) => c.addEventListener("click", () => {
-  document.querySelectorAll(".chip").forEach((o) => o.setAttribute("aria-pressed", String(o === c)));
+document.querySelectorAll("#q-chips .chip").forEach((c, i) => c.addEventListener("click", () => {
+  document.querySelectorAll("#q-chips .chip").forEach((o) => o.setAttribute("aria-pressed", String(o === c)));
   $("prompt").value = PROMPTS[i]; $("prompt").focus(); clearErr();
 }));
 $("prompt").addEventListener("input", clearErr);
 
 /* ---------- state ---------- */
 let lastTxs = -1;
+let prov = "a";
+function renderProviders(list) {
+  if (!list || list.length < 2) return;
+  $("prov-pick").hidden = false;
+  if ($("prov-chips").children.length === list.length) {
+    [...$("prov-chips").children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.p === prov)));
+    return;
+  }
+  $("prov-chips").innerHTML = list.map((x) =>
+    `<button class="chip" type="button" data-p="${x.id}" aria-pressed="${x.id === prov}">${x.label} <span class="mono" style="font-size:12px">${short(x.address)}</span></button>`).join("");
+  $("prov-chips").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { prov = b.dataset.p; refresh(); }));
+}
 async function refresh() {
   let s;
   try {
-    const r = await fetch("/api/state");
+    const r = await fetch("/api/state?p=" + prov);
     if (!r.ok) throw new Error(`server answered ${r.status}`);
     s = await r.json();
   } catch (e) {
@@ -595,6 +614,7 @@ async function refresh() {
     wireAll();
     return;
   }
+  renderProviders(s.providers);
   const mock = /^mock/.test(s.llm);
   $("model").textContent = mock ? "mock text (no Claude key)" : s.llm.replace(/^claude:/, "");
   $("model-pill").classList.toggle("warn", mock);
@@ -655,7 +675,7 @@ $("ask-form").addEventListener("submit", (e) => {
   ["l-tokens", "l-vouchers"].forEach((id) => ($(id).textContent = "0")); $("l-paid").textContent = "0";
   setStatus($("status"), "Connecting to the provider…");
   let n = 0, tokens = 0, base = null;
-  const es = new EventSource("/api/ask?prompt=" + encodeURIComponent(prompt));
+  const es = new EventSource("/api/ask?p=" + prov + "&prompt=" + encodeURIComponent(prompt));
   es.addEventListener("info", (ev) => setStatus($("status"), JSON.parse(ev.data)));
   es.addEventListener("text", (ev) => {
     const sp = document.createElement("span"); sp.className = "tk"; sp.textContent = JSON.parse(ev.data);
@@ -689,7 +709,7 @@ $("close").addEventListener("click", async () => {
   const b = $("close"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
   setStatus($("close-status"), `${icon("loader")}<span>Sending the close transaction…</span>`);
   try {
-    const r = await fetch("/api/close", { method: "POST" }).then((x) => x.json());
+    const r = await fetch("/api/close?p=" + prov, { method: "POST" }).then((x) => x.json());
     if (r.error) throw new Error(r.error);
     setStatus($("close-status"), `${icon("check")}<span>Closed in ${link("tx", r.hash)}. The rest went back to Pepe.</span>`);
     toast("Channel settled on testnet. The rest went back to Pepe.");
@@ -705,7 +725,7 @@ $("close").addEventListener("click", async () => {
 $("reclaim").addEventListener("click", () => {
   const b = $("reclaim"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
   setStatus($("reclaim-status"), `${icon("loader")}<span>Starting the close…</span>`);
-  const es = new EventSource("/api/reclaim");
+  const es = new EventSource("/api/reclaim?p=" + prov);
   const end = () => { es.close(); b.disabled = false; b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-clock"); refresh(); };
   es.addEventListener("info", (ev) => {
     setStatus($("reclaim-status"), `${icon("loader")}<span></span>`);
@@ -770,6 +790,11 @@ async function renderStatic() {
   $("model").textContent = "recorded run";
   const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   $("r-date").textContent = day(r.date + "T12:00:00Z"); $("r-atk-date").textContent = day(p.recordedAt);
+  if (p.providerB) {
+    const b = p.providerB;
+    $("s-pb-tokens").textContent = b.tokens; $("s-pb-before").textContent = b.budgetBefore; $("s-pb-after").textContent = b.budgetAfter;
+    $("s-pb-txs").innerHTML = b.txs.map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
+  }
   if (p.reclaim) {
     const rc = p.reclaim;
     $("s-rc-wait").textContent = rc.waitLedgers; $("s-rc-date").textContent = day(rc.date + "T12:00:00Z"); $("s-rc-back").textContent = rc.refundedUsdc;

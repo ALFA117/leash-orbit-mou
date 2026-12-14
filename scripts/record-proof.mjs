@@ -39,6 +39,17 @@ const reclaim = {
     { label: "After 12 ledgers Pepe takes the 0.5 USDC back", hash: "2fa331ec156a4171cd9a44c88868226e5e24bb71f18359c69db5f14be5536daa" },
   ],
 };
-const proof = { recordedAt: new Date().toISOString(), dep, run, reclaim, attacks };
+// The owner approves a second provider; Pepe pays it from the same daily budget (2026-12-14).
+const providerB = {
+  date: "2026-12-14",
+  address: "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG",
+  tokens: 162, vouchers: 97, paidUsdc: "0.0162", budgetBefore: "2", budgetAfter: "2.5",
+  txs: [
+    { label: "The owner's key approves Provider B in channel-guard (set_providers)", hash: "c625d77015e062e2e64397a35fca536a37f513193daa5de290ccc61b8535f556" },
+    { label: "Pepe opens a 0.5 USDC channel to Provider B, same daily budget", hash: "709cf424212eecda4b364acc39f8b3d24d0cf22d40e50b1c6ba6064391f17789" },
+    { label: "Provider B settles with Pepe's last voucher", hash: "2f492d434793f4c7b4db3b969b9f5a4c7f5eedd435156d3aee7ebe62b904d781" },
+  ],
+};
+const proof = { recordedAt: new Date().toISOString(), dep, run, reclaim, providerB, attacks };
 writeFileSync(new URL("../web/proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
 console.log(`wrote web/proof.json (${attacks.filter((a) => a.blocked).length}/${attacks.length} blocked)`);

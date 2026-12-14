@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-14T05:42:58.671Z",
+  "recordedAt": "2026-12-14T19:10:27.363Z",
   "dep": {
     "network": "testnet",
     "rpcUrl": "https://soroban-testnet.stellar.org",
@@ -16,7 +16,8 @@
     "ownerPublicKey": "a72fc55e94f0e9e23e5b1216040a70713593e15904caa1c99cc65c13a5524706",
     "agentPublicKey": "d06921fcf0d594ef224f3e983aaf212f5b812d7fd64fad6a209b3f9d019f757e",
     "dailyLimit": "50000000",
-    "maxRefundWait": 120
+    "maxRefundWait": 120,
+    "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
   },
   "run": {
     "date": "2026-12-13",
@@ -63,6 +64,29 @@
       {
         "label": "After 12 ledgers Pepe takes the 0.5 USDC back",
         "hash": "2fa331ec156a4171cd9a44c88868226e5e24bb71f18359c69db5f14be5536daa"
+      }
+    ]
+  },
+  "providerB": {
+    "date": "2026-12-14",
+    "address": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG",
+    "tokens": 162,
+    "vouchers": 97,
+    "paidUsdc": "0.0162",
+    "budgetBefore": "2",
+    "budgetAfter": "2.5",
+    "txs": [
+      {
+        "label": "The owner's key approves Provider B in channel-guard (set_providers)",
+        "hash": "c625d77015e062e2e64397a35fca536a37f513193daa5de290ccc61b8535f556"
+      },
+      {
+        "label": "Pepe opens a 0.5 USDC channel to Provider B, same daily budget",
+        "hash": "709cf424212eecda4b364acc39f8b3d24d0cf22d40e50b1c6ba6064391f17789"
+      },
+      {
+        "label": "Provider B settles with Pepe's last voucher",
+        "hash": "2f492d434793f4c7b4db3b969b9f5a4c7f5eedd435156d3aee7ebe62b904d781"
       }
     ]
   },
