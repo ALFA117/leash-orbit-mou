@@ -14,12 +14,13 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 - The 8 attacks were run again against testnet: still 8 of 8 blocked.
 - **Security:** the demo server listens on `127.0.0.1` only and refuses other sites (Origin check) and DNS rebinding (Host check), WebSocket included. Server-side cap on question length.
 - README: sequence diagram of the whole flow; the new testnet transactions.
-- **Demo video** (`docs/demo.mp4`, 1:38): a screen recording of the live demo on testnet with captions, also on the landing page. Only the one-minute refund wait is cut.
+- **Demo video** (`docs/demo.mp4`): a screen recording of the live demo on testnet with captions, also on the landing page. Re-recorded the same day (1:47, uncut) to show the owner controls and the fair close. After recording, the owner's key set the limit back to 5 USDC ([`b11738b8…`](https://stellar.expert/explorer/testnet/tx/b11738b826d06a5179162422cf1ec77a998fa01178f4d983ebb6d069ee8b7945)).
 - `SUBMISSION.md` with the DoraHacks text.
 - **Fair close.** Each provider watches its channels and cashes the last voucher when Pepe starts a close. On testnet: 120 tokens, the provider cashed 0.012 USDC two ledgers after `close_start`, and the same close returned 0.488 to Pepe ([`722af75c…`](https://stellar.expert/explorer/testnet/tx/722af75c6d85fa837d607d35b22b2f6beea30ddd94b8ecad870ebf427f142d66)). Pepe's reclaim stops waiting as soon as the channel is empty.
 - **Owner controls on the demo page.** The owner's key changes the daily limit on-chain: 6 USDC ([`bacde5f3…`](https://stellar.expert/explorer/testnet/tx/bacde5f31e16142cccda8c85db0265d930c1c41b950a2cc03388ddcd14d2933b)), then back to 5 ([`836183e7…`](https://stellar.expert/explorer/testnet/tx/836183e7c4bab6c1c91ff91a5d7810d6dc9ebf33ed6f401787a22309f75b3a80)). "Try as Pepe" sends the same call with the agent key and is refused. The limit shown on the page is now read from the chain.
-- 11 more TypeScript tests (22 in total): the Host/Origin rule (now in `src/lib/same-site.ts`), when the provider cashes, and how errors are named.
+- 12 more TypeScript tests (23 in total, the last one for finding the `ant auth login` profile): the Host/Origin rule (now in `src/lib/same-site.ts`), when the provider cashes, and how errors are named.
 - The live demo serves the video and its poster (it returned 404 before).
+- **One command, verified from a clean clone.** `./scripts/run.sh` deployed a new copy on testnet, approved the second provider and started the demo; it then paid Provider B and blocked attack 01. Fixes found on the way: real Claude with an `ant auth login` profile, `~/.cargo/bin` found automatically, Rust and the Stellar CLI needed only on the first run, and stale local data moved aside on a redeploy.
 
 ## Before the submission period
 

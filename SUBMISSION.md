@@ -14,8 +14,8 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 
 - Code: https://github.com/ALFA117/leash-orbit-mou
 - Landing page with the recorded testnet run: https://leash-orbit-mou.vercel.app
-- Demo video: (upload `docs/demo.mp4` to YouTube or attach it, then paste the link here)
-- Run it: `./scripts/run.sh`, then open http://localhost:8787
+- Demo video (1:47, uncut, testnet): https://leash-orbit-mou.vercel.app/demo.mp4 (also `docs/demo.mp4`; upload it to YouTube if the form asks for a YouTube link)
+- Run it: `./scripts/run.sh`, then open http://localhost:8787. The first run deploys your own copy to testnet; we tested it from a clean clone.
 
 ## Description
 
@@ -35,7 +35,7 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 
 - Every number on the landing page links to its transaction on stellar.expert.
 - 8 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a forged voucher, a replayed voucher, and not paying. The contracts block 8 of 8.
-- Tests: 44 contract tests (16 for channel-guard, signed with real auth entries rather than `mock_all_auths`) and 22 TypeScript tests. CI runs them on every push.
+- Tests: 44 contract tests (16 for channel-guard, signed with real auth entries rather than `mock_all_auths`) and 23 TypeScript tests. CI runs them on every push.
 
 **Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Claude as the LLM (labeled mock text when no credentials are set).
 
@@ -47,7 +47,8 @@ The work began on 2026-12-13, before the period opened. [CHANGELOG.md](CHANGELOG
 - the second provider approved by the owner, paid from the shared budget, with its own vouchers;
 - the provider's watcher, which cashes the last voucher when Pepe closes alone (fair to both sides);
 - owner controls on the page: the owner's key changes the daily limit and Pepe's key is refused;
-- 11 more TypeScript tests (22 in total);
+- 12 more TypeScript tests (23 in total);
+- one-command run verified from a clean clone, with fixes for real Claude through `ant auth login` and for Rust not being on PATH;
 - a new attack run, 8 of 8 blocked;
 - CI on GitHub Actions;
 - security hardening of the demo server: localhost only, plus Host and Origin checks;

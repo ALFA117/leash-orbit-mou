@@ -6,7 +6,7 @@ Pepe is an AI agent that buys AI inference and pays for every token as it stream
 
 Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testnet today.
 
-**Demo video (1:38): [docs/demo.mp4](docs/demo.mp4)**, a screen recording of the live demo on testnet.
+**Demo video (1:47): [docs/demo.mp4](docs/demo.mp4)**, an uncut screen recording of the live demo on testnet.
 
 **Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count and the 8 attacks with the errors they really returned, each with its stellar.expert link. The live demo signs with testnet keys, so it runs on your machine with the command below.
 
@@ -122,7 +122,9 @@ On the agent side, the tests also show Pepe refusing to sign when a provider cla
 ./scripts/run.sh
 ```
 
-It needs Node 22.12+ with pnpm, Stellar CLI 30+, and Rust with `wasm32v1-none`. If `.env.testnet` is missing, the script deploys your own copy of every contract to testnet (friendbot funds the identities, and USDC comes from a swap on the testnet DEX). Then it starts the demo at http://localhost:8787. For real model output, run `ant auth login` or set `ANTHROPIC_API_KEY`. Without them the provider uses a mock LLM and labels it in every answer.
+It needs Node 22.12+ with pnpm. The first run also needs Stellar CLI 30+ and Rust with `wasm32v1-none`, because it deploys your own copy of every contract to testnet: friendbot funds the identities, USDC comes from a swap on the testnet DEX, Pepe's account gets 10 USDC, and the owner approves a second provider. Later runs only start the demo at http://localhost:8787. For real model output, run `ant auth login` or set `ANTHROPIC_API_KEY`. Without them the provider uses a mock LLM and labels it in every answer.
+
+We tested this from a clean clone on 2026-12-14. One command deployed a new account ([`CCPCGEZQ…`](https://stellar.expert/explorer/testnet/contract/CCPCGEZQSXP3X7QIB7U6LCTXJIGNLNJS4Q5BPOIH547MKULB7QDAA2CJ)), had the owner approve the second provider ([`e532f247…`](https://stellar.expert/explorer/testnet/tx/e532f2475ae70ef1614e999a9297430e19a7f2e5ea296fd62affaca7c05c7dba)), paid Provider B 40 tokens with 26 vouchers, and blocked attack 01 with `#4104`.
 
 **Fair close.** Each provider watches the channels it holds vouchers for. When Pepe starts a close, the provider cashes the last voucher during the 12-ledger window. The same call sends Pepe the rest, so nobody waits and nobody loses money.
 
@@ -134,7 +136,7 @@ It needs Node 22.12+ with pnpm, Stellar CLI 30+, and Rust with `wasm32v1-none`. 
 
 **Landing page.** `node scripts/record-proof.mjs` runs the 8 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
-More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (44, including 16 for channel-guard with real auth entries) and `pnpm test` (22).
+More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (44, including 16 for channel-guard with real auth entries) and `pnpm test` (23).
 
 ## Honest notes
 
@@ -202,6 +204,9 @@ States never rely on color alone: every state also has an SVG icon and text.
 
 ## FIX_NOTES
 
+- `ant auth login` alone did not switch the provider to Claude: the code looked only at environment variables. It now also finds the saved profile (`hasClaudeCredentials`, tested).
+- `run.sh` stopped with "missing: cargo" when rustup's `~/.cargo/bin` was not on PATH. Both scripts now add it, and only the first run, which deploys, asks for Rust and the Stellar CLI.
+- A fresh deployment now approves the second provider itself. It moves the old `data/` folder aside, because channels saved for an earlier deployment belong to another account.
 - When Pepe closed a channel alone, the provider lost what Pepe owed it, because nothing cashed the last voucher during the waiting period. Each provider now watches its channels and cashes in time (`Provider.watch`, decided by `shouldCash`, both tested).
 - The live demo asked for `/demo-poster.jpg`, which it did not serve (404). The poster and the video are now on the server's fixed list.
 - The demo server signs with Pepe's testnet keys, but it listened on every network interface and answered any website. It now listens on `127.0.0.1` only (set `HOST` to change that). It refuses requests whose `Host` is not local (DNS rebinding) or whose `Origin` is another site (CSRF), WebSocket upgrades included. Questions are capped at 500 characters on the server too.

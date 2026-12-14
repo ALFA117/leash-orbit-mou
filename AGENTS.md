@@ -18,7 +18,7 @@ For real model output, set `ANTHROPIC_API_KEY` (or run `ant auth login`); otherw
 | Command | What it does |
 |---|---|
 | `cargo test --workspace` | 44 contract tests, 16 of them for channel-guard (real auth entries, no `mock_all_auths`) |
-| `pnpm test` | 22 TypeScript tests: voucher binding, Pepe against a dishonest provider, the demo's Host/Origin rule, when the provider cashes, how errors are named |
+| `pnpm test` | 23 TypeScript tests: voucher binding, Pepe against a dishonest provider, the demo's Host/Origin rule, when the provider cashes, how errors are named |
 | `pnpm typecheck` | strict TypeScript |
 | `pnpm provider` | provider only, WebSocket on `PORT` (8787) |
 | `pnpm agent "prompt"` | Pepe asks the running provider and pays per token |
