@@ -9,7 +9,9 @@ const dep = loadDeployment();
 const provider = new Provider(dep, Keypair.fromSecret(need(loadSecrets(), "PROVIDER_SECRET")), {
   onVoucher: (v, tokens) => console.log(`voucher +${tokens} tok  total ${Number(v.amount) / 1e7} USDC  ${v.channel.slice(0, 8)}…`),
   onReject: (ch, reason) => console.log(`rejected ${ch.slice(0, 8)}…: ${reason}`),
+  onCashed: (ch, amount, tx) => console.log(`Pepe started a close on ${ch.slice(0, 8)}…: cashed ${Number(amount) / 1e7} USDC in ${tx.hash}`),
 });
+provider.watch();
 
 const port = Number(process.env.PORT ?? 8787);
 const http = createServer(async (req, res) => {

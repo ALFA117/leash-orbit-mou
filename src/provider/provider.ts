@@ -25,11 +25,27 @@ interface ChannelBook {
   state: ChannelState;
   best?: Voucher;
   busy: boolean;
+  cashing?: boolean;
+}
+
+/**
+ * The provider's protection when Pepe closes a channel alone: during the refund
+ * waiting period, cash the best voucher if it pays more than what was already
+ * withdrawn. After the waiting period Pepe can refund everything, so it is too late.
+ */
+export function shouldCash(
+  state: Pick<ChannelState, "withdrawn" | "closeEffectiveAt">,
+  best: Pick<Voucher, "amount"> | undefined,
+  ledger: number,
+): boolean {
+  return !!best && state.closeEffectiveAt !== undefined && ledger < state.closeEffectiveAt && best.amount > state.withdrawn;
 }
 
 export interface ProviderEvents {
   onVoucher?(v: Voucher, tokens: number): void;
   onReject?(channel: string, reason: string): void;
+  /** The watcher saw Pepe start a close and cashed the best voucher in time. */
+  onCashed?(channel: string, amount: bigint, tx: TxResult): void;
 }
 
 export class Provider {
@@ -191,6 +207,34 @@ export class Provider {
     if (!v) throw new Error("no voucher for this channel");
     const tx = await settleWith(this.sb, method, v);
     return tx;
+  }
+
+  /**
+   * Watches every channel this provider holds a voucher for. When Pepe starts a
+   * close (close_start), the provider has the refund waiting period to cash its
+   * best voucher; this does it automatically. Returns a function that stops it.
+   */
+  watch(intervalMs = 5_000): () => void {
+    const tick = async () => {
+      const books = [...this.books.values()].filter((b) => b.best && !b.cashing);
+      if (!books.length) return;
+      const { sequence } = await this.sb.server.getLatestLedger();
+      for (const b of books) {
+        try {
+          const state = await readChannel(this.sb, b.state.channel);
+          if (!shouldCash(state, b.best, sequence)) continue;
+          b.cashing = true;
+          const tx = await settleWith(this.sb, "close", b.best!);
+          this.events.onCashed?.(b.state.channel, b.best!.amount - state.withdrawn, tx);
+        } catch {
+          /* channel gone or a transient RPC error: try again next tick */
+        } finally {
+          b.cashing = false;
+        }
+      }
+    };
+    const id = setInterval(() => void tick().catch(() => {}), intervalMs);
+    return () => clearInterval(id);
   }
 
   private load(): void {

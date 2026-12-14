@@ -40,7 +40,8 @@ export interface AskResult {
 export interface ReclaimResult {
   channel: string;
   closeTx?: string;
-  refundTx: string;
+  /** Missing when the provider closed the channel first, which already sent Pepe the rest. */
+  refundTx?: string;
   /** What came back to Pepe's account. */
   refunded: bigint;
   /** What the provider cashed during the waiting period (0 if it never showed up). */
@@ -116,19 +117,27 @@ export class Pepe {
       st = await readChannel(this.a.sb, c.channel);
       log(`close started in ${closeTx}; the provider has ${st.refundWaitingPeriod} ledgers to cash Pepe's last voucher`);
     }
-    const at = st.closeEffectiveAt!;
     for (;;) {
       const { sequence } = await this.a.sb.server.getLatestLedger();
+      st = await readChannel(this.a.sb, c.channel);
+      if (st.balance === 0n) {
+        log(`the provider cashed its last voucher (${Number(st.withdrawn - withdrawnBefore) / 1e7} USDC) and the close sent the rest to Pepe`);
+        break;
+      }
+      const at = st.closeEffectiveAt!;
       if (sequence >= at) break;
       log(`waiting: ledger ${sequence} of ${at} (${at - sequence} left, about ${(at - sequence) * 5} s)`);
       await new Promise((r) => setTimeout(r, pollMs));
     }
-    log("waiting period over: taking the rest back");
-    const refundTx = (await refund(this.a.sb, this.a.agent, c.channel)).hash;
+    let refundTx: string | undefined;
+    if (st.balance > 0n) {
+      log("waiting period over: taking the rest back");
+      refundTx = (await refund(this.a.sb, this.a.agent, c.channel)).hash;
+    }
     const after = await balanceOf();
     const end = await readChannel(this.a.sb, c.channel);
     const refunded = after - before;
-    log(`refund in ${refundTx}: ${Number(refunded) / 1e7} USDC back in Pepe's account`);
+    log(`${Number(refunded) / 1e7} USDC back in Pepe's account${refundTx ? ` (refund ${refundTx})` : ""}`);
     return { channel: c.channel, closeTx, refundTx, refunded, providerTook: end.withdrawn - withdrawnBefore };
   }
 
