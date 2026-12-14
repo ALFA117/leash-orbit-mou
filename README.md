@@ -98,7 +98,7 @@ The demo page (`web/index.html`) uses a bento grid with a brutalist style: thick
 | Before | After |
 |---|---|
 | ![before](docs/design/before-desktop.jpg) | ![after](docs/design/after-desktop.jpg) |
-| ![before, 380 px](docs/design/before-380.jpg) | ![after, 380 px](docs/design/after-380.jpg) |
+| ![before, 380 px](docs/design/before-380.jpg) | ![after, 380 px](docs/design/after-380-ask.jpg) |
 
 **Palette. Each color has one meaning and is never used as decoration.**
 
@@ -112,21 +112,29 @@ The demo page (`web/index.html`) uses a bento grid with a brutalist style: thick
 
 States never rely on color alone: every state also has an SVG icon and text.
 
+**Type.** Archivo 900 for headlines (uppercase, tight tracking), Space Mono for numbers, amounts and ids.
+
 **Bento grid.** Six columns on desktop, two on tablet, one on mobile. Mobile shows the blocks in order of importance.
-- Row 1: title with an SVG illustration (4 columns) and the status block (2).
-- Main block: Ask Pepe (4×2), with the off-chain and on-chain counters next to it (2 each).
-- Then: the leash (3) and the attacks (3); three short how-it-works blocks (2 each); transactions and contracts (3 each).
+- A black hero (6 columns): the headline with a yellow "leash" highlight, a slowly orbiting SVG illustration, and three numbered stickers (lock once, pay per token, settle once).
+- The main block, Ask Pepe (4×2): three example questions, the big yellow button, a live counter for this answer, and the answer itself.
+- Next to it, a split block (2×2): vouchers signed off-chain (green) against on-chain transactions (blue).
+- A full-width black strip with the live feed of vouchers as Pepe signs them.
+- The leash (2): its four rules, the daily budget meter and the cash-out button.
+- The attacks (4): eight numbered cards that take a BLOCKED stamp, plus a blocked-of-run score.
+- Transactions and contracts (3 each).
 
 **Flow before → after.**
 - Before, 11 actions to see everything: ask (1 click), scroll down, then 8 separate attack clicks, then scroll back up to close.
-- After, 3 actions: *Ask and pay*, *Run all 8 attacks*, *Provider cashes out*. Each attack can still be run alone by tapping it.
+- After, 3 actions: *Ask and pay*, *Run all 8 attacks*, *Provider cashes out*. The example questions save typing, and each attack can still be run alone by tapping it.
 
 ## FIX_NOTES
 
 - The entrance animation only moves the blocks and never hides them: when the browser pauses animations in a background tab, the content stays visible.
 - The attack labels went from 11 px to 12 px, the minimum.
 - The data blocks show skeletons while loading. A failed state request shows the cause and a Retry button. The answer area explains what will appear before the first question.
-- The mock LLM is named in the status block, not only inside the answer text.
+- The mock LLM is named in a yellow pill at the top, not only inside the answer text.
+- The attack score counts blocked attacks out of the ones that have run, not out of eight, so one run never looks like seven leaks.
+- The illustration is hidden on phones so the main action stays near the top.
 
 **Two-minute phone check.** Open the demo from the phone on the same network (`http://<your-mac-ip>:8787`).
 1. There is no sideways scroll.
