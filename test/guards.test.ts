@@ -62,3 +62,17 @@ test("a forged voucher is reported as a failed ed25519 check", () => {
   const e = new SorobanError("HostError: Error(Crypto, InvalidInput)");
   assert.equal(explain(e, GUARD).by, "channel contract: ed25519 voucher check failed");
 });
+
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { hasClaudeCredentials } from "../src/lib/llm.ts";
+
+test("Claude is used with an API key or an `ant auth login` profile, else the labeled mock", () => {
+  const empty = mkdtempSync(join(tmpdir(), "leash-ant-"));
+  assert.equal(hasClaudeCredentials({ ANTHROPIC_CONFIG_DIR: empty }, empty), false);
+  assert.equal(hasClaudeCredentials({ ANTHROPIC_API_KEY: "x", ANTHROPIC_CONFIG_DIR: empty }, empty), true);
+  mkdirSync(join(empty, "credentials"));
+  writeFileSync(join(empty, "credentials", "default.json"), "{}");
+  assert.equal(hasClaudeCredentials({ ANTHROPIC_CONFIG_DIR: empty }, empty), true);
+});

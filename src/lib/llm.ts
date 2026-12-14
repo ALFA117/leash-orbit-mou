@@ -4,6 +4,9 @@
  * that is clearly labeled as such in every response.
  */
 import Anthropic from "@anthropic-ai/sdk";
+import { readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 export interface Chunk {
   text: string;
@@ -85,9 +88,25 @@ export function estimateTokens(text: string): number {
   return text.length === 0 ? 0 : Math.max(1, Math.round(text.length / 4));
 }
 
+/**
+ * True when the Anthropic SDK will find credentials: an API key or token in the
+ * environment, a named profile, or the profile `ant auth login` saves on disk
+ * (`$ANTHROPIC_CONFIG_DIR/credentials/*.json`, default ~/.config/anthropic, %APPDATA%\\Anthropic on Windows).
+ */
+export function hasClaudeCredentials(env: NodeJS.ProcessEnv = process.env, home = homedir()): boolean {
+  if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_PROFILE) return true;
+  const dir =
+    env.ANTHROPIC_CONFIG_DIR ??
+    (process.platform === "win32" && env.APPDATA ? join(env.APPDATA, "Anthropic") : join(home, ".config", "anthropic"));
+  try {
+    return readdirSync(join(dir, "credentials")).some((f) => f.endsWith(".json"));
+  } catch {
+    return false;
+  }
+}
+
 export function pickLlm(): Llm {
   const forced = process.env.LEASH_LLM;
   if (forced === "mock") return new MockLlm();
-  const hasCreds = Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE);
-  return forced === "claude" || hasCreds ? new ClaudeLlm() : new MockLlm();
+  return forced === "claude" || hasClaudeCredentials() ? new ClaudeLlm() : new MockLlm();
 }

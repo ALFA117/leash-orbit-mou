@@ -91,4 +91,10 @@ AGENT_SECRET_HEX=$AGENT_SK
 PROVIDER_SECRET=$(stellar keys show lom-provider)
 SUBMITTER_SECRET=$(stellar keys show lom-deployer)
 EOF
+# Channels and vouchers saved for an earlier deployment belong to other accounts now.
+if [ -d data ]; then mv data "data.prev-$(date +%Y%m%d-%H%M%S)"; fi
+
+say "The owner approves a second provider (same daily budget for both)"
+pnpm -s approve-provider
+
 say "Done: deployments/testnet.json and .env.testnet"
