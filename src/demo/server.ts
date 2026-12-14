@@ -2,7 +2,7 @@
  * `pnpm demo`: one process with the provider (WebSocket), Pepe, and a web page
  * at http://localhost:8787 that streams paid tokens and fires the attacks.
  */
-import { createServer, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Address, xdr } from "@stellar/stellar-sdk";
@@ -15,6 +15,16 @@ import { Pepe } from "../agent/pepe.ts";
 import { ATTACKS } from "./attacks.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
+// The demo signs with Pepe's keys, so it only listens on this machine unless HOST says otherwise.
+const HOST = process.env.HOST ?? "127.0.0.1";
+const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
+/** Blocks other websites (CSRF) and DNS rebinding: the Host must be local and any Origin must be this page. */
+function sameSite(req: { headers: Record<string, string | string[] | undefined> }): boolean {
+  const host = String(req.headers.host ?? "");
+  if (HOST === "127.0.0.1" && !LOCAL_HOSTS.has(host)) return false;
+  const origin = req.headers.origin;
+  return origin === undefined || origin === `http://${host}`;
+}
 const a = loadActors();
 const pepe = new Pepe(a);
 const stats = { vouchersSigned: 0, vouchersVerified: 0, tokensPaid: 0, signMsTotal: 0 };
@@ -88,6 +98,7 @@ const STATIC: Record<string, [string, string]> = {
 
 const http = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
+  if (!sameSite(req)) return json(res, 403, { error: "the demo only answers its own page on this machine" });
   try {
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(readFileSync(join(ROOT, "web", "index.html")));
@@ -106,7 +117,7 @@ const http = createServer(async (req, res) => {
       const emit = (event: string, data: unknown) =>
         res.write(`event: ${event}\ndata: ${JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}\n\n`);
       try {
-        const prompt = url.searchParams.get("prompt") || "What is a payment channel?";
+        const prompt = (url.searchParams.get("prompt") || "What is a payment channel?").slice(0, 500);
         const maxTokens = Math.min(Number(url.searchParams.get("max") ?? 300), 1500);
         const prov = pick(url);
         const before = pepe.current(prov.p.address)?.openTx;
@@ -164,11 +175,11 @@ const http = createServer(async (req, res) => {
   }
 });
 
-new WebSocketServer({ server: http }).on("connection", (ws, req) => {
+new WebSocketServer({ server: http, verifyClient: (info: { req: IncomingMessage }) => sameSite(info.req) }).on("connection", (ws, req) => {
   const path = new URL(req.url ?? "/", "http://x").pathname;
   (providers.find((x) => x.path === path) ?? providers[0]!).p.handle(ws);
 });
-http.listen(PORT, () => {
+http.listen(PORT, HOST, () => {
   console.log(`Leash Orbit Mou demo on http://localhost:${PORT}`);
   console.log(`model: ${provider.llm.name}`);
 });
