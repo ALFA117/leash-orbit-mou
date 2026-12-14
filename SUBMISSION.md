@@ -1,0 +1,56 @@
+# DoraHacks submission: Leash Orbit Mou
+
+Copy each block into the matching field on DoraHacks.
+
+## Name
+
+Leash Orbit Mou
+
+## One-line pitch (tagline)
+
+An AI agent that pays for every token it reads through Stellar payment channels, from a smart account whose on-chain leash it cannot cut, even with a stolen key.
+
+## Links
+
+- Code: https://github.com/ALFA117/leash-orbit-mou
+- Landing page with the recorded testnet run: https://leash-orbit-mou.vercel.app
+- Demo video: (upload `docs/demo.mp4` to YouTube or attach it, then paste the link here)
+- Run it: `./scripts/run.sh`, then open http://localhost:8787
+
+## Description
+
+**The problem.** AI agents are starting to buy things on their own, starting with the AI inference they run on. Two things are missing. Paying per token needs payments that are fast and nearly free, and one on-chain transaction per token is neither. And the agent's key is the weakest point: one prompt injection, and whoever controls the agent controls the wallet.
+
+**What we built.** Pepe is an AI agent that buys LLM tokens and pays for each one as it streams in.
+
+- **Pay per token at network speed.** Pepe locks USDC once in a one-way payment channel. For every batch of tokens it signs a voucher for exactly what it received, off-chain, in about 1.3 ms. The provider cashes the last voucher once. A whole answer of 150 or more paid batches costs two transactions.
+- **An on-chain leash: channel-guard.** Pepe pays from an OpenZeppelin smart account. Our own Soroban policy, channel-guard, runs inside `__check_auth`. Even with Pepe's key, an attacker can only open a channel to a provider the owner approved, in USDC, within a daily budget, and with a short refund wait. Any other payment is refused by the contract.
+- **The owner stays in charge.** Only the owner's key can change the allowlist or the budget. During the submission period we added a second provider approved by the owner. Pepe pays both from one daily budget.
+- **No hostage money.** If a provider vanishes, Pepe closes the channel alone. The provider gets 12 ledgers to cash Pepe's last voucher, then Pepe takes the rest back.
+
+**Why it is hard.** channel-guard authorizes a contract that does not exist yet. It predicts the address the channel factory will deploy, and pins the constructor and the single USDC transfer to it. The smart account's auth payloads are signed from JavaScript with stellar-sdk 17. The voucher commitment is built and signed locally instead of with an RPC simulation per payment: about 1.3 ms instead of about 400 ms. And because a policy failure inside `__check_auth` normally surfaces only as a generic auth error, we read the diagnostic events to show the real guard error for each attack.
+
+**Proof, all on Stellar testnet.**
+
+- Every number on the landing page links to its transaction on stellar.expert.
+- 8 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a forged voucher, a replayed voucher, and not paying. The contracts block 8 of 8.
+- Tests: 44 contract tests (16 for channel-guard, signed with real auth entries rather than `mock_all_auths`) and 11 TypeScript tests. CI runs them on every push.
+
+**Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Claude as the LLM (labeled mock text when no credentials are set).
+
+## What was built during the submission period
+
+The work began on 2026-12-13, before the period opened. [CHANGELOG.md](CHANGELOG.md) lists every change with its date, so nothing is hidden. Built inside the period, from 2026-12-14:
+
+- reclaim without the provider: close, the 12-ledger wait and the refund, all on testnet;
+- the second provider approved by the owner, paid from the shared budget, with its own vouchers;
+- a new attack run, 8 of 8 blocked;
+- CI on GitHub Actions;
+- security hardening of the demo server: localhost only, plus Host and Origin checks;
+- the flow diagram, the recorded proof on the landing page, and the demo video.
+
+## Honest notes
+
+- Testnet only, with Circle's testnet USDC.
+- Without Claude credentials, the provider streams mock text and says so in every answer. The payments are real either way.
+- The live demo signs with testnet keys, so it runs on your machine. The landing page shows a recorded run instead of a live one.
