@@ -16,6 +16,10 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 - README: sequence diagram of the whole flow; the new testnet transactions.
 - **Demo video** (`docs/demo.mp4`, 1:38): a screen recording of the live demo on testnet with captions, also on the landing page. Only the one-minute refund wait is cut.
 - `SUBMISSION.md` with the DoraHacks text.
+- **Fair close.** Each provider watches its channels and cashes the last voucher when Pepe starts a close. On testnet: 120 tokens, the provider cashed 0.012 USDC two ledgers after `close_start`, and the same close returned 0.488 to Pepe ([`722af75c…`](https://stellar.expert/explorer/testnet/tx/722af75c6d85fa837d607d35b22b2f6beea30ddd94b8ecad870ebf427f142d66)). Pepe's reclaim stops waiting as soon as the channel is empty.
+- **Owner controls on the demo page.** The owner's key changes the daily limit on-chain: 6 USDC ([`bacde5f3…`](https://stellar.expert/explorer/testnet/tx/bacde5f31e16142cccda8c85db0265d930c1c41b950a2cc03388ddcd14d2933b)), then back to 5 ([`836183e7…`](https://stellar.expert/explorer/testnet/tx/836183e7c4bab6c1c91ff91a5d7810d6dc9ebf33ed6f401787a22309f75b3a80)). "Try as Pepe" sends the same call with the agent key and is refused. The limit shown on the page is now read from the chain.
+- 11 more TypeScript tests (22 in total): the Host/Origin rule (now in `src/lib/same-site.ts`), when the provider cashes, and how errors are named.
+- The live demo serves the video and its poster (it returned 404 before).
 
 ## Before the submission period
 

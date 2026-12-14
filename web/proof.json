@@ -67,6 +67,27 @@
       }
     ]
   },
+  "fairClose": {
+    "date": "2026-12-14",
+    "tokens": 120,
+    "vouchers": 74,
+    "providerCashedUsdc": "0.012",
+    "backToPepeUsdc": "0.488",
+    "txs": [
+      {
+        "label": "Pepe opens a 0.5 USDC channel to Provider B and receives 120 tokens (74 vouchers)",
+        "hash": "dbc7de5fb77c16c561d3523137bb9b7f011ce744b2429365be96800a9aca82da"
+      },
+      {
+        "label": "Pepe starts the close alone",
+        "hash": "1d564ca97e9f9cb2dadae98869cc454c6ff3af774c63ec4192754af8984e23d9"
+      },
+      {
+        "label": "Two ledgers later Provider B's watcher cashes 0.012 USDC; the same close sends Pepe the other 0.488",
+        "hash": "722af75c6d85fa837d607d35b22b2f6beea30ddd94b8ecad870ebf427f142d66"
+      }
+    ]
+  },
   "providerB": {
     "date": "2026-12-14",
     "address": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG",
@@ -87,6 +108,24 @@
       {
         "label": "Provider B settles with Pepe's last voucher",
         "hash": "2f492d434793f4c7b4db3b969b9f5a4c7f5eedd435156d3aee7ebe62b904d781"
+      }
+    ]
+  },
+  "ownerLimit": {
+    "date": "2026-12-14",
+    "agentTried": {
+      "limitUsdc": 50,
+      "blocked": true,
+      "by": "Soroban host: contract re-entry refused"
+    },
+    "txs": [
+      {
+        "label": "The owner's key raises the daily limit to 6 USDC",
+        "hash": "bacde5f31e16142cccda8c85db0265d930c1c41b950a2cc03388ddcd14d2933b"
+      },
+      {
+        "label": "The owner's key sets it back to 5 USDC",
+        "hash": "836183e7c4bab6c1c91ff91a5d7810d6dc9ebf33ed6f401787a22309f75b3a80"
       }
     ]
   },

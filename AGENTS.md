@@ -18,11 +18,12 @@ For real model output, set `ANTHROPIC_API_KEY` (or run `ant auth login`); otherw
 | Command | What it does |
 |---|---|
 | `cargo test --workspace` | 44 contract tests, 16 of them for channel-guard (real auth entries, no `mock_all_auths`) |
-| `pnpm test` | 11 TypeScript tests: voucher binding, Pepe against a dishonest provider |
+| `pnpm test` | 22 TypeScript tests: voucher binding, Pepe against a dishonest provider, the demo's Host/Origin rule, when the provider cashes, how errors are named |
 | `pnpm typecheck` | strict TypeScript |
 | `pnpm provider` | provider only, WebSocket on `PORT` (8787) |
 | `pnpm agent "prompt"` | Pepe asks the running provider and pays per token |
 | `pnpm reclaim` | Provider vanished: Pepe closes alone, waits 12 ledgers, takes the rest back |
+| `POST /api/limit?as=owner\|agent&usdc=N` | demo endpoint: the owner (or, refused, Pepe) sets the daily limit |
 | `pnpm approve-provider` | The owner's key adds a provider to channel-guard (with no address it creates a second testnet provider) |
 | `pnpm attacks` | runs the 8 attacks against testnet (needs `pnpm provider` running) |
 | `./scripts/deploy-testnet.sh` | redeploys everything; writes `deployments/testnet.json` and `.env.testnet` |

@@ -93,6 +93,9 @@ Added during the submission period (2026-12-14):
 | Provider B settles 162 tokens (97 vouchers) | [`2f492d43…`](https://stellar.expert/explorer/testnet/tx/2f492d434793f4c7b4db3b969b9f5a4c7f5eedd435156d3aee7ebe62b904d781) |
 | Provider vanished: Pepe starts the close alone | [`41bc8cdf…`](https://stellar.expert/explorer/testnet/tx/41bc8cdf7331807e7ee29df1e9a6f1021edf8f9d3f8c6d122e7bc93977e24279) |
 | 12 ledgers later Pepe takes its 0.5 USDC back | [`2fa331ec…`](https://stellar.expert/explorer/testnet/tx/2fa331ec156a4171cd9a44c88868226e5e24bb71f18359c69db5f14be5536daa) |
+| Pepe closes alone while the provider is online: open [`dbc7de5f…`](https://stellar.expert/explorer/testnet/tx/dbc7de5fb77c16c561d3523137bb9b7f011ce744b2429365be96800a9aca82da), close_start [`1d564ca9…`](https://stellar.expert/explorer/testnet/tx/1d564ca97e9f9cb2dadae98869cc454c6ff3af774c63ec4192754af8984e23d9). Two ledgers later the provider's watcher cashes 0.012 USDC for 120 tokens and the same close returns 0.488 to Pepe | [`722af75c…`](https://stellar.expert/explorer/testnet/tx/722af75c6d85fa837d607d35b22b2f6beea30ddd94b8ecad870ebf427f142d66) |
+| Pepe's key tries to raise its own daily limit to 50 USDC | refused in simulation (contract re-entry), so no transaction |
+| The owner's key raises the limit to 6 USDC, then sets it back to 5 | [`bacde5f3…`](https://stellar.expert/explorer/testnet/tx/bacde5f31e16142cccda8c85db0265d930c1c41b950a2cc03388ddcd14d2933b), [`836183e7…`](https://stellar.expert/explorer/testnet/tx/836183e7c4bab6c1c91ff91a5d7810d6dc9ebf33ed6f401787a22309f75b3a80) |
 
 Other runs: first channel opened through the guard [`82f3c149…`](https://stellar.expert/explorer/testnet/tx/82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072); from the demo page, open [`17bb2e85…`](https://stellar.expert/explorer/testnet/tx/17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e), 162 tokens with 97 vouchers, then close [`fb74258b…`](https://stellar.expert/explorer/testnet/tx/fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e).
 
@@ -121,13 +124,17 @@ On the agent side, the tests also show Pepe refusing to sign when a provider cla
 
 It needs Node 22.12+ with pnpm, Stellar CLI 30+, and Rust with `wasm32v1-none`. If `.env.testnet` is missing, the script deploys your own copy of every contract to testnet (friendbot funds the identities, and USDC comes from a swap on the testnet DEX). Then it starts the demo at http://localhost:8787. For real model output, run `ant auth login` or set `ANTHROPIC_API_KEY`. Without them the provider uses a mock LLM and labels it in every answer.
 
+**Fair close.** Each provider watches the channels it holds vouchers for. When Pepe starts a close, the provider cashes the last voucher during the 12-ledger window. The same call sends Pepe the rest, so nobody waits and nobody loses money.
+
+**Owner controls.** On the demo page, "Who holds the leash?" changes the daily limit with the owner's key (`set_daily_limit`). "Try as Pepe" sends the same call signed with the agent key, and it is refused.
+
 **A second provider.** `pnpm approve-provider` creates a second testnet provider and has the **owner's** key add it to channel-guard. The demo page then shows a picker: Pepe can pay either one, and one daily budget covers both.
 
 **Provider vanished?** `pnpm reclaim` (or the "Reclaim" button on the demo page) gets Pepe's money back without the provider's help. Pepe starts the close and the provider gets 12 ledgers, about a minute, to cash Pepe's last voucher. Then Pepe takes back the rest. channel-guard allows both calls only on channels it saw Pepe open. A recorded run is on the landing page.
 
 **Landing page.** `node scripts/record-proof.mjs` runs the 8 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
-More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (44, including 16 for channel-guard with real auth entries) and `pnpm test` (11).
+More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (44, including 16 for channel-guard with real auth entries) and `pnpm test` (22).
 
 ## Honest notes
 
@@ -195,6 +202,8 @@ States never rely on color alone: every state also has an SVG icon and text.
 
 ## FIX_NOTES
 
+- When Pepe closed a channel alone, the provider lost what Pepe owed it, because nothing cashed the last voucher during the waiting period. Each provider now watches its channels and cashes in time (`Provider.watch`, decided by `shouldCash`, both tested).
+- The live demo asked for `/demo-poster.jpg`, which it did not serve (404). The poster and the video are now on the server's fixed list.
 - The demo server signs with Pepe's testnet keys, but it listened on every network interface and answered any website. It now listens on `127.0.0.1` only (set `HOST` to change that). It refuses requests whose `Host` is not local (DNS rebinding) or whose `Origin` is another site (CSRF), WebSocket upgrades included. Questions are capped at 500 characters on the server too.
 - Vercel had linked itself to the GitHub repo, so a push deployed the repo root (which has no page) and the landing returned 404. The Git integration is disconnected: only `vercel deploy --prod` from `site/` publishes the landing. The build script keeps `site/.vercel` and writes a `.vercelignore` that leaves out `.env*` files.
 - The entrance animation only moves the blocks and never hides them: when the browser pauses animations in a background tab, the content stays visible.
