@@ -2,225 +2,393 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Leash Orbit Mou: pay-per-token AI agents on an on-chain leash</title>
 <meta name="description" content="An AI agent pays for every token through Stellar payment channels, from a smart account whose on-chain policy blocks it from overspending." />
+<meta name="theme-color" content="#FFFDF5" />
+<meta property="og:title" content="Leash Orbit Mou" />
+<meta property="og:description" content="Pay-per-token AI agents on an on-chain leash. Stellar testnet demo." />
+<meta property="og:type" content="website" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='4' fill='%23FFD23F' stroke='%23111' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23fff' stroke='%23111' stroke-width='3'/%3E%3C/svg%3E" />
 <style>
   :root {
-    --bg: #07090f; --panel: #0e1320; --line: #1f2840; --text: #e7ecf7; --muted: #8b96b2;
-    --accent: #7c9cff; --ok: #3ddc97; --bad: #ff5c7a; --warn: #ffc857;
+    --ink: #111111; --paper: #FFFDF5; --card: #FFFFFF; --muted: #4A4A4A;
+    --accent-action: #FFD23F;  /* the one main action */
+    --accent-ok: #06D6A0;      /* paid / blocked safely */
+    --accent-error: #FF5C5C;   /* error / something leaked */
+    --accent-info: #7C9CFF;    /* information, chain, links (brand blue) */
+    --bw: 3px; --radius: 6px;
+    --sh-sm: 3px 3px 0 0 var(--ink); --sh: 5px 5px 0 0 var(--ink); --sh-lg: 8px 8px 0 0 var(--ink);
+    --gap: 20px;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --t: 120ms;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: radial-gradient(1200px 600px at 80% -10%, #18224a 0%, transparent 60%), var(--bg); color: var(--text);
-    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
-  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: space-between; }
-  h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
-  h1 small { display: block; font-size: 15px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
-  .badges { display: flex; gap: 8px; flex-wrap: wrap; }
-  .badge { border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--muted); }
-  .badge b { color: var(--text); font-weight: 600; }
-  .counters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 24px 0; }
-  .counter { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
-  .counter .n { font: 600 34px/1.1 var(--mono); letter-spacing: -0.03em; }
-  .counter .l { color: var(--muted); font-size: 13px; margin-top: 4px; }
-  .counter.hl .n { color: var(--ok); } .counter.chain .n { color: var(--warn); }
-  .grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
-  .panel h2 { margin: 0 0 12px; font-size: 16px; }
-  .panel h2 span { color: var(--muted); font-weight: 400; font-size: 13px; }
-  form { display: flex; gap: 8px; }
-  input[type=text] { flex: 1; min-width: 0; background: #0a0f1a; border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 10px 12px; font: inherit; }
-  button { background: var(--accent); color: #0b1020; border: 0; border-radius: 10px; padding: 10px 14px; font: 600 14px/1 inherit; cursor: pointer; }
-  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
-  button:disabled { opacity: .5; cursor: progress; }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #out { margin-top: 12px; min-height: 170px; max-height: 340px; overflow: auto; background: #0a0f1a; border: 1px solid var(--line);
-    border-radius: 10px; padding: 12px; white-space: pre-wrap; }
-  #out .tk { border-bottom: 2px solid rgba(61,220,151,.45); }
-  .meter { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 10px; min-height: 10px; }
-  .meter i { width: 8px; height: 8px; border-radius: 2px; background: var(--ok); animation: pop .4s ease-out; }
-  @keyframes pop { from { transform: scale(2); opacity: .3; } to { transform: scale(1); opacity: 1; } }
-  .log { color: var(--muted); font: 12px/1.5 var(--mono); margin-top: 8px; min-height: 18px; }
-  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; }
-  .kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
-  .bar { height: 10px; background: #0a0f1a; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin: 6px 0 14px; }
-  .bar > div { height: 100%; background: linear-gradient(90deg, var(--ok), var(--warn)); width: 0; transition: width .4s; }
-  .attacks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }
-  .atk { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-  .atk .who { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-  .atk .t { font-weight: 600; }
-  .atk .res { font-size: 13px; display: none; }
-  .atk.blocked { border-color: rgba(61,220,151,.5); } .atk.blocked .res { display: block; }
-  .atk.leaked { border-color: var(--bad); } .atk.leaked .res { display: block; color: var(--bad); }
-  .res b { color: var(--ok); } .res code { display: block; color: var(--muted); font: 11px/1.4 var(--mono); margin-top: 4px; overflow-wrap: anywhere; }
-  ul.txs { list-style: none; padding: 0; margin: 0; font-size: 13px; } ul.txs li { padding: 6px 0; border-bottom: 1px solid var(--line); }
-  ul.txs code { font-family: var(--mono); }
-  section { margin-top: 28px; } section > h2 { font-size: 18px; margin: 0; } section > p { color: var(--muted); margin: 4px 0 0; }
-  .how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
-  .how div { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; font-size: 14px; color: var(--muted); }
-  .how b { color: var(--text); display: block; margin-bottom: 4px; }
-  @media (max-width: 860px) { .grid, .how { grid-template-columns: 1fr; } .counters { grid-template-columns: repeat(2, 1fr); } }
-  @media (prefers-reduced-motion: reduce) { .meter i { animation: none; } .bar > div { transition: none; } }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); min-height: 100dvh; }
+  a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .skip { position: absolute; left: 8px; top: -60px; background: var(--accent-action); border: var(--bw) solid var(--ink); padding: 10px 14px; font-weight: 800; z-index: 10; }
+  .skip:focus { top: 8px; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 20px calc(48px + env(safe-area-inset-bottom)); }
+  .mono { font-family: var(--mono); }
+  svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; stroke-width: 2.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* bento */
+  .bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--gap); }
+  .b { background: var(--card); border: var(--bw) solid var(--ink); border-radius: var(--radius); box-shadow: var(--sh); padding: 20px; min-width: 0; }
+  .b.lg { box-shadow: var(--sh-lg); }
+  .c2 { grid-column: span 2; } .c3 { grid-column: span 3; } .c4 { grid-column: span 4; } .c6 { grid-column: span 6; } .r2 { grid-row: span 2; }
+  .ok { background: var(--accent-ok); } .info { background: var(--accent-info); } .act { background: var(--accent-action); }
+  .kicker { display: flex; align-items: center; gap: 8px; font: 800 13px/1 var(--sans); text-transform: uppercase; letter-spacing: .08em; margin: 0 0 12px; }
+  h1 { font: 900 clamp(40px, 7vw, 88px)/0.92 var(--sans); letter-spacing: -0.04em; margin: 0; text-transform: uppercase; }
+  h2 { font: 900 24px/1.1 var(--sans); letter-spacing: -0.02em; margin: 0 0 6px; }
+  .lead { font-size: 18px; margin: 14px 0 0; max-width: 34ch; }
+  .say { margin: 0 0 14px; color: var(--muted); }
+  .hero { display: flex; gap: 20px; align-items: center; justify-content: space-between; }
+  .hero svg.art { width: 190px; height: 190px; flex: none; }
+
+  .tag { display: inline-flex; align-items: center; gap: 6px; border: 2px solid var(--ink); border-radius: var(--radius); padding: 4px 10px; font: 700 13px/1.4 var(--sans); background: var(--card); }
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; }
+  .stat .n { font: 800 clamp(36px, 5vw, 56px)/1 var(--mono); letter-spacing: -0.04em; }
+  .stat .l { font-weight: 700; margin-top: 8px; }
+
+  /* buttons and inputs */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 18px; border: var(--bw) solid var(--ink);
+    border-radius: var(--radius); background: var(--card); color: var(--ink); font: 800 16px/1 var(--sans); cursor: pointer; box-shadow: var(--sh-sm);
+    transition: transform var(--t) ease-out, box-shadow var(--t) ease-out; text-decoration: none; }
+  .btn.primary { background: var(--accent-action); min-height: 56px; font-size: 18px; box-shadow: var(--sh); }
+  .btn:hover:not(:disabled) { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 0 var(--ink); }
+  .btn.primary:hover:not(:disabled) { box-shadow: 8px 8px 0 0 var(--ink); }
+  .btn:active:not(:disabled) { transform: translate(4px, 4px); box-shadow: 0 0 0 0 var(--ink); }
+  .btn:disabled { cursor: progress; opacity: .7; }
+  label.f { display: block; font-weight: 800; margin-bottom: 6px; }
+  textarea { width: 100%; min-height: 76px; resize: vertical; padding: 12px 14px; border: var(--bw) solid var(--ink); border-radius: var(--radius);
+    background: var(--card); color: var(--ink); font: 16px/1.45 var(--sans); }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+
+  /* ask */
+  #out { margin-top: 16px; min-height: 180px; max-height: 360px; overflow: auto; border: var(--bw) solid var(--ink); border-radius: var(--radius); padding: 14px;
+    background: var(--paper); white-space: pre-wrap; transition: background var(--t); }
+  #out .tk { background: linear-gradient(transparent 62%, rgba(6,214,160,.55) 62%); }
+  .empty { display: flex; gap: 12px; align-items: flex-start; color: var(--muted); white-space: normal; }
+  .ticks { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 12px; min-height: 12px; }
+  .ticks i { width: 10px; height: 10px; background: var(--accent-ok); border: 2px solid var(--ink); }
+  .status { display: flex; gap: 8px; align-items: center; margin-top: 10px; font: 14px/1.4 var(--mono); min-height: 20px; }
+  .status.err { color: #B00020; font-weight: 700; }
+
+  /* leash */
+  .meter { height: 22px; border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--paper); overflow: hidden; margin: 8px 0 4px; }
+  .meter > div { height: 100%; width: 0; background: var(--accent-ok); border-right: var(--bw) solid var(--ink); transition: width .4s ease-out; }
+  dl.kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 14px 0 0; font-size: 15px; }
+  dl.kv dt { font-weight: 700; } dl.kv dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; text-align: right; }
+  .sk { display: inline-block; height: 1em; width: 9ch; background: #E8E4D6; border-radius: 3px; vertical-align: middle; }
+
+  /* attacks */
+  .attacks { list-style: none; padding: 0; margin: 14px 0 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .atk { width: 100%; text-align: left; display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; padding: 12px 14px; min-height: 64px;
+    border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--card); color: var(--ink); font: 600 15px/1.35 var(--sans);
+    cursor: pointer; box-shadow: var(--sh-sm); transition: transform var(--t) ease-out, box-shadow var(--t) ease-out, background var(--t); }
+  .atk:hover:not(:disabled) { transform: translate(-2px, -2px); box-shadow: 5px 5px 0 0 var(--ink); }
+  .atk:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 0 0 0 0 var(--ink); }
+  .atk .who { display: block; font: 800 12px/1 var(--sans); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+  .atk .res { display: block; font: 13px/1.4 var(--mono); margin-top: 6px; overflow-wrap: anywhere; }
+  .atk.blocked { background: var(--accent-ok); } .atk.leaked { background: var(--accent-error); }
+  .atk.running .ico { animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* steps and record */
+  .step .num { display: inline-grid; place-items: center; width: 36px; height: 36px; border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--accent-info); font: 900 18px/1 var(--mono); margin-bottom: 10px; }
+  .step p { margin: 6px 0 0; }
+  ul.list { list-style: none; padding: 0; margin: 10px 0 0; }
+  ul.list li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 2px solid var(--ink); font-size: 15px; }
+  ul.list li:first-child { border-top: 0; }
+  ul.list a { font-family: var(--mono); white-space: nowrap; }
+  footer { margin-top: 28px; font-size: 14px; }
+
+  /* entrance, only with JS and motion allowed */
+  @media (prefers-reduced-motion: no-preference) {
+    .js .b { animation: rise .32s ease-out both; animation-delay: calc(var(--i, 0) * 40ms); }
+    @keyframes rise { from { transform: translateY(12px); } to { transform: none; } }
+    .ticks i { animation: pop .25s ease-out; }
+    @keyframes pop { from { transform: scale(1.8); } to { transform: none; } }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .btn, .atk { transition: background var(--t); }
+    .btn:hover:not(:disabled), .btn:active:not(:disabled), .atk:hover:not(:disabled), .atk:active:not(:disabled) { transform: none; }
+    .atk.running .ico { animation: none; }
+  }
+
+  @media (max-width: 1000px) {
+    .bento { grid-template-columns: repeat(2, 1fr); }
+    .c2, .c3, .c4, .c6 { grid-column: span 2; } .r2 { grid-row: auto; }
+    .stat { grid-column: span 1; }
+  }
+  @media (max-width: 640px) {
+    :root { --gap: 16px; --sh: 4px 4px 0 0 var(--ink); --sh-lg: 4px 4px 0 0 var(--ink); --sh-sm: 3px 3px 0 0 var(--ink); }
+    .wrap { padding: 16px 14px calc(32px + env(safe-area-inset-bottom)); }
+    .bento { grid-template-columns: 1fr; }
+    .c2, .c3, .c4, .c6, .stat { grid-column: auto; }
+    .b { padding: 16px; }
+    .hero svg.art { display: none; }
+    .attacks { grid-template-columns: 1fr; }
+    .btn.primary { width: 100%; }
+    .o1 { order: 1; } .o2 { order: 2; } .o3 { order: 3; } .o4 { order: 4; } .o5 { order: 5; } .o6 { order: 6; } .o7 { order: 7; } .o8 { order: 8; } .o9 { order: 9; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1>Leash Orbit Mou <small>Pay-per-token AI agents on an on-chain leash</small></h1>
-    <div class="badges">
-      <span class="badge">network <b id="net">testnet</b></span>
-      <span class="badge">model <b id="model">…</b></span>
-    </div>
-  </header>
+<a class="skip" href="#ask">Skip to the demo</a>
 
-  <div class="counters" aria-live="polite">
-    <div class="counter hl"><div class="n" id="c-vouchers">0</div><div class="l">vouchers signed off-chain (one per token batch)</div></div>
-    <div class="counter chain"><div class="n" id="c-txs">0</div><div class="l">on-chain transactions this session</div></div>
-    <div class="counter"><div class="n" id="c-ms">–</div><div class="l">average time to sign a voucher</div></div>
-    <div class="counter"><div class="n" id="c-paid">0</div><div class="l">tokens paid for</div></div>
-  </div>
+<!-- icon sprite (stroke icons in the Lucide style) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+  <symbol id="i-loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+  <symbol id="i-coins" viewBox="0 0 24 24"><circle cx="8" cy="8" r="6"/><path d="M18.1 10.4A6 6 0 1 1 10.3 18"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 4 14 8-14 8z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+</svg>
 
-  <div class="grid">
-    <div class="panel">
-      <h2>Ask Pepe <span>Pepe pays the provider for every token it streams</span></h2>
-      <form id="ask">
-        <input id="prompt" type="text" aria-label="Prompt for Pepe" value="Explain in four sentences why an AI agent should pay per token." autocomplete="off" />
-        <button id="send" type="submit">Ask and pay</button>
+<main class="wrap" id="main">
+  <div class="bento">
+    <section class="b lg c4 o1" style="--i:0" aria-labelledby="t-hero">
+      <div class="hero">
+        <div>
+          <p class="kicker">Stellar testnet demo</p>
+          <h1 id="t-hero">Leash<br />Orbit Mou</h1>
+          <p class="lead">An AI agent pays for every token it reads. Its own smart account decides how far it can go.</p>
+        </div>
+        <svg class="art" viewBox="0 0 200 200" role="img" aria-labelledby="art-t">
+          <title id="art-t">A coin with tokens in orbit, tied by a leash to a padlock</title>
+          <circle cx="100" cy="100" r="78" fill="none" stroke="#111" stroke-width="3" stroke-dasharray="6 8" />
+          <circle cx="100" cy="100" r="38" fill="#FFD23F" stroke="#111" stroke-width="4" />
+          <text x="100" y="112" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-weight="900" font-size="34" fill="#111">$</text>
+          <rect x="164" y="88" width="22" height="22" rx="3" fill="#06D6A0" stroke="#111" stroke-width="3" />
+          <rect x="34" y="34" width="20" height="20" rx="3" fill="#7C9CFF" stroke="#111" stroke-width="3" />
+          <rect x="90" y="13" width="18" height="18" rx="3" fill="#06D6A0" stroke="#111" stroke-width="3" />
+          <path d="M60 140 C 40 160, 30 170, 22 176" fill="none" stroke="#111" stroke-width="4" stroke-linecap="round" />
+          <rect x="6" y="170" width="30" height="24" rx="3" fill="#FF5C5C" stroke="#111" stroke-width="3" />
+          <path d="M13 170 v-7 a8 8 0 0 1 16 0 v7" fill="none" stroke="#111" stroke-width="3" />
+        </svg>
+      </div>
+    </section>
+
+    <section class="b c2 o3" style="--i:1" aria-labelledby="t-status">
+      <p class="kicker" id="t-status"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>Running</p>
+      <div class="tags">
+        <span class="tag">network <b>testnet</b></span>
+        <span class="tag">model <b id="model"><span class="sk"></span></b></span>
+      </div>
+      <p style="margin:14px 0 0;font-weight:600" id="model-note">Every voucher and transaction below is real.</p>
+    </section>
+
+    <section class="b lg c4 r2 o2" style="--i:2" id="ask" aria-labelledby="t-ask">
+      <h2 id="t-ask">Ask Pepe. It pays per token.</h2>
+      <p class="say">Write a question and press the button. Pepe signs a voucher for each batch of tokens it gets.</p>
+      <form id="ask-form">
+        <label class="f" for="prompt">Your question</label>
+        <textarea id="prompt" name="prompt" maxlength="500">Explain in four sentences why an AI agent should pay per token.</textarea>
+        <div class="row"><button class="btn primary" id="send" type="submit"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg><span>Ask and pay</span></button></div>
       </form>
-      <div id="out" aria-live="polite"></div>
-      <div class="meter" id="meter" aria-hidden="true"></div>
-      <div class="log" id="log"></div>
-    </div>
+      <div id="out" aria-live="polite"><div class="empty"><svg class="i" aria-hidden="true"><use href="#i-zap"/></svg><span>The answer streams here. Each green square below is one voucher Pepe signed off-chain.</span></div></div>
+      <div class="ticks" id="ticks" aria-hidden="true"></div>
+      <div class="status" id="status" role="status"></div>
+    </section>
 
-    <div class="panel">
-      <h2>The leash <span>enforced on-chain by channel-guard</span></h2>
-      <div class="kv"><dt>Spent today</dt><dd id="spent">…</dd></div>
-      <div class="bar"><div id="spentbar"></div></div>
+    <section class="b ok c2 stat o4" style="--i:3" aria-label="Vouchers signed off-chain">
+      <p class="kicker"><svg class="i" aria-hidden="true"><use href="#i-zap"/></svg>Off-chain</p>
+      <div class="n" id="c-vouchers">0</div>
+      <div class="l">vouchers signed this session, avg <span class="mono" id="c-ms">–</span></div>
+    </section>
+    <section class="b info c2 stat o5" style="--i:4" aria-label="On-chain transactions">
+      <p class="kicker"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg>On-chain</p>
+      <div class="n" id="c-txs">0</div>
+      <div class="l">transactions this session for <span class="mono" id="c-paid">0</span> paid tokens</div>
+    </section>
+
+    <section class="b c3 o6" style="--i:5" aria-labelledby="t-leash">
+      <h2 id="t-leash">The leash</h2>
+      <p class="say">channel-guard enforces this on-chain, inside Pepe's account.</p>
+      <div style="display:flex;justify-content:space-between;gap:8px;font-weight:700;flex-wrap:wrap"><span>Spent today</span><span class="mono" id="spent"><span class="sk"></span></span></div>
+      <div class="meter" role="img" id="meter-wrap" aria-label="Daily budget used"><div id="meter"></div></div>
       <dl class="kv">
-        <dt>Pepe's account</dt><dd id="acct">…</dd>
-        <dt>Balance</dt><dd id="bal">…</dd>
-        <dt>Channel</dt><dd id="chan">none yet</dd>
-        <dt>Deposited</dt><dd id="dep">–</dd>
+        <dt>Pepe's account</dt><dd id="acct"><span class="sk"></span></dd>
+        <dt>Balance</dt><dd id="bal"><span class="sk"></span></dd>
+        <dt>Channel</dt><dd id="chan"><span class="sk"></span></dd>
         <dt>Pepe signed</dt><dd id="signed">–</dd>
         <dt>Provider holds</dt><dd id="held">–</dd>
       </dl>
-      <p style="margin:14px 0 0"><button class="ghost" id="close">Provider cashes out (close channel)</button></p>
-      <div class="log" id="closelog"></div>
-    </div>
+      <div class="row"><button class="btn" id="close" type="button"><svg class="i" aria-hidden="true"><use href="#i-coins"/></svg>Provider cashes out</button></div>
+      <div class="status" id="close-status" role="status"></div>
+    </section>
+
+    <section class="b c3 o7" style="--i:6" aria-labelledby="t-atk">
+      <h2 id="t-atk">Try to break it</h2>
+      <p class="say">Real keys, real contracts. Run all eight, or tap one.</p>
+      <div class="row" style="margin-top:0"><button class="btn" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Run all 8 attacks</button>
+      <span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
+      <ul class="attacks" id="attacks"></ul>
+    </section>
+
+    <section class="b c2 step o8" style="--i:7"><span class="num">1</span><h2>One channel</h2><p>Pepe locks USDC once, then signs a voucher per token batch in about a millisecond. No blockchain call.</p></section>
+    <section class="b c2 step o8" style="--i:8"><span class="num">2</span><h2>One payout</h2><p>The provider checks vouchers locally, stops after 32 unpaid tokens and closes the channel with one transaction.</p></section>
+    <section class="b c2 step o8" style="--i:9"><span class="num">3</span><h2>One leash</h2><p>Approved providers, a daily budget and short refund waits. Not even a hijacked agent key gets around it.</p></section>
+
+    <section class="b c3 o9" style="--i:10" aria-labelledby="t-tx">
+      <h2 id="t-tx">Transactions this session</h2>
+      <ul class="list" id="txs"><li>None yet. Ask Pepe a question to open a channel.</li></ul>
+    </section>
+    <section class="b c3 o9" style="--i:11" aria-labelledby="t-ct">
+      <h2 id="t-ct">Contracts</h2>
+      <ul class="list" id="contracts"><li><span class="sk"></span></li></ul>
+    </section>
   </div>
-
-  <section>
-    <h2>Try to break it</h2>
-    <p>Each attack is signed with the real keys and checked by the real contracts on testnet. A blocked attack never reaches the ledger.</p>
-    <div class="attacks" id="attacks"></div>
-  </section>
-
-  <section>
-    <h2>How it works</h2>
-    <div class="how">
-      <div><b>1. One channel, many tokens</b>Pepe locks USDC in a one-way payment channel. After each batch of tokens it signs a voucher for the running total. Signing takes about a millisecond and touches no blockchain.</div>
-      <div><b>2. The provider settles once</b>The provider checks every voucher locally and stops streaming after 32 unpaid tokens. When it wants its money, it closes the channel with the last voucher: one transaction for thousands of tokens.</div>
-      <div><b>3. The leash</b>Pepe's smart account only lets the agent key open channels to approved providers, within a daily budget, with short refund waits. Our channel-guard policy checks this inside the account's authorization, so not even a compromised agent can get around it.</div>
-    </div>
-  </section>
-
-  <section>
-    <h2>On-chain record</h2>
-    <p>Everything below is on Stellar testnet and can be checked on stellar.expert.</p>
-    <div class="grid" style="margin-top:14px">
-      <div class="panel"><h2>Transactions this session</h2><ul class="txs" id="txs"><li>none yet</li></ul></div>
-      <div class="panel"><h2>Contracts</h2><dl class="kv" id="contracts"></dl></div>
-    </div>
-  </section>
-</div>
+  <footer>Every link opens <a href="https://stellar.expert/explorer/testnet" target="_blank" rel="noopener">stellar.expert</a>. Source and test results are in the README.</footer>
+</main>
 
 <script>
+document.documentElement.classList.add("js");
 const X = "https://stellar.expert/explorer/testnet";
 const $ = (id) => document.getElementById(id);
-const usdc = (v) => (Number(v) / 1e7).toLocaleString(undefined, { maximumFractionDigits: 4 }) + " USDC";
-const short = (s) => s ? s.slice(0, 6) + "…" + s.slice(-4) : "";
+const icon = (n) => `<svg class="i ico" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const usdc = (v) => (Number(v) / 1e7).toLocaleString("en-US", { maximumFractionDigits: 4 }) + " USDC";
+const short = (s) => (s ? s.slice(0, 6) + "…" + s.slice(-4) : "");
 const link = (kind, id, text) => `<a href="${X}/${kind}/${id}" target="_blank" rel="noopener">${text ?? short(id)}</a>`;
+const setStatus = (el, html, err) => { el.innerHTML = html; el.classList.toggle("err", !!err); el.setAttribute("role", err ? "alert" : "status"); };
 
 async function refresh() {
-  const s = await fetch("/api/state").then((r) => r.json());
-  $("model").textContent = s.llm;
+  let s;
+  try {
+    const r = await fetch("/api/state");
+    if (!r.ok) throw new Error(`server answered ${r.status}`);
+    s = await r.json();
+  } catch (e) {
+    setStatus($("close-status"), `${icon("alert")}<span>Could not read the chain (${e.message}).</span> <button class="btn" type="button" onclick="refresh()">Retry</button>`, true);
+    return;
+  }
+  const mock = /^mock/.test(s.llm);
+  $("model").textContent = mock ? "mock LLM" : s.llm;
+  $("model-note").textContent = mock
+    ? "The answer text is a labeled mock (no Claude credentials set). Every voucher and transaction is real."
+    : "Every token, voucher and transaction below is real.";
   $("acct").innerHTML = link("contract", s.dep.pepeAccount);
   $("bal").textContent = usdc(s.pepeBalance);
   const limit = Number(s.dep.dailyLimit);
-  $("spent").textContent = `${usdc(s.spentToday)} of ${usdc(limit)}`;
-  $("spentbar").style.width = Math.min(100, (Number(s.spentToday) / limit) * 100) + "%";
+  $("spent").textContent = `${usdc(s.spentToday)} / ${usdc(limit)}`;
+  const pct = Math.min(100, (Number(s.spentToday) / limit) * 100);
+  $("meter").style.width = pct + "%";
+  $("meter-wrap").setAttribute("aria-label", `Daily budget used: ${pct.toFixed(0)} percent`);
   if (s.channel) {
     const closed = Number(s.channel.balance) === 0 && Number(s.channel.withdrawn) > 0;
-    $("chan").innerHTML = link("contract", s.channel.channel) + (closed ? " (closed; next question opens a new one)" : "");
-    $("dep").textContent = usdc(s.channel.deposited);
+    $("chan").innerHTML = link("contract", s.channel.channel) + (closed ? " (closed)" : "");
     $("signed").textContent = usdc(s.channel.signed);
     $("held").textContent = usdc(s.channel.providerHas);
+    $("close").disabled = closed;
+  } else {
+    $("chan").textContent = "none yet";
+    $("close").disabled = true;
   }
   $("c-vouchers").textContent = s.stats.vouchersSigned;
   $("c-txs").textContent = s.txs.length;
   $("c-paid").textContent = s.stats.tokensPaid;
-  if (s.stats.vouchersSigned) $("c-ms").textContent = (s.stats.signMsTotal / s.stats.vouchersSigned).toFixed(2) + " ms";
-  $("txs").innerHTML = s.txs.length ? s.txs.map((t) => `<li>${t.label}<br>${link("tx", t.hash, `<code>${short(t.hash)}</code>`)}</li>`).join("") : "<li>none yet</li>";
-  const c = s.dep;
-  $("contracts").innerHTML = [
-    ["channel-guard (our policy)", c.channelGuard], ["Pepe smart account", c.pepeAccount], ["channel factory", c.factory],
-    ["ed25519 verifier", c.ed25519Verifier], ["USDC", c.usdc],
-  ].map(([k, v]) => `<dt>${k}</dt><dd>${link("contract", v)}</dd>`).join("");
+  $("c-ms").textContent = s.stats.vouchersSigned ? (s.stats.signMsTotal / s.stats.vouchersSigned).toFixed(2) + " ms" : "–";
+  $("txs").innerHTML = s.txs.length
+    ? s.txs.map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("")
+    : "<li>None yet. Ask Pepe a question to open a channel.</li>";
+  const d = s.dep;
+  $("contracts").innerHTML = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]]
+    .map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
 }
 
-$("ask").addEventListener("submit", (e) => {
+$("ask-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const btn = $("send"); btn.disabled = true;
-  $("out").textContent = ""; $("meter").innerHTML = ""; $("log").textContent = "connecting…";
-  let vouchers = 0;
-  const es = new EventSource("/api/ask?prompt=" + encodeURIComponent($("prompt").value));
-  es.addEventListener("info", (ev) => ($("log").textContent = JSON.parse(ev.data)));
+  const prompt = $("prompt").value.trim();
+  if (!prompt) return setStatus($("status"), `${icon("alert")}<span>Write a question first.</span>`, true);
+  const btn = $("send"); btn.disabled = true; btn.querySelector("span").textContent = "Paying as it streams…";
+  $("out").textContent = ""; $("ticks").innerHTML = "";
+  setStatus($("status"), "Connecting to the provider…");
+  let n = 0;
+  const es = new EventSource("/api/ask?prompt=" + encodeURIComponent(prompt));
+  es.addEventListener("info", (ev) => setStatus($("status"), JSON.parse(ev.data)));
   es.addEventListener("text", (ev) => {
-    const span = document.createElement("span"); span.className = "tk"; span.textContent = JSON.parse(ev.data);
-    $("out").appendChild(span); $("out").scrollTop = $("out").scrollHeight;
+    const sp = document.createElement("span"); sp.className = "tk"; sp.textContent = JSON.parse(ev.data);
+    $("out").appendChild(sp); $("out").scrollTop = $("out").scrollHeight;
   });
   es.addEventListener("voucher", (ev) => {
-    const v = JSON.parse(ev.data); vouchers++;
-    $("meter").appendChild(document.createElement("i"));
-    $("log").textContent = `voucher #${vouchers}: ${usdc(v.amount)} total, +${v.tokens} tokens, signed in ${v.ms.toFixed(2)} ms`;
+    const v = JSON.parse(ev.data); n++;
+    $("ticks").appendChild(document.createElement("i"));
+    setStatus($("status"), `Voucher ${n}: ${usdc(v.amount)} total, signed in ${v.ms.toFixed(2)} ms`);
     $("c-vouchers").textContent = Number($("c-vouchers").textContent) + 1;
   });
-  const end = () => { es.close(); btn.disabled = false; refresh(); };
+  const end = () => { es.close(); btn.disabled = false; btn.querySelector("span").textContent = "Ask again"; refresh(); };
   es.addEventListener("done", (ev) => {
     const r = JSON.parse(ev.data);
-    $("log").textContent = `${r.tokens} tokens, ${r.vouchers} vouchers, paid ${usdc(r.paid)}. No transaction was needed for this answer.`;
+    setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens, ${r.vouchers} vouchers, ${usdc(r.paid)}. No transaction needed.</span>`);
     end();
   });
-  es.addEventListener("error", (ev) => { if (ev.data) $("log").textContent = "error: " + JSON.parse(ev.data); end(); });
+  es.addEventListener("error", (ev) => {
+    setStatus($("status"), `${icon("alert")}<span>${ev.data ? JSON.parse(ev.data) : "Lost the connection to the demo server"}. Press the button to try again.</span>`, true);
+    end();
+  });
 });
 
 $("close").addEventListener("click", async () => {
-  const b = $("close"); b.disabled = true; $("closelog").textContent = "submitting close…";
-  const r = await fetch("/api/close", { method: "POST" }).then((r) => r.json());
-  $("closelog").innerHTML = r.error ? "error: " + r.error : `closed in ${link("tx", r.hash)}; the rest of the deposit went back to Pepe`;
-  b.disabled = false; refresh();
+  const b = $("close"); b.disabled = true;
+  setStatus($("close-status"), `${icon("loader")}<span>Sending the close transaction…</span>`);
+  try {
+    const r = await fetch("/api/close", { method: "POST" }).then((x) => x.json());
+    if (r.error) throw new Error(r.error);
+    setStatus($("close-status"), `${icon("check")}<span>Closed in ${link("tx", r.hash)}. The rest went back to Pepe.</span>`);
+  } catch (e) {
+    setStatus($("close-status"), `${icon("alert")}<span>${e.message}</span>`, true);
+  }
+  refresh();
 });
 
+let attacks = [];
+async function runAttack(a) {
+  const el = $("atk-" + a.id); el.disabled = true;
+  el.classList.remove("blocked", "leaked"); el.classList.add("running");
+  el.querySelector(".ico").outerHTML = icon("loader");
+  el.querySelector(".res").textContent = "running on testnet…";
+  let r;
+  try { r = await fetch("/api/attack/" + a.id, { method: "POST" }).then((x) => x.json()); }
+  catch (e) { r = { error: e.message }; }
+  el.classList.remove("running");
+  if (r.error) {
+    el.classList.add("leaked"); el.querySelector(".ico").outerHTML = icon("alert");
+    el.querySelector(".res").textContent = "error: " + r.error + " (tap to retry)";
+  } else {
+    el.classList.add(r.blocked ? "blocked" : "leaked");
+    el.querySelector(".ico").outerHTML = icon(r.blocked ? "check" : "x");
+    el.querySelector(".res").textContent = (r.blocked ? "BLOCKED by " : "NOT BLOCKED: ") + r.by;
+    el.title = r.detail;
+  }
+  el.disabled = false;
+  return r;
+}
 fetch("/api/attacks").then((r) => r.json()).then((list) => {
-  $("attacks").innerHTML = list.map((a) => `
-    <div class="atk" id="atk-${a.id}">
-      <div class="who">${a.who === "agent" ? "rogue agent" : "rogue provider"}</div>
-      <div class="t">${a.title}</div>
-      <button class="ghost" data-id="${a.id}">Try it</button>
-      <div class="res"></div>
-    </div>`).join("");
-  document.querySelectorAll("#attacks button").forEach((b) => b.addEventListener("click", async () => {
-    const card = $("atk-" + b.dataset.id); b.disabled = true; b.textContent = "trying…";
-    const r = await fetch("/api/attack/" + b.dataset.id, { method: "POST" }).then((x) => x.json());
-    card.classList.add(r.blocked ? "blocked" : "leaked");
-    const res = card.querySelector(".res");
-    res.innerHTML = r.error ? `error: ${r.error}` : `<b>${r.blocked ? "BLOCKED" : "NOT BLOCKED"}</b> by ${r.by}<code></code>`;
-    if (!r.error) res.querySelector("code").textContent = r.detail;
-    b.textContent = "Try again"; b.disabled = false;
-  }));
+  attacks = list;
+  $("attacks").innerHTML = list.map((a) => `<li><button class="atk" id="atk-${a.id}" type="button">${icon("shield")}<span><span class="who">${a.who === "agent" ? "rogue agent" : "rogue provider"}</span>${a.title}<span class="res"></span></span></button></li>`).join("");
+  list.forEach((a) => $("atk-" + a.id).addEventListener("click", () => runAttack(a)));
+}).catch(() => setStatus($("atk-summary"), `${icon("alert")}<span>Could not load the attacks. Reload the page.</span>`, true));
+
+$("run-all").addEventListener("click", async () => {
+  const b = $("run-all"); b.disabled = true;
+  let held = 0;
+  for (const [i, a] of attacks.entries()) {
+    setStatus($("atk-summary"), `${i + 1} of ${attacks.length}…`);
+    if ((await runAttack(a)).blocked) held++;
+  }
+  setStatus($("atk-summary"), `${icon(held === attacks.length ? "check" : "alert")}<span>${held} of ${attacks.length} blocked</span>`, held !== attacks.length);
+  b.disabled = false;
 });
 
 refresh();

@@ -91,6 +91,50 @@ More commands are in [AGENTS.md](AGENTS.md). Tests: `cargo test --workspace` (44
 - **Token counting.** Both sides bill an estimate of ~4 characters per token, computed from the exact text delivered, so they always agree. The model's own `usage.output_tokens` is reported alongside.
 - **The MPP SDK.** `@stellar/mpp` 0.7.1 on npm fails on Protocol 30 (`unknown StellarValueType member for value 3`; fixed on its `main`, not released). We use the channel contracts directly and build commitments locally instead.
 
+## DESIGN_NOTES
+
+The demo page (`web/index.html`) uses a bento grid with a brutalist style: thick black borders, hard offset shadows with no blur, flat colors and no gradients.
+
+| Before | After |
+|---|---|
+| ![before](docs/design/before-desktop.jpg) | ![after](docs/design/after-desktop.jpg) |
+| ![before, 380 px](docs/design/before-380.jpg) | ![after, 380 px](docs/design/after-380.jpg) |
+
+**Palette. Each color has one meaning and is never used as decoration.**
+
+| Token | Color | Meaning | Contrast of black text on it |
+|---|---|---|---|
+| `--paper` / `--ink` | `#FFFDF5` / `#111111` | page and text, borders, shadows | 18.5:1 |
+| `--accent-action` | `#FFD23F` yellow | the one main action (Ask and pay) | 13.1:1 |
+| `--accent-ok` | `#06D6A0` green | paid off-chain, attack blocked | 10.0:1 |
+| `--accent-error` | `#FF5C5C` red | error, or an attack that was not blocked | 6.2:1 |
+| `--accent-info` | `#7C9CFF` blue (brand) | on-chain information, step numbers | 7.2:1 |
+
+States never rely on color alone: every state also has an SVG icon and text.
+
+**Bento grid.** Six columns on desktop, two on tablet, one on mobile. Mobile shows the blocks in order of importance.
+- Row 1: title with an SVG illustration (4 columns) and the status block (2).
+- Main block: Ask Pepe (4×2), with the off-chain and on-chain counters next to it (2 each).
+- Then: the leash (3) and the attacks (3); three short how-it-works blocks (2 each); transactions and contracts (3 each).
+
+**Flow before → after.**
+- Before, 11 actions to see everything: ask (1 click), scroll down, then 8 separate attack clicks, then scroll back up to close.
+- After, 3 actions: *Ask and pay*, *Run all 8 attacks*, *Provider cashes out*. Each attack can still be run alone by tapping it.
+
+## FIX_NOTES
+
+- The entrance animation only moves the blocks and never hides them: when the browser pauses animations in a background tab, the content stays visible.
+- The attack labels went from 11 px to 12 px, the minimum.
+- The data blocks show skeletons while loading. A failed state request shows the cause and a Retry button. The answer area explains what will appear before the first question.
+- The mock LLM is named in the status block, not only inside the answer text.
+
+**Two-minute phone check.** Open the demo from the phone on the same network (`http://<your-mac-ip>:8787`).
+1. There is no sideways scroll.
+2. *Ask and pay* fills the screen width and the green squares appear while the answer streams.
+3. *Run all 8 attacks* turns all eight green.
+4. *Provider cashes out* shows a transaction link that opens stellar.expert.
+5. Every button is easy to hit with a thumb.
+
 ## License
 
 MIT for our code (see [LICENSE](LICENSE)). Vendored contracts keep their own licenses: Apache-2.0 for `contracts/channel*` and MIT (OpenZeppelin) for `contracts/pepe-account` and `contracts/ed25519-verifier`.
