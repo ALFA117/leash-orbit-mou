@@ -9,7 +9,8 @@ import { join } from "node:path";
 import WebSocket from "ws";
 import { dataDir } from "../lib/config.ts";
 import type { Actors } from "../lib/actors.ts";
-import { CommitmentSigner, openChannel, readChannel } from "../lib/channel.ts";
+import { CommitmentSigner, closeStart, openChannel, readChannel, refund } from "../lib/channel.ts";
+import { Address } from "@stellar/stellar-sdk";
 import { estimateTokens } from "../lib/llm.ts";
 import { send, type ProviderMsg } from "../lib/protocol.ts";
 
@@ -34,6 +35,16 @@ export interface AskResult {
   paid: bigint;
   model: string;
   reportedOutputTokens?: number;
+}
+
+export interface ReclaimResult {
+  channel: string;
+  closeTx?: string;
+  refundTx: string;
+  /** What came back to Pepe's account. */
+  refunded: bigint;
+  /** What the provider cashed during the waiting period (0 if it never showed up). */
+  providerTook: bigint;
 }
 
 export class Pepe {
@@ -79,6 +90,46 @@ export class Pepe {
     this.saveOne(c);
     log(`channel ${channel} open, tx ${tx.hash}`);
     return c;
+  }
+
+  /**
+   * The provider vanished, or Pepe is done with it: get the money back without
+   * the provider's help. Pepe starts the close, the provider gets the refund
+   * waiting period to cash Pepe's last voucher (that is the provider's
+   * protection), then Pepe takes back everything left. channel-guard allows
+   * both calls only on channels it saw Pepe open.
+   */
+  async reclaim(log: (s: string) => void = () => {}, provider = this.a.dep.provider, pollMs = 4000): Promise<ReclaimResult> {
+    const c = this.current(provider);
+    if (!c) throw new Error("Pepe has no channel with this provider");
+    let st = await readChannel(this.a.sb, c.channel);
+    if (st.balance === 0n) throw new Error("this channel is already empty");
+    const balanceOf = async () =>
+      BigInt((await this.a.sb.read(this.a.dep.usdc, "balance", new Address(this.a.dep.pepeAccount).toScVal())) as bigint);
+    const before = await balanceOf();
+    const withdrawnBefore = st.withdrawn;
+
+    let closeTx: string | undefined;
+    if (st.closeEffectiveAt === undefined) {
+      log("starting the close from Pepe's account (checked by channel-guard)");
+      closeTx = (await closeStart(this.a.sb, this.a.agent, c.channel)).hash;
+      st = await readChannel(this.a.sb, c.channel);
+      log(`close started in ${closeTx}; the provider has ${st.refundWaitingPeriod} ledgers to cash Pepe's last voucher`);
+    }
+    const at = st.closeEffectiveAt!;
+    for (;;) {
+      const { sequence } = await this.a.sb.server.getLatestLedger();
+      if (sequence >= at) break;
+      log(`waiting: ledger ${sequence} of ${at} (${at - sequence} left, about ${(at - sequence) * 5} s)`);
+      await new Promise((r) => setTimeout(r, pollMs));
+    }
+    log("waiting period over: taking the rest back");
+    const refundTx = (await refund(this.a.sb, this.a.agent, c.channel)).hash;
+    const after = await balanceOf();
+    const end = await readChannel(this.a.sb, c.channel);
+    const refunded = after - before;
+    log(`refund in ${refundTx}: ${Number(refunded) / 1e7} USDC back in Pepe's account`);
+    return { channel: c.channel, closeTx, refundTx, refunded, providerTook: end.withdrawn - withdrawnBefore };
   }
 
   ask(url: string, c: SavedChannel, prompt: string, maxTokens: number, ev: AskEvents = {}): Promise<AskResult> {

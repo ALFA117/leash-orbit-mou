@@ -111,6 +111,24 @@ const http = createServer(async (req, res) => {
       if (!atk) return json(res, 404, { error: "unknown attack" });
       const c = await pepe.ensureChannel(5_000_000n);
       json(res, 200, await atk.run(a, { channel: c.channel, commitmentSecretHex: c.commitmentSecretHex, providerUrl: `ws://localhost:${PORT}` }));
+    } else if (req.method === "GET" && url.pathname === "/api/reclaim") {
+      // Server-sent events: info, done, error. Takes about a minute (the refund waiting period).
+      if (busy) return json(res, 409, { error: "busy" });
+      busy = true;
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+      const emit = (event: string, data: unknown) =>
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}\n\n`);
+      try {
+        const r = await pepe.reclaim((s) => emit("info", s));
+        if (r.closeTx) recordTx("Pepe starts the close alone (provider gone)", r.closeTx);
+        recordTx("Pepe takes the rest back after the waiting period", r.refundTx);
+        emit("done", r);
+      } catch (e) {
+        emit("error", (e as Error).message);
+      } finally {
+        busy = false;
+        res.end();
+      }
     } else if (req.method === "POST" && url.pathname === "/api/close") {
       const c = pepe.current();
       if (!c) return json(res, 400, { error: "no channel" });

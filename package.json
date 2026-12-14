@@ -14,7 +14,8 @@
     "provider": "tsx src/provider/server.ts",
     "agent": "tsx src/agent/cli.ts",
     "demo": "tsx src/demo/server.ts",
-    "attacks": "tsx src/demo/attacks-cli.ts"
+    "attacks": "tsx src/demo/attacks-cli.ts",
+    "reclaim": "tsx src/agent/reclaim-cli.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
@@ -27,5 +28,6 @@
     "@types/ws": "^8.18.2",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2"
-  }
+  },
+  "packageManager": "pnpm@12.23.0"
 }
