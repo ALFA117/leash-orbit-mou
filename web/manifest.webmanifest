@@ -1,0 +1,13 @@
+{
+  "name": "Leash Orbit Mou",
+  "short_name": "Leash Orbit",
+  "description": "Pay-per-token AI agents on an on-chain leash. Stellar testnet demo.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFDF5",
+  "theme_color": "#111111",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/apple-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

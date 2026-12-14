@@ -54,11 +54,25 @@ async function state() {
 
 let busy = false;
 
+/** Static files the page needs. A fixed list, so no path from the request ever reaches the disk. */
+const STATIC: Record<string, [string, string]> = {
+  "/vendor/motion.js": ["node_modules/motion/dist/motion.js", "text/javascript; charset=utf-8"],
+  "/ambient.js": ["web/ambient.js", "text/javascript; charset=utf-8"],
+  "/icon.svg": ["web/icon.svg", "image/svg+xml"],
+  "/apple-icon.png": ["web/apple-icon.png", "image/png"],
+  "/og.png": ["web/og.png", "image/png"],
+  "/manifest.webmanifest": ["web/manifest.webmanifest", "application/manifest+json"],
+  "/robots.txt": ["web/robots.txt", "text/plain; charset=utf-8"],
+};
+
 const http = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   try {
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(readFileSync(join(ROOT, "web", "index.html")));
+    } else if (req.method === "GET" && STATIC[url.pathname]) {
+      const [file, type] = STATIC[url.pathname]!;
+      res.writeHead(200, { "content-type": type, "cache-control": "public, max-age=300" }).end(readFileSync(join(ROOT, file)));
     } else if (req.method === "GET" && url.pathname === "/api/state") {
       json(res, 200, await state());
     } else if (req.method === "GET" && url.pathname === "/api/attacks") {
