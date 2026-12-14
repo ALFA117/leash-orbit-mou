@@ -22,12 +22,18 @@ const txs: { label: string; hash: string; at: string }[] = [];
 const provider = new Provider(a.dep, a.provider, {
   onVoucher: () => stats.vouchersVerified++,
 });
+// Every provider the owner approved gets its own WebSocket path. One daily budget covers them all.
+const providers = [
+  { id: "a", label: "Provider A", path: "/", p: provider },
+  ...(a.provider2 ? [{ id: "b", label: "Provider B", path: "/b", p: new Provider(a.dep, a.provider2, { onVoucher: () => stats.vouchersVerified++ }, provider.llm) }] : []),
+];
+const pick = (url: URL) => providers.find((x) => x.id === url.searchParams.get("p")) ?? providers[0]!;
 const json = (res: ServerResponse, code: number, body: unknown) =>
   res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
 const recordTx = (label: string, hash: string) => txs.unshift({ label, hash, at: new Date().toISOString() });
 
-async function state() {
-  const c = pepe.current();
+async function state(prov = providers[0]!) {
+  const c = pepe.current(prov.p.address);
   const [balance, spent] = await Promise.all([
     a.sb.read(a.dep.usdc, "balance", new Address(a.dep.pepeAccount).toScVal()),
     a.sb.read(a.dep.channelGuard, "spent_today", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal()),
@@ -36,13 +42,28 @@ async function state() {
   if (c) {
     try {
       const st = await readChannel(a.sb, c.channel);
-      channel = { ...st, signed: c.signed, providerHas: provider.bestVoucher(c.channel)?.amount ?? 0n, openTx: c.openTx };
+      channel = { ...st, signed: c.signed, providerHas: prov.p.bestVoucher(c.channel)?.amount ?? 0n, openTx: c.openTx };
     } catch {
       channel = null;
     }
   }
+  const list = await Promise.all(
+    providers.map(async (x) => {
+      const pc = pepe.current(x.p.address);
+      let st = null;
+      if (pc) {
+        try {
+          st = await readChannel(a.sb, pc.channel);
+        } catch {
+          st = null;
+        }
+      }
+      return { id: x.id, label: x.label, address: x.p.address, channel: pc?.channel ?? null, open: !!st && st.closeEffectiveAt === undefined && st.balance > 0n, paid: pc?.signed ?? "0" };
+    }),
+  );
   return {
     dep: a.dep,
+    providers: list,
     llm: provider.llm.name,
     pepeBalance: balance,
     spentToday: spent,
@@ -74,7 +95,7 @@ const http = createServer(async (req, res) => {
       const [file, type] = STATIC[url.pathname]!;
       res.writeHead(200, { "content-type": type, "cache-control": "public, max-age=300" }).end(readFileSync(join(ROOT, file)));
     } else if (req.method === "GET" && url.pathname === "/api/state") {
-      json(res, 200, await state());
+      json(res, 200, await state(pick(url)));
     } else if (req.method === "GET" && url.pathname === "/api/attacks") {
       json(res, 200, ATTACKS.map(({ id, title, who }) => ({ id, title, who })));
     } else if (req.method === "GET" && url.pathname === "/api/ask") {
@@ -87,10 +108,11 @@ const http = createServer(async (req, res) => {
       try {
         const prompt = url.searchParams.get("prompt") || "What is a payment channel?";
         const maxTokens = Math.min(Number(url.searchParams.get("max") ?? 300), 1500);
-        const before = pepe.current()?.openTx;
-        const c = await pepe.ensureChannel(5_000_000n, undefined, (s) => emit("info", s));
-        if (c.openTx !== before) recordTx("Pepe opens channel (through channel-guard)", c.openTx);
-        const r = await pepe.ask(`ws://localhost:${PORT}`, c, prompt, maxTokens, {
+        const prov = pick(url);
+        const before = pepe.current(prov.p.address)?.openTx;
+        const c = await pepe.ensureChannel(5_000_000n, prov.p.address, (s) => emit("info", s));
+        if (c.openTx !== before) recordTx(`Pepe opens a channel to ${prov.label} (through channel-guard)`, c.openTx);
+        const r = await pepe.ask(`ws://localhost:${PORT}${prov.path}`, c, prompt, maxTokens, {
           onText: (t) => emit("text", t),
           onVoucher: (amount, tokens, ms) => {
             stats.vouchersSigned++;
@@ -119,7 +141,7 @@ const http = createServer(async (req, res) => {
       const emit = (event: string, data: unknown) =>
         res.write(`event: ${event}\ndata: ${JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}\n\n`);
       try {
-        const r = await pepe.reclaim((s) => emit("info", s));
+        const r = await pepe.reclaim((s) => emit("info", s), pick(url).p.address);
         if (r.closeTx) recordTx("Pepe starts the close alone (provider gone)", r.closeTx);
         recordTx("Pepe takes the rest back after the waiting period", r.refundTx);
         emit("done", r);
@@ -130,10 +152,11 @@ const http = createServer(async (req, res) => {
         res.end();
       }
     } else if (req.method === "POST" && url.pathname === "/api/close") {
-      const c = pepe.current();
+      const prov = pick(url);
+      const c = pepe.current(prov.p.address);
       if (!c) return json(res, 400, { error: "no channel" });
-      const tx = await provider.close(c.channel);
-      recordTx("Provider closes channel with Pepe's last voucher", tx.hash);
+      const tx = await prov.p.close(c.channel);
+      recordTx(`${prov.label} closes its channel with Pepe's last voucher`, tx.hash);
       json(res, 200, tx);
     } else res.writeHead(404).end();
   } catch (e) {
@@ -141,7 +164,10 @@ const http = createServer(async (req, res) => {
   }
 });
 
-new WebSocketServer({ server: http }).on("connection", (ws) => provider.handle(ws));
+new WebSocketServer({ server: http }).on("connection", (ws, req) => {
+  const path = new URL(req.url ?? "/", "http://x").pathname;
+  (providers.find((x) => x.path === path) ?? providers[0]!).p.handle(ws);
+});
 http.listen(PORT, () => {
   console.log(`Leash Orbit Mou demo on http://localhost:${PORT}`);
   console.log(`model: ${provider.llm.name}`);

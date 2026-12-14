@@ -36,7 +36,7 @@ export class Provider {
   readonly sb: Soroban;
   readonly llm: Llm;
   private readonly books = new Map<string, ChannelBook>();
-  private readonly file = join(dataDir(), "provider-vouchers.json");
+  private readonly file: string;
 
   constructor(
     readonly dep: Deployment,
@@ -45,6 +45,8 @@ export class Provider {
     llm?: Llm,
   ) {
     this.sb = new Soroban(dep, keypair);
+    // One voucher book per provider; the first keeps its original file name.
+    this.file = join(dataDir(), keypair.publicKey() === dep.provider ? "provider-vouchers.json" : `provider-vouchers-${keypair.publicKey().slice(0, 8)}.json`);
     this.llm = llm ?? pickLlm();
     this.load();
   }
