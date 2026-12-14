@@ -95,10 +95,30 @@ More commands are in [AGENTS.md](AGENTS.md). Tests: `cargo test --workspace` (44
 
 The demo page (`web/index.html`) uses a bento grid with a brutalist style: thick black borders, hard offset shadows with no blur, flat colors and no gradients.
 
-| Before | After |
-|---|---|
-| ![before](docs/design/before-desktop.jpg) | ![after](docs/design/after-desktop.jpg) |
-| ![before, 380 px](docs/design/before-380.jpg) | ![after, 380 px](docs/design/after-380-ask.jpg) |
+| Before | After (light) | After (dark) |
+|---|---|---|
+| ![before](docs/design/before-v3-desktop.jpg) | ![after, light](docs/design/v3-desktop-light.png) | ![after, dark](docs/design/v3-desktop-dark.png) |
+| ![before, 380 px](docs/design/after-380.jpg) | ![after, 380 px](docs/design/v3-380-light.jpg) | ![attacks](docs/design/v3-desktop-attacks.jpg) |
+
+**Design system.** Generated with UI/UX Pro Max (`--design-system`, motion dial 6) and saved in `design-system/leash-orbit-mou/MASTER.md`. What we kept from it: the "trust and authority" pattern (hero, proof, clear path to the one action), a dark mode, short 150–300 ms hovers, staggered entrances and its "avoid" list (no purple or pink AI gradients, no unclear fees). What we changed and why: its palette (amber plus purple) and fonts (Orbitron and Exo 2) read as generic crypto. We kept the project's own four colors, each with one meaning, and Archivo plus Space Mono, which carry the bento-brutalist look the demo already had.
+
+**Light and dark.** Tokens for both modes live at the top of `web/index.html` (`[data-theme="light"]` and `[data-theme="dark"]`). The page follows the system setting until you press the sun or moon button, and then remembers your choice. Accents keep the same meaning in both modes, and text on any accent is always near-black (6.2:1 or better).
+
+**Animated background (recipe 2, wave terrain, picked by a die roll).** `web/ambient.js`, mounted once behind everything (`position: fixed; z-index: -10; pointer-events: none`). We adapted it to payments:
+- The far layer is a canvas mesh of rolling rows: blue rows, with every fourth row in green, a "settled" row.
+- The near layer has CSS 3D coins, vouchers and a padlock floating at the page edges.
+- The two layers move by different amounts with the pointer and with scroll (Motion `scroll()`), which gives real depth.
+- The scene is full over the hero and dims to a calm version once you scroll down to the working blocks.
+- On phones there are half the objects and thinner lines. The device pixel ratio is capped at 2, and the loop stops when the tab is hidden.
+- With reduced motion the scene is drawn once and stays still.
+
+**Motion.** Motion 13.4.6 (vanilla build, served by the demo server at `/vendor/motion.js`, since the page is plain HTML without React):
+- The hero enters in a stagger: eyebrow, title lines, lead, art, stickers.
+- Blocks below the fold rise in once, and only move, so nothing can stay hidden.
+- Buttons, chips, attack cards and links get a spring hover (lift) and press (sink).
+- The BLOCKED stamp lands with a spring, and counters bump when they change.
+- The voucher feed slides in, and toasts confirm the cash-out and the attack run.
+- All of it is skipped under reduced motion.
 
 **Palette. Each color has one meaning and is never used as decoration.**
 
@@ -135,6 +155,12 @@ States never rely on color alone: every state also has an SVG icon and text.
 - The mock LLM is named in a yellow pill at the top, not only inside the answer text.
 - The attack score counts blocked attacks out of the ones that have run, not out of eight, so one run never looks like seven leaks.
 - The illustration is hidden on phones so the main action stays near the top.
+- Light and dark mode. Before, a dark system setting still showed the light page.
+- Added the missing share metadata: a 1200×630 share image (`web/og.png`), an Apple touch icon, a manifest, `robots.txt` (keeps `/api/` out of crawlers) and an SVG icon. These are served from a fixed list in the demo server, so no request path ever reaches the disk.
+- An empty question now shows its error under the field (`role="alert"`) instead of in the status line.
+- The transaction and contract links, and the channel link, were 30 px tall. They are now 44 px tap targets.
+- The budget meter animates with `transform` instead of `width`.
+- No canonical URL yet, because the demo has no public domain. Add one when it is deployed.
 
 **Two-minute phone check.** Open the demo from the phone on the same network (`http://<your-mac-ip>:8787`).
 1. There is no sideways scroll.
@@ -142,6 +168,8 @@ States never rely on color alone: every state also has an SVG icon and text.
 3. *Run all 8 attacks* turns all eight green.
 4. *Provider cashes out* shows a transaction link that opens stellar.expert.
 5. Every button is easy to hit with a thumb.
+6. The sun and moon button switches light and dark, and the choice stays after a reload.
+7. The waves and coins move a little when you scroll, and stay still if the phone has *Reduce motion* turned on.
 
 ## License
 
