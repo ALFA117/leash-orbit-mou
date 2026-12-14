@@ -30,6 +30,15 @@ const run = {
     { label: "Demo page run: close", hash: "fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e" },
   ],
 };
-const proof = { recordedAt: new Date().toISOString(), dep, run, attacks };
+// Pepe getting its money back alone after the provider vanished (Pepe.reclaim, run from the demo page on 2026-12-14).
+const reclaim = {
+  date: "2026-12-14",
+  refundedUsdc: "0.5", providerTookUsdc: "0", waitLedgers: 12,
+  txs: [
+    { label: "Pepe starts the close alone (provider gone), checked by channel-guard", hash: "41bc8cdf7331807e7ee29df1e9a6f1021edf8f9d3f8c6d122e7bc93977e24279" },
+    { label: "After 12 ledgers Pepe takes the 0.5 USDC back", hash: "2fa331ec156a4171cd9a44c88868226e5e24bb71f18359c69db5f14be5536daa" },
+  ],
+};
+const proof = { recordedAt: new Date().toISOString(), dep, run, reclaim, attacks };
 writeFileSync(new URL("../web/proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
 console.log(`wrote web/proof.json (${attacks.filter((a) => a.blocked).length}/${attacks.length} blocked)`);

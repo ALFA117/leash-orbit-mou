@@ -447,6 +447,11 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
         <dt>Daily limit</dt><dd id="s-limit">–</dd>
         <dt>Max refund wait</dt><dd id="s-wait">–</dd>
       </dl>
+      <div data-static>
+        <h3 style="margin:20px 0 4px;font-size:18px">Provider vanished? Pepe gets it back</h3>
+        <p class="say" style="margin:0 0 8px;font-size:14px">Pepe closes alone, the provider gets <span id="s-rc-wait">12</span> ledgers to cash the last voucher, then the rest goes back. Recorded on <span id="s-rc-date">–</span>: <b id="s-rc-back">–</b> USDC back to Pepe.</p>
+        <ul class="list" id="s-rc-txs"><li><span class="sk"></span></li></ul>
+      </div>
       <div data-live>
       <div class="gauge"><span style="font-weight:800">Spent today</span><b id="spent"><span class="sk"></span></b></div>
       <div class="meter" role="img" id="meter-wrap" aria-label="Daily budget used"><div id="meter"></div></div>
@@ -457,6 +462,9 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
       </dl>
       <div class="row"><button class="btn" id="close" type="button"><svg class="i" aria-hidden="true"><use href="#i-coins"/></svg><span>Provider cashes out</span></button></div>
       <div class="status" id="close-status" role="status"></div>
+      <div class="row"><button class="btn" id="reclaim" type="button"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>Provider vanished? Reclaim</span></button></div>
+      <p class="say" style="margin:8px 0 0;font-size:14px">Pepe closes alone. The provider gets 12 ledgers (about 1 min) to cash the last voucher, then the rest goes back to Pepe.</p>
+      <div class="status" id="reclaim-status" role="status"></div>
       </div>
     </section>
 
@@ -693,6 +701,28 @@ $("close").addEventListener("click", async () => {
   refresh();
 });
 
+/* ---------- reclaim: provider vanished ---------- */
+$("reclaim").addEventListener("click", () => {
+  const b = $("reclaim"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
+  setStatus($("reclaim-status"), `${icon("loader")}<span>Starting the close…</span>`);
+  const es = new EventSource("/api/reclaim");
+  const end = () => { es.close(); b.disabled = false; b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-clock"); refresh(); };
+  es.addEventListener("info", (ev) => {
+    setStatus($("reclaim-status"), `${icon("loader")}<span></span>`);
+    $("reclaim-status").querySelector("span").textContent = JSON.parse(ev.data);
+  });
+  es.addEventListener("done", (ev) => {
+    const r = JSON.parse(ev.data);
+    setStatus($("reclaim-status"), `${icon("check")}<span>${fmt(r.refunded)} USDC back to Pepe in ${link("tx", r.refundTx)}. The provider cashed ${fmt(r.providerTook)} USDC while it could.</span>`);
+    toast(`${fmt(r.refunded)} USDC back in Pepe's account.`);
+    end();
+  });
+  es.addEventListener("error", (ev) => {
+    setStatus($("reclaim-status"), `${icon("alert")}<span>${ev.data ? JSON.parse(ev.data) : "Lost the connection to the demo server"}. Press the button to try again.</span>`, true);
+    end();
+  });
+});
+
 /* ---------- attacks ---------- */
 let attacks = [], results = {};
 function score() {
@@ -740,6 +770,11 @@ async function renderStatic() {
   $("model").textContent = "recorded run";
   const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   $("r-date").textContent = day(r.date + "T12:00:00Z"); $("r-atk-date").textContent = day(p.recordedAt);
+  if (p.reclaim) {
+    const rc = p.reclaim;
+    $("s-rc-wait").textContent = rc.waitLedgers; $("s-rc-date").textContent = day(rc.date + "T12:00:00Z"); $("s-rc-back").textContent = rc.refundedUsdc;
+    $("s-rc-txs").innerHTML = rc.txs.map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
+  }
   $("r-tokens").textContent = r.tokens; $("r-vouchers").textContent = r.vouchers; $("r-paid").textContent = r.paidUsdc; $("r-vouchers-2").textContent = r.vouchers;
   $("r-steps").innerHTML = [
     `<li><span>1. Lock ${r.depositUsdc} USDC in a channel</span>${link("tx", r.txs[0].hash)}</li>`,
