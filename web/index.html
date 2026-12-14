@@ -233,6 +233,15 @@
   ul.list a:hover { background: var(--accent-action); }
   footer { margin-top: 30px; display: flex; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; font: 14px/1.4 var(--mono); }
 
+  /* ---------- static landing (Vercel) vs live demo ---------- */
+  [data-mode="static"] [data-live], html:not([data-mode="static"]) [data-static] { display: none !important; }
+  .notice { display: flex; gap: var(--s3); align-items: flex-start; margin: 0 0 var(--gap); padding: var(--s3) var(--s4); border: var(--bw) solid var(--on-accent); border-radius: var(--radius); background: var(--accent-info); color: var(--on-accent); font: 600 15px/1.45 var(--sans); box-shadow: var(--sh-sm); }
+  .notice code, .cmd { font-family: var(--mono); }
+  .cmd { display: block; margin: var(--s4) 0 0; padding: 14px var(--s4); border: var(--bw) solid var(--ink); border-radius: var(--radius); background: #111; color: #FFFDF5; font-size: 15px; overflow-x: auto; white-space: pre; }
+  .cmd .c { color: #9FE8D2; }
+  .atk.static { cursor: default; }
+  .text-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 800; }
+
   /* ---------- toast ---------- */
   .toasts { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: grid; gap: var(--s2); z-index: 20; max-width: min(380px, calc(100vw - 32px)); }
   .toast { display: flex; gap: 10px; align-items: flex-start; padding: var(--s3) 14px; border: var(--bw) solid var(--on-accent); border-radius: var(--radius); box-shadow: var(--sh); font: 700 15px/1.35 var(--sans); color: var(--on-accent); background: var(--accent-ok); }
@@ -297,6 +306,7 @@
   <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0z"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
   <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
 </svg>
@@ -310,10 +320,12 @@
     <div class="pills">
       <span class="pill"><span class="dot" aria-hidden="true"></span>Stellar testnet</span>
       <span class="pill model-pill" id="model-pill"><span class="lbl-txt">model:</span> <span id="model"><span class="sk"></span></span></span>
+      <a class="icon-btn" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener" aria-label="Source code on GitHub"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg></a>
       <button class="icon-btn" id="theme" type="button" aria-label="Switch to dark mode"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg></button>
     </div>
   </header>
 
+  <p class="notice" data-static role="note"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>This page shows a <b>recorded run on Stellar testnet</b>: every number below links to its real transaction or comes from a real attack run. The live demo signs with testnet keys, so it runs on your machine: <code>./scripts/run.sh</code>.</span></p>
   <main id="main" class="bento">
     <!-- hero -->
     <section class="b lg c6 hero" aria-labelledby="t-hero">
@@ -355,6 +367,20 @@
     <!-- main action -->
     <section class="b lg c4 r2" data-reveal id="ask" aria-labelledby="t-ask">
       <h2 id="t-ask">Ask Pepe. Watch it pay.</h2>
+      <div data-static>
+        <p class="say">In the live demo you ask a question and watch Pepe pay for the answer, voucher by voucher. This is the full cycle we recorded on testnet on <span id="r-date">13 Dec 2026</span>.</p>
+        <div class="live" aria-label="Recorded run">
+          <div><b id="r-tokens">–</b><span>tokens</span></div>
+          <div><b id="r-vouchers">–</b><span>vouchers</span></div>
+          <div><b id="r-paid">–</b><span>USDC paid</span></div>
+        </div>
+        <ul class="list" id="r-steps"></ul>
+        <code class="cmd"><span class="c"># run the live demo (Node 22+, pnpm, Rust, stellar CLI)</span>
+git clone https://github.com/ALFA117/leash-orbit-mou
+cd leash-orbit-mou && ./scripts/run.sh</code>
+        <div class="row"><a class="btn primary" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg><span>Get the code</span></a></div>
+      </div>
+      <div data-live>
       <p class="say">Pick a question or write one, then press the yellow button.</p>
       <div class="chips" role="group" aria-label="Example questions">
         <button class="chip" type="button" aria-pressed="true">Why pay per token?</button>
@@ -379,6 +405,7 @@
         </div>
       </div>
       <div class="status" id="status" role="status"></div>
+      </div>
     </section>
 
     <!-- the trick -->
@@ -401,7 +428,7 @@
     <!-- ticker -->
     <section class="b c6 ticker" data-reveal aria-label="Live voucher feed">
       <div class="lbl"><svg class="i" aria-hidden="true"><use href="#i-zap"/></svg>Live vouchers</div>
-      <ol id="feed"><li class="idle">Nothing yet. Ask a question and the vouchers show up here as Pepe signs them.</li></ol>
+      <ol id="feed"><li class="idle" data-live>Nothing yet. Ask a question and the vouchers show up here as Pepe signs them.</li><li class="idle" data-static>In the live demo each signed voucher scrolls past here, about 1 ms each. The recorded run signed <span id="r-vouchers-2">90</span>.</li></ol>
     </section>
 
     <!-- leash -->
@@ -414,6 +441,13 @@
         <li><svg class="i" aria-hidden="true"><use href="#i-route"/></svg>Money only into channels</li>
         <li><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Refund wait ≤ 10 minutes</li>
       </ul>
+      <dl class="kv" data-static>
+        <dt>Pepe's account</dt><dd id="s-acct"><span class="sk"></span></dd>
+        <dt>Policy</dt><dd id="s-guard"><span class="sk"></span></dd>
+        <dt>Daily limit</dt><dd id="s-limit">–</dd>
+        <dt>Max refund wait</dt><dd id="s-wait">–</dd>
+      </dl>
+      <div data-live>
       <div class="gauge"><span style="font-weight:800">Spent today</span><b id="spent"><span class="sk"></span></b></div>
       <div class="meter" role="img" id="meter-wrap" aria-label="Daily budget used"><div id="meter"></div></div>
       <dl class="kv">
@@ -423,6 +457,7 @@
       </dl>
       <div class="row"><button class="btn" id="close" type="button"><svg class="i" aria-hidden="true"><use href="#i-coins"/></svg><span>Provider cashes out</span></button></div>
       <div class="status" id="close-status" role="status"></div>
+      </div>
     </section>
 
     <!-- attacks -->
@@ -434,14 +469,15 @@
         </div>
         <div style="text-align:right"><div class="score" id="score">–</div><div class="mono" style="font-size:13px" id="score-l">none run yet</div></div>
       </div>
-      <div class="row"><button class="btn" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all 8 attacks</span></button><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
+      <p class="say" data-static style="margin:12px 0 0">Recorded with <code class="mono">scripts/record-proof.mjs</code> on <span id="r-atk-date">–</span>. Hover a card for the raw host error.</p>
+      <div class="row" data-live><button class="btn" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all 8 attacks</span></button><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
       <ul class="attacks" id="attacks"></ul>
     </section>
 
     <!-- record -->
     <section class="b c3" data-reveal aria-labelledby="t-tx">
       <h2 id="t-tx">Transactions</h2>
-      <p class="say" style="margin:0">Made by this demo session, on testnet.</p>
+      <p class="say" style="margin:0" data-live>Made by this demo session, on testnet.</p><p class="say" style="margin:0" data-static>Recorded on testnet. Open each one on stellar.expert.</p>
       <ul class="list" id="txs"><li>None yet. Your first question opens a channel.</li></ul>
     </section>
     <section class="b c3" data-reveal aria-labelledby="t-ct">
@@ -457,6 +493,7 @@
 <script src="/vendor/motion.js"></script>
 <script src="/ambient.js"></script>
 <script>
+const STATIC = document.documentElement.dataset.mode === "static";
 const M = window.Motion || null;
 const REDUCE = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SPRING = { type: "spring", stiffness: 520, damping: 28 };
@@ -685,12 +722,47 @@ async function runAttack(a) {
   el.disabled = false; score();
   return r;
 }
-fetch("/api/attacks").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then((list) => {
-  attacks = list;
-  $("attacks").innerHTML = list.map((a, i) => `<li><button class="atk" id="atk-${a.id}" type="button">
-    <span class="top-row"><span class="n">${String(i + 1).padStart(2, "0")}</span><span class="who ${a.who === "agent" ? "" : "prov"}">${a.who === "agent" ? "rogue agent" : "rogue provider"}</span><span class="stamp" aria-hidden="true"></span></span>
+function atkCard(a, i, tag) {
+  return `<li><${tag} class="atk${tag === "div" ? " static" : ""}${a.blocked === undefined ? "" : a.blocked ? " blocked" : " leaked"}" id="atk-${a.id}" ${tag === "button" ? 'type="button"' : ""}>
+    <span class="top-row"><span class="n">${String(i + 1).padStart(2, "0")}</span><span class="who ${a.who === "agent" ? "" : "prov"}">${a.who === "agent" ? "rogue agent" : "rogue provider"}</span><span class="stamp" aria-hidden="true">${a.blocked === undefined ? "" : a.blocked ? "BLOCKED" : "LEAKED"}</span></span>
     <span>${a.title}</span>
-    <span class="res">${icon("shield")}<span>Tap to try</span></span></button></li>`).join("");
+    <span class="res">${icon(a.blocked === undefined ? "shield" : a.blocked ? "check" : "x")}<span>${a.by ?? "Tap to try"}</span></span></${tag}></li>`;
+}
+
+async function renderStatic() {
+  let p;
+  try { p = await fetch("/proof.json").then((r) => { if (!r.ok) throw new Error(`answered ${r.status}`); return r.json(); }); }
+  catch (e) {
+    $("r-steps").innerHTML = `<li>${icon("alert")}<span>Could not load the recorded run (${e.message}).</span> <button class="btn" type="button" onclick="renderStatic()">Retry</button></li>`;
+    wireAll(); return;
+  }
+  const d = p.dep, r = p.run;
+  $("model").textContent = "recorded run";
+  const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  $("r-date").textContent = day(r.date + "T12:00:00Z"); $("r-atk-date").textContent = day(p.recordedAt);
+  $("r-tokens").textContent = r.tokens; $("r-vouchers").textContent = r.vouchers; $("r-paid").textContent = r.paidUsdc; $("r-vouchers-2").textContent = r.vouchers;
+  $("r-steps").innerHTML = [
+    `<li><span>1. Lock ${r.depositUsdc} USDC in a channel</span>${link("tx", r.txs[0].hash)}</li>`,
+    `<li><span>2. ${r.tokens} tokens, ${r.vouchers} vouchers</span><span class="mono">off-chain</span></li>`,
+    `<li><span>3. Settle with the last voucher</span>${link("tx", r.txs[1].hash)}</li>`].join("");
+  $("c-vouchers").textContent = r.vouchers; $("c-ms").textContent = r.avgSignMs.toFixed(2) + " ms";
+  $("c-txs").textContent = r.txs.length; $("c-paid").textContent = r.tokens;
+  $("c-ratio").textContent = `${r.vouchers} payments, ${r.txs.length} transactions. Recorded on testnet, ${day(r.date + "T12:00:00Z")}.`;
+  $("s-acct").innerHTML = link("contract", d.pepeAccount); $("s-guard").innerHTML = link("contract", d.channelGuard, "channel-guard");
+  $("s-limit").textContent = usdc(d.dailyLimit); $("s-wait").textContent = `${d.maxRefundWait} ledgers (~10 min)`;
+  const held = p.attacks.filter((a) => a.blocked).length;
+  $("score").textContent = `${held}/${p.attacks.length}`; $("score-l").textContent = "blocked in the recorded run";
+  $("attacks").innerHTML = p.attacks.map((a, i) => atkCard(a, i, "div")).join("");
+  p.attacks.forEach((a) => ($("atk-" + a.id).title = a.detail));
+  $("txs").innerHTML = [...r.txs, ...r.more].map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
+  $("contracts").innerHTML = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]]
+    .map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
+  wireAll();
+}
+
+if (!STATIC) fetch("/api/attacks").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then((list) => {
+  attacks = list;
+  $("attacks").innerHTML = list.map((a, i) => atkCard(a, i, "button")).join("");
   list.forEach((a) => $("atk-" + a.id).addEventListener("click", () => runAttack(a)));
   score(); wireAll();
 }).catch(() => setStatus($("atk-summary"), `${icon("alert")}<span>Could not load the attacks.</span> <button class="btn" type="button" onclick="location.reload()">Reload</button>`, true));
@@ -705,7 +777,7 @@ $("run-all").addEventListener("click", async () => {
 });
 
 wireAll();
-refresh();
+if (STATIC) renderStatic(); else refresh();
 </script>
 </body>
 </html>

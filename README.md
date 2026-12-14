@@ -6,6 +6,8 @@ Pepe is an AI agent that buys AI inference and pays for every token as it stream
 
 Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testnet today.
 
+**Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count and the 8 attacks with the errors they really returned, each with its stellar.expert link. The live demo signs with testnet keys, so it runs on your machine with the command below.
+
 ```bash
 ./scripts/run.sh   # then open http://localhost:8787
 ```
@@ -80,6 +82,8 @@ On the agent side, the tests also show Pepe refusing to sign when a provider cla
 ```
 
 It needs Node 22.12+ with pnpm, Stellar CLI 30+, and Rust with `wasm32v1-none`. If `.env.testnet` is missing, the script deploys your own copy of every contract to testnet (friendbot funds the identities, and USDC comes from a swap on the testnet DEX). Then it starts the demo at http://localhost:8787. For real model output, run `ant auth login` or set `ANTHROPIC_API_KEY`. Without them the provider uses a mock LLM and labels it in every answer.
+
+**Landing page.** `node scripts/record-proof.mjs` runs the 8 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
 More commands are in [AGENTS.md](AGENTS.md). Tests: `cargo test --workspace` (44, including 16 for channel-guard with real auth entries) and `pnpm test` (11).
 
@@ -160,7 +164,7 @@ States never rely on color alone: every state also has an SVG icon and text.
 - An empty question now shows its error under the field (`role="alert"`) instead of in the status line.
 - The transaction and contract links, and the channel link, were 30 px tall. They are now 44 px tap targets.
 - The budget meter animates with `transform` instead of `width`.
-- No canonical URL yet, because the demo has no public domain. Add one when it is deployed.
+- The static landing page on Vercel has a canonical URL, absolute share-image URLs, a sitemap and `robots.txt`. It shows a notice that the data is a recorded testnet run, and links each number to its transaction.
 
 **Two-minute phone check.** Open the demo from the phone on the same network (`http://<your-mac-ip>:8787`).
 1. There is no sideways scroll.

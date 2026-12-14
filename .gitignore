@@ -9,3 +9,5 @@ node_modules/
 .claude/
 test_snapshots/
 data/
+site/
+.vercel/
