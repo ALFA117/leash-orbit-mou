@@ -1,0 +1,41 @@
+# AGENTS.md
+
+How to run, test and change Leash Orbit Mou. Written for coding agents and humans alike.
+
+## Run it (one command)
+
+```bash
+./scripts/run.sh
+```
+
+Then open http://localhost:8787. The script installs dependencies, deploys a fresh copy of every contract to Stellar testnet under new local identities (only if `.env.testnet` does not exist yet), and starts the demo: provider, Pepe and the web page in one process.
+
+Requirements: Node 22.12+ with pnpm, Stellar CLI 30+, Rust with `rustup target add wasm32v1-none`.
+For real model output, set `ANTHROPIC_API_KEY` (or run `ant auth login`); otherwise the provider uses a mock LLM and says so in every answer.
+
+## Other commands
+
+| Command | What it does |
+|---|---|
+| `cargo test --workspace` | 44 contract tests, 16 of them for channel-guard (real auth entries, no `mock_all_auths`) |
+| `pnpm test` | 11 TypeScript tests: voucher binding, Pepe against a dishonest provider |
+| `pnpm typecheck` | strict TypeScript |
+| `pnpm provider` | provider only, WebSocket on `PORT` (8787) |
+| `pnpm agent "prompt"` | Pepe asks the running provider and pays per token |
+| `pnpm attacks` | runs the 8 attacks against testnet (needs `pnpm provider` running) |
+| `./scripts/deploy-testnet.sh` | redeploys everything; writes `deployments/testnet.json` and `.env.testnet` |
+
+## Layout
+
+- `contracts/channel-guard`: **our policy**. Enforces approved providers, a daily budget, short refund waits and channel-only spending inside the smart account's `__check_auth`.
+- `contracts/pepe-account`: OpenZeppelin smart account (multisig example), constructor changed to create the owner rule and the leashed agent rule.
+- `contracts/channel`, `contracts/channel-factory`: one-way payment channel from stellar-experimental, moved to soroban-sdk 28.
+- `contracts/ed25519-verifier`: OpenZeppelin verifier, unchanged.
+- `src/lib`: Soroban client (smart-account Ed25519 signing), channel helpers, protocol, LLM.
+- `src/provider`, `src/agent`, `src/demo`, `web`: provider, Pepe, demo server and page.
+
+## Rules
+
+- Never commit `.env.*` (keys) or `data/` (Pepe's channel keys, provider vouchers). Both are gitignored.
+- Amounts are i128 / bigint in USDC base units (7 decimals). Never use floats for money outside display.
+- The guard's error codes live in `contracts/channel-guard/src/guard.rs` (4100–4111); `src/demo/attacks.ts` maps them for display.

@@ -1,0 +1,96 @@
+# Leash Orbit Mou
+
+**Pay-per-token AI agents on an on-chain leash.**
+
+Pepe is an AI agent that buys AI inference and pays for every token as it streams in. It pays through Stellar one-way payment channels, so a thousand tokens cost two transactions instead of a thousand. It pays from a smart account whose rules are enforced by our own Soroban policy, **channel-guard**. Even if someone takes over Pepe's key through prompt injection, they cannot pay anyone the owner did not approve, spend more than the daily budget, or move money outside a channel.
+
+Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testnet today.
+
+```bash
+./scripts/run.sh   # then open http://localhost:8787
+```
+
+## The problem
+
+1. **Paying per token on-chain is impossible as-is.** An answer has hundreds of tokens. One payment per token means one transaction per token: too slow and too expensive.
+2. **Giving money to an AI agent is dangerous.** A prompt-injected agent spends whatever its key can reach. Today's answer is "give it a small hot wallet", which still loses everything in it.
+3. **Existing smart-account policies cannot fix both at once.** OpenZeppelin's `spending_limit` and `recipient_guard` policies check plain transfers to known addresses. A payment channel is a **new contract address every time**, created inside the same transaction that funds it. An allowlist of addresses cannot contain an address that does not exist yet.
+
+## What we built
+
+| Piece | What it does |
+|---|---|
+| **channel-guard** (new, ours) | A policy for OpenZeppelin smart accounts. Inside `__check_auth`, it reads the whole authorization tree of `factory.open(...)`. It predicts the channel address the factory will deploy and checks the provider, token, refund wait and daily budget. Then it allows exactly one USDC transfer, of exactly that amount, into exactly that channel. It remembers which channels Pepe opened, so later `top_up`, `close_start` and `refund` calls on them work, and anything else is refused. |
+| **Pepe's smart account** | OpenZeppelin `stellar-accounts` 0.8. Rule 0 belongs to the human owner (no limits). Rule 1 belongs to the agent key and has channel-guard attached. |
+| **Payment channels** | stellar-experimental's one-way channel and factory, moved to soroban-sdk 28. |
+| **Provider** | Streams LLM tokens over a WebSocket (Claude when credentials are present). It requires a signed voucher for every batch, verifies it locally in about a millisecond, and stops after 32 unpaid tokens. It cashes out by closing the channel with the best voucher. |
+| **Pepe** | Counts the tokens it actually received and signs a cumulative voucher for exactly that. It refuses inflated claims and stops at a per-request cap. |
+| **Demo page** | Live counters (vouchers signed vs on-chain transactions), the leash state, eight attack buttons, and links to stellar.expert. |
+
+## Why this is hard
+
+- **A policy that authorizes contracts that don't exist yet.** channel-guard recomputes the factory's deployment salt (`sha256(DeploymentSaltPreimage(from, salt))`). It asks the host for the address `with_address(factory, salt).deployed_address()` will produce, then pins the inner `__constructor` and `transfer` contexts to it. The order matters: the guard sees `open` → `__constructor` → `transfer` and must refuse any transfer it did not arm itself.
+- **Signing smart-account auth from JavaScript with stellar-sdk 17.** The OZ account wants an `AuthPayload` with one context rule id per authorization context, and a digest over `AuthDigestPreimage{account, signature_payload, context_rule_ids}`. `src/lib/soroban.ts` builds both and plugs them into `authorizeEntry` as a custom signature.
+- **Paying per token at network speed.** The official MPP SDK prepares each commitment with an RPC simulation (~400 ms per payment in our test). We build the commitment bytes locally (an XDR `ScVal` map, keys sorted, domain `chancmmt`, network hash) and sign them in **1.2–1.4 ms**. The channel contract accepts these signatures.
+- **Errors that hide.** A policy failure inside `__check_auth` surfaces only as `Error(Auth, InvalidAction)`. We read the diagnostic events to recover the guard's own error code, so the demo can say *why* each attack failed.
+
+## Proof on testnet
+
+Contracts (testnet):
+
+| Contract | ID |
+|---|---|
+| channel-guard (ours) | [`CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD) |
+| Pepe's smart account | [`CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z`](https://stellar.expert/explorer/testnet/contract/CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z) |
+| Channel factory | [`CCDIAJBC22TEE37OUSO5ZZ74CGC2LO7DE2ALX66PIFE4SCXFMKQDFMXO`](https://stellar.expert/explorer/testnet/contract/CCDIAJBC22TEE37OUSO5ZZ74CGC2LO7DE2ALX66PIFE4SCXFMKQDFMXO) |
+| Ed25519 verifier | [`CBOJU2HWKFE4KBTTNV57TCHY4YWWAOGV6RZXBXHQQVKKN6RT3TGTHJX2`](https://stellar.expert/explorer/testnet/contract/CBOJU2HWKFE4KBTTNV57TCHY4YWWAOGV6RZXBXHQQVKKN6RT3TGTHJX2) |
+| USDC (Circle testnet SAC) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
+
+One full cycle, as recorded:
+
+| Step | Transaction |
+|---|---|
+| Pepe's agent key opens a 0.5 USDC channel, checked by channel-guard | [`c0803c76…2004748`](https://stellar.expert/explorer/testnet/tx/c0803c767234e10f2e6d3b0050bf6b90929a03fa0c1a6b8286c6f7f3e2004748) |
+| 153 tokens streamed, 90 vouchers signed and verified | none: all off-chain |
+| Provider closes the channel with the last voucher (0.0153 USDC to provider, the rest back to Pepe) | [`5f064dcb…8310fc8c`](https://stellar.expert/explorer/testnet/tx/5f064dcb89ececcc4d7a0da4f5180077e5101dc386d2a6a7f6e43fad8310fc8c) |
+
+Other runs: first channel opened through the guard [`82f3c149…`](https://stellar.expert/explorer/testnet/tx/82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072); from the demo page, open [`17bb2e85…`](https://stellar.expert/explorer/testnet/tx/17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e), 162 tokens with 97 vouchers, then close [`fb74258b…`](https://stellar.expert/explorer/testnet/tx/fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e).
+
+## Attacks, all blocked on testnet
+
+`pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit.
+
+| # | Attacker | Attempt | Stopped by |
+|---|---|---|---|
+| 1 | agent | Open a channel to a provider the owner never approved | channel-guard `#4104 ProviderNotApproved` |
+| 2 | agent | Open a 6 USDC channel with a 5 USDC daily budget | channel-guard `#4105 BudgetExceeded` |
+| 3 | agent | Pay 1 USDC directly, even to the approved provider | channel-guard `#4110 UnexpectedTransfer` |
+| 4 | agent | Open a channel that locks the funds for a year | channel-guard `#4108 WaitTooLong` |
+| 5 | agent | Rewrite its own leash (`set_providers`) | Soroban host: contract re-entry refused (the guard is the agent rule's own policy) |
+| 6 | provider | Close Pepe's channel with a voucher it signed itself | channel contract: ed25519 check fails |
+| 7 | provider | Replay a voucher Pepe signed for a different channel | channel contract: the commitment binds the channel address |
+| 8 | agent | Keep reading tokens without paying | provider cuts the stream after the 32-token credit window |
+
+On the agent side, the tests also show Pepe refusing to sign when a provider claims more tokens than it delivered (`test/pepe.test.ts`).
+
+## How to run
+
+```bash
+./scripts/run.sh
+```
+
+It needs Node 22.12+ with pnpm, Stellar CLI 30+, and Rust with `wasm32v1-none`. If `.env.testnet` is missing, the script deploys your own copy of every contract to testnet (friendbot funds the identities, and USDC comes from a swap on the testnet DEX). Then it starts the demo at http://localhost:8787. For real model output, run `ant auth login` or set `ANTHROPIC_API_KEY`. Without them the provider uses a mock LLM and labels it in every answer.
+
+More commands are in [AGENTS.md](AGENTS.md). Tests: `cargo test --workspace` (44, including 16 for channel-guard with real auth entries) and `pnpm test` (11).
+
+## Honest notes
+
+- **Timing.** Development started on 13 December 2026, the day before the submission period opened on 14 December, 10:00 (UTC-6). The commit history shows exactly what was written when. The rules score only work done during the submission period; every commit dated 13 December is pre-period work.
+- **Reused code.** The payment channel and factory come from [stellar-experimental/one-way-channel](https://github.com/stellar-experimental/one-way-channel) @25dea1b (Apache-2.0, license kept). The smart account and Ed25519 verifier come from [OpenZeppelin stellar-contracts](https://github.com/OpenZeppelin/stellar-contracts) @a6e0042 (MIT). Our changes: soroban-sdk 28 for the channels, and a new constructor for the account. **channel-guard, the TypeScript client, the provider, Pepe and the demo are ours.**
+- **Attacks are rejected in simulation.** A transaction that fails auth cannot be assembled for submission, so blocked attacks leave no transaction hash. That is the point: they cost nothing and never reach the ledger.
+- **Token counting.** Both sides bill an estimate of ~4 characters per token, computed from the exact text delivered, so they always agree. The model's own `usage.output_tokens` is reported alongside.
+- **The MPP SDK.** `@stellar/mpp` 0.7.1 on npm fails on Protocol 30 (`unknown StellarValueType member for value 3`; fixed on its `main`, not released). We use the channel contracts directly and build commitments locally instead.
+
+## License
+
+MIT for our code (see [LICENSE](LICENSE)). Vendored contracts keep their own licenses: Apache-2.0 for `contracts/channel*` and MIT (OpenZeppelin) for `contracts/pepe-account` and `contracts/ed25519-verifier`.
