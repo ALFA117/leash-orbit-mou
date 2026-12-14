@@ -1,0 +1,383 @@
+//! # channel-guard
+//!
+//! A policy for OpenZeppelin smart accounts (`stellar-accounts` 0.8) that puts
+//! an AI agent on a leash while it pays through one-way payment channels.
+//!
+//! The agent's signer lives in a context rule whose only policy is this one.
+//! The policy admits exactly these operations and rejects everything else:
+//!
+//! 1. `factory.open(salt, token, from, commitment_key, to, amount, wait)` when
+//!    the factory and token are the configured ones, `from` is the smart
+//!    account, `to` is an approved provider, `amount` fits in today's budget
+//!    and `wait` is at most the configured maximum. The address of the channel
+//!    the factory is about to deploy is computed here, registered, and the
+//!    deposit is expected next.
+//! 2. `channel.__constructor(..)` only for the channel expected by step 1.
+//! 3. `channel.top_up(amount)` on a registered channel within today's budget.
+//! 4. `token.transfer(account, channel, amount)` only into the channel and for
+//!    the exact amount expected by step 1 or 3, in the same transaction.
+//! 5. `channel.close_start()` / `channel.refund()` on a registered channel:
+//!    funds can only flow back to the smart account.
+//!
+//! Why the existing policies are not enough: a recipient allowlist cannot
+//! cover a payment channel, because every session deploys a new channel
+//! contract whose address cannot be listed in advance. This policy approves
+//! the provider at `open` time and derives the channel address on-chain.
+use soroban_sdk::{
+    auth::{Context, ContractContext},
+    contracterror, contractevent, contracttype, panic_with_error,
+    xdr::ToXdr,
+    Address, BytesN, Env, Symbol, TryFromVal, Val, Vec,
+};
+use stellar_accounts::smart_account::{ContextRule, Signer};
+
+/// Seconds in the budget window.
+pub const DAY: u64 = 86_400;
+/// Maximum approved providers per rule.
+pub const MAX_PROVIDERS: u32 = 20;
+
+const LEDGERS_PER_DAY: u32 = 17_280;
+const TTL_THRESHOLD: u32 = 30 * LEDGERS_PER_DAY;
+const TTL_EXTEND: u32 = 90 * LEDGERS_PER_DAY;
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum GuardError {
+    NotInstalled = 4100,
+    AlreadyInstalled = 4101,
+    /// The operation is not one of the five the policy admits.
+    NotAllowed = 4102,
+    /// No signer of the rule authenticated.
+    NoSigner = 4103,
+    /// The channel's `to` is not an approved provider.
+    ProviderNotApproved = 4104,
+    /// The deposit would exceed today's budget.
+    BudgetExceeded = 4105,
+    /// Amount is zero or negative.
+    InvalidAmount = 4106,
+    /// Wrong factory, token or funder in `open`.
+    WrongChannelTerms = 4107,
+    /// Refund waiting period longer than allowed.
+    WaitTooLong = 4108,
+    /// The channel is not one this policy approved.
+    UnknownChannel = 4109,
+    /// A transfer or constructor that this transaction did not announce.
+    UnexpectedTransfer = 4110,
+    /// Install parameters are invalid.
+    InvalidParams = 4111,
+}
+
+/// Install parameters, set by the human owner.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardParams {
+    /// The one-way-channel factory the agent must use.
+    pub factory: Address,
+    /// The token (e.g. USDC SAC) channels must be funded in.
+    pub token: Address,
+    /// Providers the agent may open channels with.
+    pub providers: Vec<Address>,
+    /// Maximum total deposited into channels per UTC day, in token base units.
+    pub daily_limit: i128,
+    /// Maximum `refund_waiting_period` (ledgers) the agent may accept.
+    pub max_refund_wait: u32,
+}
+
+/// Spend tracking for the current day.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DaySpend {
+    pub day: u64,
+    pub spent: i128,
+}
+
+/// The transfer this transaction is allowed to make next.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Expected {
+    pub channel: Address,
+    pub amount: i128,
+    /// True once the channel's constructor (or top_up) context was seen.
+    pub armed: bool,
+}
+
+#[contracttype]
+pub enum Key {
+    Params(Address, u32),
+    Spend(Address, u32),
+    Channel(Address, Address),
+    Expected(Address),
+}
+
+/// Must match `DeploymentSaltPreimage` in the channel factory.
+#[contracttype]
+pub struct DeploymentSaltPreimage(pub Address, pub BytesN<32>);
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChannelApproved {
+    #[topic]
+    pub smart_account: Address,
+    pub channel: Address,
+    pub provider: Address,
+    pub amount: i128,
+    pub spent_today: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TopUpApproved {
+    #[topic]
+    pub smart_account: Address,
+    pub channel: Address,
+    pub amount: i128,
+    pub spent_today: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProvidersChanged {
+    #[topic]
+    pub smart_account: Address,
+    pub context_rule_id: u32,
+    pub providers: Vec<Address>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DailyLimitChanged {
+    #[topic]
+    pub smart_account: Address,
+    pub context_rule_id: u32,
+    pub daily_limit: i128,
+}
+
+// ------------------------------------------------------------------ helpers
+
+fn params(e: &Env, account: &Address, rule_id: u32) -> GuardParams {
+    let key = Key::Params(account.clone(), rule_id);
+    let p: GuardParams = e
+        .storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or_else(|| panic_with_error!(e, GuardError::NotInstalled));
+    e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+    p
+}
+
+fn validate(e: &Env, p: &GuardParams) {
+    if p.daily_limit <= 0 || p.providers.len() > MAX_PROVIDERS {
+        panic_with_error!(e, GuardError::InvalidParams)
+    }
+}
+
+fn arg<T: TryFromVal<Env, Val>>(e: &Env, args: &Vec<Val>, i: u32) -> T {
+    args.get(i)
+        .and_then(|v| T::try_from_val(e, &v).ok())
+        .unwrap_or_else(|| panic_with_error!(e, GuardError::NotAllowed))
+}
+
+fn today(e: &Env) -> u64 {
+    e.ledger().timestamp() / DAY
+}
+
+/// Charges `amount` to today's budget and returns the new total.
+fn charge(e: &Env, account: &Address, rule_id: u32, limit: i128, amount: i128) -> i128 {
+    if amount <= 0 {
+        panic_with_error!(e, GuardError::InvalidAmount)
+    }
+    let key = Key::Spend(account.clone(), rule_id);
+    let day = today(e);
+    let mut s: DaySpend = e.storage().persistent().get(&key).unwrap_or(DaySpend { day, spent: 0 });
+    if s.day != day {
+        s = DaySpend { day, spent: 0 };
+    }
+    let total = s
+        .spent
+        .checked_add(amount)
+        .unwrap_or_else(|| panic_with_error!(e, GuardError::BudgetExceeded));
+    if total > limit {
+        panic_with_error!(e, GuardError::BudgetExceeded)
+    }
+    s.spent = total;
+    e.storage().persistent().set(&key, &s);
+    e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+    total
+}
+
+fn expect(e: &Env, account: &Address, channel: &Address, amount: i128, armed: bool) {
+    let key = Key::Expected(account.clone());
+    if e.storage().temporary().has(&key) {
+        // One channel operation per transaction keeps the accounting exact.
+        panic_with_error!(e, GuardError::UnexpectedTransfer)
+    }
+    e.storage().temporary().set(&key, &Expected { channel: channel.clone(), amount, armed });
+}
+
+fn is_channel(e: &Env, account: &Address, channel: &Address) -> bool {
+    e.storage().persistent().has(&Key::Channel(account.clone(), channel.clone()))
+}
+
+/// Address the factory will deploy for `(from, salt)`.
+pub fn channel_address(e: &Env, factory: &Address, from: &Address, salt: &BytesN<32>) -> Address {
+    let deployment_salt: BytesN<32> =
+        e.crypto().sha256(&DeploymentSaltPreimage(from.clone(), salt.clone()).to_xdr(e)).into();
+    e.deployer().with_address(factory.clone(), deployment_salt).deployed_address()
+}
+
+// ------------------------------------------------------------------ policy
+
+pub fn enforce(
+    e: &Env,
+    context: &Context,
+    authenticated_signers: &Vec<Signer>,
+    context_rule: &ContextRule,
+    account: &Address,
+) {
+    account.require_auth();
+    if authenticated_signers.is_empty() {
+        panic_with_error!(e, GuardError::NoSigner)
+    }
+    let p = params(e, account, context_rule.id);
+
+    let Context::Contract(ContractContext { contract, fn_name, args }) = context else {
+        panic_with_error!(e, GuardError::NotAllowed)
+    };
+
+    // 1. open a channel through the factory
+    if *contract == p.factory && *fn_name == Symbol::new(e, "open") {
+        let salt: BytesN<32> = arg(e, args, 0);
+        let token: Address = arg(e, args, 1);
+        let from: Address = arg(e, args, 2);
+        let to: Address = arg(e, args, 4);
+        let amount: i128 = arg(e, args, 5);
+        let wait: u32 = arg(e, args, 6);
+        if token != p.token || from != *account {
+            panic_with_error!(e, GuardError::WrongChannelTerms)
+        }
+        if !p.providers.contains(&to) {
+            panic_with_error!(e, GuardError::ProviderNotApproved)
+        }
+        if wait > p.max_refund_wait {
+            panic_with_error!(e, GuardError::WaitTooLong)
+        }
+        let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
+        let channel = channel_address(e, &p.factory, account, &salt);
+        let key = Key::Channel(account.clone(), channel.clone());
+        e.storage().persistent().set(&key, &to);
+        e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+        expect(e, account, &channel, amount, false);
+        ChannelApproved { smart_account: account.clone(), channel, provider: to, amount, spent_today: spent }
+            .publish(e);
+        return;
+    }
+
+    // 4. the deposit itself; any other token function is refused
+    if *contract == p.token {
+        if *fn_name != Symbol::new(e, "transfer") {
+            panic_with_error!(e, GuardError::NotAllowed)
+        }
+        let from: Address = arg(e, args, 0);
+        let to: Address = arg(e, args, 1);
+        let amount: i128 = arg(e, args, 2);
+        let key = Key::Expected(account.clone());
+        let exp: Expected = e
+            .storage()
+            .temporary()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(e, GuardError::UnexpectedTransfer));
+        if !exp.armed || from != *account || to != exp.channel || amount != exp.amount {
+            panic_with_error!(e, GuardError::UnexpectedTransfer)
+        }
+        e.storage().temporary().remove(&key);
+        return;
+    }
+
+    // 2, 3, 5: calls on a channel
+    if *fn_name == Symbol::new(e, "__constructor") {
+        let key = Key::Expected(account.clone());
+        let mut exp: Expected = e
+            .storage()
+            .temporary()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(e, GuardError::UnexpectedTransfer));
+        if exp.armed || exp.channel != *contract {
+            panic_with_error!(e, GuardError::UnexpectedTransfer)
+        }
+        exp.armed = true;
+        e.storage().temporary().set(&key, &exp);
+        return;
+    }
+
+    if !is_channel(e, account, contract) {
+        panic_with_error!(e, GuardError::UnknownChannel)
+    }
+
+    if *fn_name == Symbol::new(e, "top_up") {
+        let amount: i128 = arg(e, args, 0);
+        let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
+        expect(e, account, contract, amount, true);
+        TopUpApproved { smart_account: account.clone(), channel: contract.clone(), amount, spent_today: spent }
+            .publish(e);
+        return;
+    }
+
+    if *fn_name == Symbol::new(e, "close_start") || *fn_name == Symbol::new(e, "refund") {
+        return;
+    }
+
+    panic_with_error!(e, GuardError::NotAllowed)
+}
+
+pub fn install(e: &Env, p: &GuardParams, context_rule: &ContextRule, account: &Address) {
+    account.require_auth();
+    validate(e, p);
+    let key = Key::Params(account.clone(), context_rule.id);
+    if e.storage().persistent().has(&key) {
+        panic_with_error!(e, GuardError::AlreadyInstalled)
+    }
+    e.storage().persistent().set(&key, p);
+    e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+}
+
+pub fn uninstall(e: &Env, context_rule: &ContextRule, account: &Address) {
+    account.require_auth();
+    e.storage().persistent().remove(&Key::Params(account.clone(), context_rule.id));
+    e.storage().persistent().remove(&Key::Spend(account.clone(), context_rule.id));
+}
+
+pub fn set_providers(e: &Env, providers: &Vec<Address>, rule_id: u32, account: &Address) {
+    account.require_auth();
+    let mut p = params(e, account, rule_id);
+    p.providers = providers.clone();
+    validate(e, &p);
+    e.storage().persistent().set(&Key::Params(account.clone(), rule_id), &p);
+    ProvidersChanged { smart_account: account.clone(), context_rule_id: rule_id, providers: providers.clone() }
+        .publish(e);
+}
+
+pub fn set_daily_limit(e: &Env, daily_limit: i128, rule_id: u32, account: &Address) {
+    account.require_auth();
+    let mut p = params(e, account, rule_id);
+    p.daily_limit = daily_limit;
+    validate(e, &p);
+    e.storage().persistent().set(&Key::Params(account.clone(), rule_id), &p);
+    DailyLimitChanged { smart_account: account.clone(), context_rule_id: rule_id, daily_limit }.publish(e);
+}
+
+pub fn get_params(e: &Env, rule_id: u32, account: &Address) -> GuardParams {
+    params(e, account, rule_id)
+}
+
+pub fn spent_today(e: &Env, rule_id: u32, account: &Address) -> i128 {
+    let s: Option<DaySpend> = e.storage().persistent().get(&Key::Spend(account.clone(), rule_id));
+    match s {
+        Some(s) if s.day == today(e) => s.spent,
+        _ => 0,
+    }
+}
+
+pub fn channel_provider(e: &Env, account: &Address, channel: &Address) -> Option<Address> {
+    e.storage().persistent().get(&Key::Channel(account.clone(), channel.clone()))
+}

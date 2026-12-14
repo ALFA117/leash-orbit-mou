@@ -1,0 +1,404 @@
+//! End-to-end tests: Pepe's smart account (OpenZeppelin), the official
+//! one-way-channel factory and channel, a Stellar Asset Contract token, and
+//! channel-guard. Agent operations use real authorization entries
+//! (`set_auths`), so every call goes through `__check_auth` and the policy.
+extern crate std;
+
+use core::cell::Cell;
+
+use pepe_account::{MultisigContract, MultisigContractClient};
+use soroban_sdk::{
+    contract, contractimpl, map,
+    testutils::{Address as _, Ledger},
+    token::{StellarAssetClient, TokenClient},
+    vec,
+    xdr::{
+        InvokeContractArgs, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
+        SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, VecM,
+    },
+    Address, Bytes, BytesN, Env, IntoVal, Map, String, TryFromVal, Val, Vec,
+};
+use stellar_accounts::smart_account::{AuthPayload, ContextRuleType, Signer};
+
+use crate::{ChannelGuard, ChannelGuardClient, GuardParams};
+
+mod channel_factory {
+    soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/channel_factory.wasm");
+}
+mod channel {
+    soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/channel.wasm");
+}
+
+const USDC: i128 = 10_000_000; // 7 decimals
+const LIMIT: i128 = 5 * USDC;
+const MAX_WAIT: u32 = 100;
+const START_TS: u64 = 1_800_000_000;
+
+/// Accepts any signature: these tests are about the policy, not the verifier.
+#[contract]
+struct MockVerifier;
+
+#[contractimpl]
+impl MockVerifier {
+    pub fn verify(_e: &Env, _hash: Bytes, _key_data: Val, _sig_data: Val) -> bool {
+        true
+    }
+    pub fn canonicalize_key(e: &Env, key_data: Val) -> Bytes {
+        Bytes::try_from_val(e, &key_data).unwrap()
+    }
+    pub fn batch_canonicalize_key(e: &Env, key_data: Vec<Val>) -> Vec<Bytes> {
+        Vec::from_iter(e, key_data.iter().map(|k| Bytes::try_from_val(e, &k).unwrap()))
+    }
+}
+
+fn sv<T: IntoVal<Env, Val>>(e: &Env, v: T) -> ScVal {
+    ScVal::try_from_val(e, &v.into_val(e)).unwrap()
+}
+
+fn call(contract: &Address, name: &str, args: &[ScVal], subs: &[SorobanAuthorizedInvocation]) -> SorobanAuthorizedInvocation {
+    SorobanAuthorizedInvocation {
+        function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+            contract_address: contract.into(),
+            function_name: name.try_into().unwrap(),
+            args: args.to_vec().try_into().unwrap(),
+        }),
+        sub_invocations: if subs.is_empty() { VecM::default() } else { subs.to_vec().try_into().unwrap() },
+    }
+}
+
+fn contexts(inv: &SorobanAuthorizedInvocation) -> u32 {
+    1 + inv.sub_invocations.iter().map(contexts).sum::<u32>()
+}
+
+struct T {
+    e: Env,
+    account: Address,
+    account_client: MultisigContractClient<'static>,
+    guard: ChannelGuardClient<'static>,
+    factory: Address,
+    token: TokenClient<'static>,
+    owner: Signer,
+    agent: Signer,
+    agent_rule: u32,
+    provider: Address,
+    mallory: Address,
+    commitment_key: BytesN<32>,
+    nonce: Cell<i64>,
+    salt: Cell<u8>,
+}
+
+impl T {
+    fn new() -> Self {
+        let e = Env::default();
+        e.mock_all_auths();
+        e.ledger().set_timestamp(START_TS);
+        e.ledger().set_sequence_number(1_000);
+
+        let verifier = e.register(MockVerifier, ());
+        let owner = Signer::External(verifier.clone(), Bytes::from_array(&e, &[1; 32]));
+        let agent = Signer::External(verifier, Bytes::from_array(&e, &[2; 32]));
+        let account = e.register(
+            MultisigContract,
+            (String::from_str(&e, "owner"), vec![&e, owner.clone()], Map::<Address, Val>::new(&e)),
+        );
+        let account_client = MultisigContractClient::new(&e, &account);
+
+        let admin = Address::generate(&e);
+        let sac = e.register_stellar_asset_contract_v2(admin);
+        StellarAssetClient::new(&e, &sac.address()).mint(&account, &(100 * USDC));
+        let token = TokenClient::new(&e, &sac.address());
+
+        let wasm = e.deployer().upload_contract_wasm(channel::WASM);
+        let factory = e.register(channel_factory::WASM, (Address::generate(&e), wasm));
+
+        let guard_addr = e.register(ChannelGuard, ());
+        let guard = ChannelGuardClient::new(&e, &guard_addr);
+        let provider = Address::generate(&e);
+        let mallory = Address::generate(&e);
+
+        let params = GuardParams {
+            factory: factory.clone(),
+            token: token.address.clone(),
+            providers: vec![&e, provider.clone()],
+            daily_limit: LIMIT,
+            max_refund_wait: MAX_WAIT,
+        };
+        let rule = account_client.add_context_rule(
+            &ContextRuleType::Default,
+            &String::from_str(&e, "agent"),
+            &None,
+            &vec![&e, agent.clone()],
+            &map![&e, (guard_addr.clone(), params.into_val(&e))],
+        );
+
+        T {
+            commitment_key: BytesN::from_array(&e, &[5; 32]),
+            e,
+            account,
+            account_client,
+            guard,
+            factory,
+            token,
+            owner,
+            agent,
+            agent_rule: rule.id,
+            provider,
+            mallory,
+            nonce: Cell::new(0),
+            salt: Cell::new(0),
+        }
+    }
+
+    /// Installs a signed authorization entry of `signer` under `rule`.
+    fn authorize(&self, signer: &Signer, rule: u32, inv: SorobanAuthorizedInvocation) {
+        let n = self.nonce.get() + 1;
+        self.nonce.set(n);
+        let ids = Vec::from_iter(&self.e, (0..contexts(&inv)).map(|_| rule));
+        let payload = AuthPayload {
+            signers: map![&self.e, (signer.clone(), Bytes::from_array(&self.e, &[9; 64]))],
+            context_rule_ids: ids,
+        };
+        self.e.set_auths(&[SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::Address(SorobanAddressCredentials {
+                address: (&self.account).into(),
+                nonce: n,
+                signature_expiration_ledger: self.e.ledger().sequence() + 100,
+                signature: sv(&self.e, payload),
+            }),
+            root_invocation: inv,
+        }]);
+    }
+
+    fn next_salt(&self) -> BytesN<32> {
+        self.salt.set(self.salt.get() + 1);
+        BytesN::from_array(&self.e, &[self.salt.get(); 32])
+    }
+
+    /// The agent opens a channel to `to` funded with `amount`, through the agent rule.
+    fn open_with(&self, token: &Address, to: &Address, amount: i128, wait: u32) -> Address {
+        let e = &self.e;
+        let salt = self.next_salt();
+        let ch = self.guard.channel_address(&self.factory, &self.account, &salt);
+        let ctor_args = [
+            sv(e, token.clone()),
+            sv(e, self.account.clone()),
+            sv(e, self.commitment_key.clone()),
+            sv(e, to.clone()),
+            sv(e, amount),
+            sv(e, wait),
+        ];
+        let transfer = call(token, "transfer", &[sv(e, self.account.clone()), sv(e, ch.clone()), sv(e, amount)], &[]);
+        let ctor = call(&ch, "__constructor", &ctor_args, &[transfer]);
+        let mut open_args = std::vec![sv(e, salt.clone())];
+        open_args.extend_from_slice(&ctor_args);
+        self.authorize(&self.agent, self.agent_rule, call(&self.factory, "open", &open_args, &[ctor]));
+        channel_factory::Client::new(e, &self.factory).open(
+            &salt,
+            token,
+            &self.account,
+            &self.commitment_key,
+            to,
+            &amount,
+            &wait,
+        )
+    }
+
+    fn open(&self, amount: i128) -> Address {
+        self.open_with(&self.token.address.clone(), &self.provider.clone(), amount, 10)
+    }
+
+    fn top_up(&self, ch: &Address, amount: i128) {
+        let e = &self.e;
+        let transfer = call(&self.token.address, "transfer", &[sv(e, self.account.clone()), sv(e, ch.clone()), sv(e, amount)], &[]);
+        self.authorize(&self.agent, self.agent_rule, call(ch, "top_up", &[sv(e, amount)], &[transfer]));
+        channel::Client::new(e, ch).top_up(&amount);
+    }
+
+    fn agent_transfer(&self, to: &Address, amount: i128) {
+        let e = &self.e;
+        self.authorize(
+            &self.agent,
+            self.agent_rule,
+            call(&self.token.address, "transfer", &[sv(e, self.account.clone()), sv(e, to.clone()), sv(e, amount)], &[]),
+        );
+        self.token.transfer(&self.account, to, &amount);
+    }
+
+    fn balance(&self, who: &Address) -> i128 {
+        self.token.balance(who)
+    }
+}
+
+// ---------------------------------------------------------------- happy path
+
+#[test]
+fn agent_opens_channel_with_approved_provider() {
+    let t = T::new();
+    let before = t.balance(&t.account);
+    let ch = t.open(USDC);
+    assert_eq!(t.balance(&ch), USDC);
+    assert_eq!(t.balance(&t.account), before - USDC);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), USDC);
+    assert_eq!(t.guard.channel_provider(&t.account, &ch), Some(t.provider.clone()));
+    let c = channel::Client::new(&t.e, &ch);
+    assert_eq!(c.to(), t.provider);
+    assert_eq!(c.from(), t.account);
+}
+
+#[test]
+fn predicted_channel_address_matches_factory() {
+    let t = T::new();
+    let salt = BytesN::from_array(&t.e, &[1; 32]);
+    let predicted = t.guard.channel_address(&t.factory, &t.account, &salt);
+    let ch = t.open(USDC); // first salt is [1; 32]
+    assert_eq!(predicted, ch);
+}
+
+#[test]
+fn agent_tops_up_within_budget() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    t.top_up(&ch, 2 * USDC);
+    assert_eq!(t.balance(&ch), 3 * USDC);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), 3 * USDC);
+}
+
+#[test]
+fn agent_recovers_funds_with_close_start_and_refund() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    let before = t.balance(&t.account);
+    let c = channel::Client::new(&t.e, &ch);
+    t.authorize(&t.agent, t.agent_rule, call(&ch, "close_start", &[], &[]));
+    c.close_start();
+    t.e.ledger().set_sequence_number(t.e.ledger().sequence() + 11);
+    t.authorize(&t.agent, t.agent_rule, call(&ch, "refund", &[], &[]));
+    c.refund();
+    assert_eq!(t.balance(&t.account), before + USDC);
+    assert_eq!(t.balance(&ch), 0);
+}
+
+#[test]
+fn budget_resets_the_next_day() {
+    let t = T::new();
+    t.open(LIMIT);
+    t.e.ledger().set_timestamp(START_TS + crate::guard::DAY);
+    t.open(LIMIT);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), LIMIT);
+}
+
+#[test]
+fn owner_can_approve_a_new_provider() {
+    let t = T::new();
+    let e = &t.e;
+    let providers = vec![e, t.provider.clone(), t.mallory.clone()];
+    t.authorize(
+        &t.owner,
+        0,
+        call(&t.guard.address, "set_providers", &[sv(e, providers.clone()), sv(e, t.agent_rule), sv(e, t.account.clone())], &[]),
+    );
+    t.guard.set_providers(&providers, &t.agent_rule, &t.account);
+    let ch = t.open_with(&t.token.address.clone(), &t.mallory.clone(), USDC, 10);
+    assert_eq!(t.balance(&ch), USDC);
+}
+
+// ---------------------------------------------------------------- attacks
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4104)")] // ProviderNotApproved
+fn attack_channel_to_unapproved_provider() {
+    let t = T::new();
+    t.open_with(&t.token.address.clone(), &t.mallory.clone(), USDC, 10);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4105)")] // BudgetExceeded
+fn attack_open_over_daily_budget() {
+    let t = T::new();
+    t.open(3 * USDC);
+    t.open(3 * USDC);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4105)")] // BudgetExceeded
+fn attack_top_up_over_daily_budget() {
+    let t = T::new();
+    let ch = t.open(4 * USDC);
+    t.top_up(&ch, 2 * USDC);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+fn attack_direct_transfer_to_attacker() {
+    let t = T::new();
+    t.agent_transfer(&t.mallory.clone(), USDC);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+fn attack_direct_transfer_into_own_channel_skips_budget() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    t.agent_transfer(&ch, 10 * USDC);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4108)")] // WaitTooLong
+fn attack_huge_refund_wait_locks_funds() {
+    let t = T::new();
+    t.open_with(&t.token.address.clone(), &t.provider.clone(), USDC, MAX_WAIT + 1);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4107)")] // WrongChannelTerms
+fn attack_channel_in_other_token() {
+    let t = T::new();
+    let other = t.e.register_stellar_asset_contract_v2(Address::generate(&t.e));
+    StellarAssetClient::new(&t.e, &other.address()).mint(&t.account, &USDC);
+    t.e.mock_all_auths(); // minting used mocks; agent call below sets its own auth
+    t.open_with(&other.address(), &t.provider.clone(), USDC, 10);
+}
+
+/// The policy never even runs: Soroban refuses to re-enter the policy contract
+/// while `set_providers` is on the stack, so the agent cannot edit its leash.
+#[test]
+#[should_panic(expected = "Contract re-entry is not allowed")]
+fn attack_agent_rewrites_its_own_allowlist() {
+    let t = T::new();
+    let e = &t.e;
+    let providers = vec![e, t.mallory.clone()];
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        call(&t.guard.address, "set_providers", &[sv(e, providers.clone()), sv(e, t.agent_rule), sv(e, t.account.clone())], &[]),
+    );
+    t.guard.set_providers(&providers, &t.agent_rule, &t.account);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4102)")] // NotAllowed
+fn attack_agent_approves_spender() {
+    let t = T::new();
+    let e = &t.e;
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        call(
+            &t.token.address,
+            "approve",
+            &[sv(e, t.account.clone()), sv(e, t.mallory.clone()), sv(e, USDC), sv(e, 2_000u32)],
+            &[],
+        ),
+    );
+    t.token.approve(&t.account, &t.mallory, &USDC, &2_000);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4109)")] // UnknownChannel
+fn attack_agent_upgrades_its_account() {
+    let t = T::new();
+    let e = &t.e;
+    let h = BytesN::from_array(e, &[3; 32]);
+    t.authorize(&t.agent, t.agent_rule, call(&t.account, "upgrade", &[sv(e, h.clone()), sv(e, t.account.clone())], &[]));
+    t.account_client.upgrade(&h, &t.account);
+}

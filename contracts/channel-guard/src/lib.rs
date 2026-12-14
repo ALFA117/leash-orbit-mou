@@ -1,0 +1,71 @@
+#![no_std]
+//! channel-guard policy contract. See [`guard`] for the rules it enforces.
+pub mod guard;
+
+use soroban_sdk::{auth::Context, contract, contractimpl, Address, BytesN, Env, Vec};
+use stellar_accounts::{
+    policies::Policy,
+    smart_account::{ContextRule, Signer},
+};
+
+pub use guard::{GuardError, GuardParams};
+
+#[contract]
+pub struct ChannelGuard;
+
+#[contractimpl]
+impl Policy for ChannelGuard {
+    type AccountParams = GuardParams;
+
+    fn enforce(
+        e: &Env,
+        context: Context,
+        authenticated_signers: Vec<Signer>,
+        context_rule: ContextRule,
+        smart_account: Address,
+    ) {
+        guard::enforce(e, &context, &authenticated_signers, &context_rule, &smart_account)
+    }
+
+    fn install(e: &Env, install_params: GuardParams, context_rule: ContextRule, smart_account: Address) {
+        guard::install(e, &install_params, &context_rule, &smart_account)
+    }
+
+    fn uninstall(e: &Env, context_rule: ContextRule, smart_account: Address) {
+        guard::uninstall(e, &context_rule, &smart_account)
+    }
+}
+
+#[contractimpl]
+impl ChannelGuard {
+    /// Owner only (through the smart account): replace the approved providers.
+    pub fn set_providers(e: &Env, providers: Vec<Address>, context_rule_id: u32, smart_account: Address) {
+        guard::set_providers(e, &providers, context_rule_id, &smart_account)
+    }
+
+    /// Owner only (through the smart account): change the daily budget.
+    pub fn set_daily_limit(e: &Env, daily_limit: i128, context_rule_id: u32, smart_account: Address) {
+        guard::set_daily_limit(e, daily_limit, context_rule_id, &smart_account)
+    }
+
+    pub fn params(e: &Env, context_rule_id: u32, smart_account: Address) -> GuardParams {
+        guard::get_params(e, context_rule_id, &smart_account)
+    }
+
+    pub fn spent_today(e: &Env, context_rule_id: u32, smart_account: Address) -> i128 {
+        guard::spent_today(e, context_rule_id, &smart_account)
+    }
+
+    /// The provider of a channel this policy approved, if any.
+    pub fn channel_provider(e: &Env, smart_account: Address, channel: Address) -> Option<Address> {
+        guard::channel_provider(e, &smart_account, &channel)
+    }
+
+    /// The channel address the factory will deploy for this account and salt.
+    pub fn channel_address(e: &Env, factory: Address, smart_account: Address, salt: BytesN<32>) -> Address {
+        guard::channel_address(e, &factory, &smart_account, &salt)
+    }
+}
+
+#[cfg(test)]
+mod test;
