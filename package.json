@@ -1,0 +1,28 @@
+{
+  "name": "leash-orbit-mou",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pay-per-token AI agents on an on-chain leash (Stellar testnet).",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "provider": "tsx src/provider/server.ts",
+    "agent": "tsx src/agent/cli.ts",
+    "demo": "tsx src/demo/server.ts"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.4.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  }
+}

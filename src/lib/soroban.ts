@@ -1,0 +1,187 @@
+/**
+ * Soroban helpers: simulate, sign smart-account auth entries with an Ed25519
+ * External signer (OpenZeppelin stellar-accounts 0.8), submit and wait.
+ */
+import {
+  Address,
+  Contract,
+  Keypair,
+  Operation,
+  TransactionBuilder,
+  authorizeEntry,
+  hash,
+  rpc,
+  scValToNative,
+  xdr,
+} from "@stellar/stellar-sdk";
+import type { Deployment } from "./config.ts";
+
+export interface Ed25519Signer {
+  /** 32-byte seed, hex. */
+  secretHex: string;
+  /** 32-byte public key, hex. */
+  publicHex: string;
+  /** Address of the Ed25519 verifier contract the account trusts. */
+  verifier: string;
+}
+
+export interface SmartAccountAuth {
+  account: string;
+  ruleId: number;
+  signer: Ed25519Signer;
+}
+
+export interface TxResult {
+  hash: string;
+  returnValue: unknown;
+  ledger: number;
+}
+
+export class Soroban {
+  readonly server: rpc.Server;
+  readonly passphrase: string;
+
+  constructor(
+    readonly dep: Deployment,
+    readonly submitter: Keypair,
+  ) {
+    this.server = new rpc.Server(dep.rpcUrl);
+    this.passphrase = dep.networkPassphrase;
+  }
+
+  private async build(op: xdr.Operation): Promise<ReturnType<TransactionBuilder["build"]>> {
+    const source = await this.server.getAccount(this.submitter.publicKey());
+    return new TransactionBuilder(source, { fee: "2000000", networkPassphrase: this.passphrase })
+      .addOperation(op)
+      .setTimeout(120)
+      .build();
+  }
+
+  /** Read-only call. */
+  async read(contract: string, method: string, ...args: xdr.ScVal[]): Promise<unknown> {
+    const tx = await this.build(new Contract(contract).call(method, ...args));
+    const sim = await this.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) throw new SorobanError(sim.error);
+    return sim.result ? scValToNative(sim.result.retval) : undefined;
+  }
+
+  /**
+   * Invoke `contract.method(args)`. Address auth entries for `auth.account` are
+   * signed by the Ed25519 External signer under `auth.ruleId`; other auth (the
+   * submitter's own) comes from the transaction source.
+   */
+  async invoke(
+    contract: string,
+    method: string,
+    args: xdr.ScVal[],
+    auth?: SmartAccountAuth,
+    extraSigners: Keypair[] = [],
+  ): Promise<TxResult> {
+    let tx = await this.build(new Contract(contract).call(method, ...args));
+    const sim = await this.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) throw new SorobanError(sim.error);
+
+    const entries = sim.result?.auth ?? [];
+    const { sequence } = await this.server.getLatestLedger();
+    const validUntil = sequence + 60;
+    const signed = await Promise.all(
+      entries.map(async (entry) => {
+        const who = entryAddress(entry);
+        if (!who) return entry; // source-account credentials
+        if (auth && who === auth.account) {
+          return authorizeEntry(entry, smartAccountSigner(entry, auth), validUntil, this.passphrase);
+        }
+        const kp = extraSigners.find((k) => k.publicKey() === who);
+        if (kp) return authorizeEntry(entry, kp, validUntil, this.passphrase);
+        throw new Error(`No signer for auth entry of ${who}`);
+      }),
+    );
+
+    tx = await this.build(Operation.invokeContractFunction({ contract, function: method, args, auth: signed }));
+    const sim2 = await this.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim2)) throw new SorobanError(sim2.error);
+    const prepared = rpc.assembleTransaction(tx, sim2).build();
+    prepared.sign(this.submitter);
+    return this.submit(prepared);
+  }
+
+  private async submit(tx: ReturnType<TransactionBuilder["build"]>): Promise<TxResult> {
+    const sent = await this.server.sendTransaction(tx);
+    if (sent.status === "ERROR") throw new SorobanError(`send failed: ${sent.errorResult?.toXdr("base64")}`);
+    for (let i = 0; i < 60; i++) {
+      const got = await this.server.getTransaction(sent.hash);
+      if (got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        return {
+          hash: sent.hash,
+          ledger: got.ledger,
+          returnValue: got.returnValue ? scValToNative(got.returnValue) : undefined,
+        };
+      }
+      if (got.status === rpc.Api.GetTransactionStatus.FAILED) throw new SorobanError(`tx ${sent.hash} failed`, sent.hash);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    throw new SorobanError(`tx ${sent.hash} not confirmed in 60 s`, sent.hash);
+  }
+}
+
+export class SorobanError extends Error {
+  constructor(
+    message: string,
+    readonly txHash?: string,
+  ) {
+    super(message);
+  }
+  /** Contract error code such as 4104, if the failure carried one. */
+  get contractCode(): number | undefined {
+    const m = this.message.match(/Error\(Contract, #(\d+)\)/);
+    return m?.[1] ? Number(m[1]) : undefined;
+  }
+}
+
+function field(key: string, val: xdr.ScVal): xdr.ScMapEntry {
+  return new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(key), val });
+}
+
+/** Credential address of an auth entry, or undefined for source-account credentials. */
+export function entryAddress(entry: xdr.SorobanAuthorizationEntry): string | undefined {
+  const c = entry.credentials;
+  if (c.type === "sorobanCredentialsAddress") return Address.fromScAddress(c.address.address).toString();
+  if (c.type === "sorobanCredentialsAddressV2") return Address.fromScAddress(c.addressV2.address).toString();
+  return undefined;
+}
+
+/** Number of contexts `__check_auth` will receive for this invocation tree. */
+export function countContexts(inv: xdr.SorobanAuthorizedInvocation): number {
+  return 1 + inv.subInvocations.reduce((n: number, s: xdr.SorobanAuthorizedInvocation) => n + countContexts(s), 0);
+}
+
+/**
+ * Signing callback for an OpenZeppelin smart account (stellar-accounts 0.8)
+ * with an Ed25519 External signer. The signer signs
+ * sha256(XDR(AuthDigestPreimage{account, signature_payload, context_rule_ids}))
+ * and the credential carries AuthPayload{context_rule_ids, signers}.
+ */
+export function smartAccountSigner(entry: xdr.SorobanAuthorizationEntry, auth: SmartAccountAuth) {
+  const n = countContexts(entry.rootInvocation);
+  const ids = () => xdr.ScVal.scvVec(Array.from({ length: n }, () => xdr.ScVal.scvU32(auth.ruleId)));
+  return async (_preimage: xdr.HashIdPreimage, payload: Uint8Array) => {
+    // Struct fields serialize as a map sorted by field name.
+    const digestPreimage = xdr.ScVal.scvMap([
+      field("account", new Address(auth.account).toScVal()),
+      field("context_rule_ids", ids()),
+      field("signature_payload", xdr.ScVal.scvBytes(payload)),
+    ]);
+    const digest = hash(Buffer.from(digestPreimage.toXdr()));
+    const kp = Keypair.fromRawEd25519Seed(Buffer.from(auth.signer.secretHex, "hex"));
+    const signerKey = xdr.ScVal.scvVec([
+      xdr.ScVal.scvSymbol("External"),
+      new Address(auth.signer.verifier).toScVal(),
+      xdr.ScVal.scvBytes(Buffer.from(auth.signer.publicHex, "hex")),
+    ]);
+    const signatureScVal = xdr.ScVal.scvMap([
+      field("context_rule_ids", ids()),
+      field("signers", xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: signerKey, val: xdr.ScVal.scvBytes(kp.sign(digest)) })])),
+    ]);
+    return { signatureScVal };
+  };
+}

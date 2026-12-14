@@ -1,0 +1,50 @@
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+/** Public IDs written by scripts/deploy-testnet.sh. */
+export interface Deployment {
+  network: string;
+  rpcUrl: string;
+  networkPassphrase: string;
+  usdc: string;
+  channelWasmHash: string;
+  factory: string;
+  ed25519Verifier: string;
+  channelGuard: string;
+  pepeAccount: string;
+  agentRuleId: number;
+  ownerRuleId: number;
+  provider: string;
+  ownerPublicKey: string;
+  agentPublicKey: string;
+  dailyLimit: string;
+  maxRefundWait: number;
+}
+
+export function loadDeployment(network = process.env.LEASH_NETWORK ?? "testnet"): Deployment {
+  const file = join(ROOT, "deployments", `${network}.json`);
+  return JSON.parse(readFileSync(file, "utf8")) as Deployment;
+}
+
+/** Local secrets from .env.<network> (created by the deploy script, gitignored). */
+export function loadSecrets(network = process.env.LEASH_NETWORK ?? "testnet"): Record<string, string> {
+  const file = join(ROOT, `.env.${network}`);
+  const out: Record<string, string> = {};
+  if (existsSync(file)) {
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
+      if (m?.[1] && m[2] !== undefined) out[m[1]] = m[2].trim();
+    }
+  }
+  for (const [k, v] of Object.entries(process.env)) if (v && /^[A-Z0-9_]+$/.test(k) && !(k in out)) out[k] = v;
+  return out;
+}
+
+export function need(secrets: Record<string, string>, key: string): string {
+  const v = secrets[key];
+  if (!v) throw new Error(`Missing ${key}: run scripts/deploy-testnet.sh or set it in the environment`);
+  return v;
+}
