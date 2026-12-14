@@ -6,6 +6,7 @@
 # Identities are reused if they exist; contracts and signer keys are new every run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[ -d "$HOME/.cargo/bin" ] && PATH="$HOME/.cargo/bin:$PATH"
 
 NET=testnet
 RPC_OK=$(stellar network ls | grep -c "^testnet$" || true)
