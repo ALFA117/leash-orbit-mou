@@ -4,6 +4,11 @@ import { dirname, join } from "node:path";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
+/** Local state (Pepe's channel keys, the provider's best vouchers). Gitignored. */
+export function dataDir(): string {
+  return process.env.LEASH_DATA_DIR || join(ROOT, "data");
+}
+
 /** Public IDs written by scripts/deploy-testnet.sh. */
 export interface Deployment {
   network: string;

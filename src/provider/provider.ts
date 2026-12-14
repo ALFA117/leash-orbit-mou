@@ -9,7 +9,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { WebSocket } from "ws";
-import { ROOT, type Deployment } from "../lib/config.ts";
+import { dataDir, type Deployment } from "../lib/config.ts";
 import { Soroban, type TxResult } from "../lib/soroban.ts";
 import { readChannel, settleWith, verifyVoucher, type ChannelState, type Voucher } from "../lib/channel.ts";
 import { estimateTokens, pickLlm, type Llm } from "../lib/llm.ts";
@@ -36,7 +36,7 @@ export class Provider {
   readonly sb: Soroban;
   readonly llm: Llm;
   private readonly books = new Map<string, ChannelBook>();
-  private readonly file = join(ROOT, "data", "provider-vouchers.json");
+  private readonly file = join(dataDir(), "provider-vouchers.json");
 
   constructor(
     readonly dep: Deployment,
@@ -204,7 +204,7 @@ export class Provider {
   }
 
   private save(): void {
-    mkdirSync(join(ROOT, "data"), { recursive: true });
+    mkdirSync(dataDir(), { recursive: true });
     const out: Record<string, { amount: string; sig: string }> = {};
     for (const [channel, b] of this.books) if (b.best) out[channel] = { amount: b.best.amount.toString(), sig: b.best.sig };
     writeFileSync(this.file, JSON.stringify(out, null, 2));

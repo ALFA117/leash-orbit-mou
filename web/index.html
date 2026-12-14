@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Leash Orbit Mou: pay-per-token AI agents on an on-chain leash</title>
+<meta name="description" content="An AI agent pays for every token through Stellar payment channels, from a smart account whose on-chain policy blocks it from overspending." />
+<style>
+  :root {
+    --bg: #07090f; --panel: #0e1320; --line: #1f2840; --text: #e7ecf7; --muted: #8b96b2;
+    --accent: #7c9cff; --ok: #3ddc97; --bad: #ff5c7a; --warn: #ffc857;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(1200px 600px at 80% -10%, #18224a 0%, transparent 60%), var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: space-between; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
+  h1 small { display: block; font-size: 15px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+  .badge { border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--muted); }
+  .badge b { color: var(--text); font-weight: 600; }
+  .counters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 24px 0; }
+  .counter { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .counter .n { font: 600 34px/1.1 var(--mono); letter-spacing: -0.03em; }
+  .counter .l { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .counter.hl .n { color: var(--ok); } .counter.chain .n { color: var(--warn); }
+  .grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .panel h2 { margin: 0 0 12px; font-size: 16px; }
+  .panel h2 span { color: var(--muted); font-weight: 400; font-size: 13px; }
+  form { display: flex; gap: 8px; }
+  input[type=text] { flex: 1; min-width: 0; background: #0a0f1a; border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 10px 12px; font: inherit; }
+  button { background: var(--accent); color: #0b1020; border: 0; border-radius: 10px; padding: 10px 14px; font: 600 14px/1 inherit; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: progress; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #out { margin-top: 12px; min-height: 170px; max-height: 340px; overflow: auto; background: #0a0f1a; border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px; white-space: pre-wrap; }
+  #out .tk { border-bottom: 2px solid rgba(61,220,151,.45); }
+  .meter { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 10px; min-height: 10px; }
+  .meter i { width: 8px; height: 8px; border-radius: 2px; background: var(--ok); animation: pop .4s ease-out; }
+  @keyframes pop { from { transform: scale(2); opacity: .3; } to { transform: scale(1); opacity: 1; } }
+  .log { color: var(--muted); font: 12px/1.5 var(--mono); margin-top: 8px; min-height: 18px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+  .bar { height: 10px; background: #0a0f1a; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin: 6px 0 14px; }
+  .bar > div { height: 100%; background: linear-gradient(90deg, var(--ok), var(--warn)); width: 0; transition: width .4s; }
+  .attacks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }
+  .atk { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .atk .who { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .atk .t { font-weight: 600; }
+  .atk .res { font-size: 13px; display: none; }
+  .atk.blocked { border-color: rgba(61,220,151,.5); } .atk.blocked .res { display: block; }
+  .atk.leaked { border-color: var(--bad); } .atk.leaked .res { display: block; color: var(--bad); }
+  .res b { color: var(--ok); } .res code { display: block; color: var(--muted); font: 11px/1.4 var(--mono); margin-top: 4px; overflow-wrap: anywhere; }
+  ul.txs { list-style: none; padding: 0; margin: 0; font-size: 13px; } ul.txs li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  ul.txs code { font-family: var(--mono); }
+  section { margin-top: 28px; } section > h2 { font-size: 18px; margin: 0; } section > p { color: var(--muted); margin: 4px 0 0; }
+  .how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+  .how div { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; font-size: 14px; color: var(--muted); }
+  .how b { color: var(--text); display: block; margin-bottom: 4px; }
+  @media (max-width: 860px) { .grid, .how { grid-template-columns: 1fr; } .counters { grid-template-columns: repeat(2, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { .meter i { animation: none; } .bar > div { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Leash Orbit Mou <small>Pay-per-token AI agents on an on-chain leash</small></h1>
+    <div class="badges">
+      <span class="badge">network <b id="net">testnet</b></span>
+      <span class="badge">model <b id="model">…</b></span>
+    </div>
+  </header>
+
+  <div class="counters" aria-live="polite">
+    <div class="counter hl"><div class="n" id="c-vouchers">0</div><div class="l">vouchers signed off-chain (one per token batch)</div></div>
+    <div class="counter chain"><div class="n" id="c-txs">0</div><div class="l">on-chain transactions this session</div></div>
+    <div class="counter"><div class="n" id="c-ms">–</div><div class="l">average time to sign a voucher</div></div>
+    <div class="counter"><div class="n" id="c-paid">0</div><div class="l">tokens paid for</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Ask Pepe <span>Pepe pays the provider for every token it streams</span></h2>
+      <form id="ask">
+        <input id="prompt" type="text" aria-label="Prompt for Pepe" value="Explain in four sentences why an AI agent should pay per token." autocomplete="off" />
+        <button id="send" type="submit">Ask and pay</button>
+      </form>
+      <div id="out" aria-live="polite"></div>
+      <div class="meter" id="meter" aria-hidden="true"></div>
+      <div class="log" id="log"></div>
+    </div>
+
+    <div class="panel">
+      <h2>The leash <span>enforced on-chain by channel-guard</span></h2>
+      <div class="kv"><dt>Spent today</dt><dd id="spent">…</dd></div>
+      <div class="bar"><div id="spentbar"></div></div>
+      <dl class="kv">
+        <dt>Pepe's account</dt><dd id="acct">…</dd>
+        <dt>Balance</dt><dd id="bal">…</dd>
+        <dt>Channel</dt><dd id="chan">none yet</dd>
+        <dt>Deposited</dt><dd id="dep">–</dd>
+        <dt>Pepe signed</dt><dd id="signed">–</dd>
+        <dt>Provider holds</dt><dd id="held">–</dd>
+      </dl>
+      <p style="margin:14px 0 0"><button class="ghost" id="close">Provider cashes out (close channel)</button></p>
+      <div class="log" id="closelog"></div>
+    </div>
+  </div>
+
+  <section>
+    <h2>Try to break it</h2>
+    <p>Each attack is signed with the real keys and checked by the real contracts on testnet. A blocked attack never reaches the ledger.</p>
+    <div class="attacks" id="attacks"></div>
+  </section>
+
+  <section>
+    <h2>How it works</h2>
+    <div class="how">
+      <div><b>1. One channel, many tokens</b>Pepe locks USDC in a one-way payment channel. After each batch of tokens it signs a voucher for the running total. Signing takes about a millisecond and touches no blockchain.</div>
+      <div><b>2. The provider settles once</b>The provider checks every voucher locally and stops streaming after 32 unpaid tokens. When it wants its money, it closes the channel with the last voucher: one transaction for thousands of tokens.</div>
+      <div><b>3. The leash</b>Pepe's smart account only lets the agent key open channels to approved providers, within a daily budget, with short refund waits. Our channel-guard policy checks this inside the account's authorization, so not even a compromised agent can get around it.</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>On-chain record</h2>
+    <p>Everything below is on Stellar testnet and can be checked on stellar.expert.</p>
+    <div class="grid" style="margin-top:14px">
+      <div class="panel"><h2>Transactions this session</h2><ul class="txs" id="txs"><li>none yet</li></ul></div>
+      <div class="panel"><h2>Contracts</h2><dl class="kv" id="contracts"></dl></div>
+    </div>
+  </section>
+</div>
+
+<script>
+const X = "https://stellar.expert/explorer/testnet";
+const $ = (id) => document.getElementById(id);
+const usdc = (v) => (Number(v) / 1e7).toLocaleString(undefined, { maximumFractionDigits: 4 }) + " USDC";
+const short = (s) => s ? s.slice(0, 6) + "…" + s.slice(-4) : "";
+const link = (kind, id, text) => `<a href="${X}/${kind}/${id}" target="_blank" rel="noopener">${text ?? short(id)}</a>`;
+
+async function refresh() {
+  const s = await fetch("/api/state").then((r) => r.json());
+  $("model").textContent = s.llm;
+  $("acct").innerHTML = link("contract", s.dep.pepeAccount);
+  $("bal").textContent = usdc(s.pepeBalance);
+  const limit = Number(s.dep.dailyLimit);
+  $("spent").textContent = `${usdc(s.spentToday)} of ${usdc(limit)}`;
+  $("spentbar").style.width = Math.min(100, (Number(s.spentToday) / limit) * 100) + "%";
+  if (s.channel) {
+    const closed = Number(s.channel.balance) === 0 && Number(s.channel.withdrawn) > 0;
+    $("chan").innerHTML = link("contract", s.channel.channel) + (closed ? " (closed; next question opens a new one)" : "");
+    $("dep").textContent = usdc(s.channel.deposited);
+    $("signed").textContent = usdc(s.channel.signed);
+    $("held").textContent = usdc(s.channel.providerHas);
+  }
+  $("c-vouchers").textContent = s.stats.vouchersSigned;
+  $("c-txs").textContent = s.txs.length;
+  $("c-paid").textContent = s.stats.tokensPaid;
+  if (s.stats.vouchersSigned) $("c-ms").textContent = (s.stats.signMsTotal / s.stats.vouchersSigned).toFixed(2) + " ms";
+  $("txs").innerHTML = s.txs.length ? s.txs.map((t) => `<li>${t.label}<br>${link("tx", t.hash, `<code>${short(t.hash)}</code>`)}</li>`).join("") : "<li>none yet</li>";
+  const c = s.dep;
+  $("contracts").innerHTML = [
+    ["channel-guard (our policy)", c.channelGuard], ["Pepe smart account", c.pepeAccount], ["channel factory", c.factory],
+    ["ed25519 verifier", c.ed25519Verifier], ["USDC", c.usdc],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${link("contract", v)}</dd>`).join("");
+}
+
+$("ask").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const btn = $("send"); btn.disabled = true;
+  $("out").textContent = ""; $("meter").innerHTML = ""; $("log").textContent = "connecting…";
+  let vouchers = 0;
+  const es = new EventSource("/api/ask?prompt=" + encodeURIComponent($("prompt").value));
+  es.addEventListener("info", (ev) => ($("log").textContent = JSON.parse(ev.data)));
+  es.addEventListener("text", (ev) => {
+    const span = document.createElement("span"); span.className = "tk"; span.textContent = JSON.parse(ev.data);
+    $("out").appendChild(span); $("out").scrollTop = $("out").scrollHeight;
+  });
+  es.addEventListener("voucher", (ev) => {
+    const v = JSON.parse(ev.data); vouchers++;
+    $("meter").appendChild(document.createElement("i"));
+    $("log").textContent = `voucher #${vouchers}: ${usdc(v.amount)} total, +${v.tokens} tokens, signed in ${v.ms.toFixed(2)} ms`;
+    $("c-vouchers").textContent = Number($("c-vouchers").textContent) + 1;
+  });
+  const end = () => { es.close(); btn.disabled = false; refresh(); };
+  es.addEventListener("done", (ev) => {
+    const r = JSON.parse(ev.data);
+    $("log").textContent = `${r.tokens} tokens, ${r.vouchers} vouchers, paid ${usdc(r.paid)}. No transaction was needed for this answer.`;
+    end();
+  });
+  es.addEventListener("error", (ev) => { if (ev.data) $("log").textContent = "error: " + JSON.parse(ev.data); end(); });
+});
+
+$("close").addEventListener("click", async () => {
+  const b = $("close"); b.disabled = true; $("closelog").textContent = "submitting close…";
+  const r = await fetch("/api/close", { method: "POST" }).then((r) => r.json());
+  $("closelog").innerHTML = r.error ? "error: " + r.error : `closed in ${link("tx", r.hash)}; the rest of the deposit went back to Pepe`;
+  b.disabled = false; refresh();
+});
+
+fetch("/api/attacks").then((r) => r.json()).then((list) => {
+  $("attacks").innerHTML = list.map((a) => `
+    <div class="atk" id="atk-${a.id}">
+      <div class="who">${a.who === "agent" ? "rogue agent" : "rogue provider"}</div>
+      <div class="t">${a.title}</div>
+      <button class="ghost" data-id="${a.id}">Try it</button>
+      <div class="res"></div>
+    </div>`).join("");
+  document.querySelectorAll("#attacks button").forEach((b) => b.addEventListener("click", async () => {
+    const card = $("atk-" + b.dataset.id); b.disabled = true; b.textContent = "trying…";
+    const r = await fetch("/api/attack/" + b.dataset.id, { method: "POST" }).then((x) => x.json());
+    card.classList.add(r.blocked ? "blocked" : "leaked");
+    const res = card.querySelector(".res");
+    res.innerHTML = r.error ? `error: ${r.error}` : `<b>${r.blocked ? "BLOCKED" : "NOT BLOCKED"}</b> by ${r.by}<code></code>`;
+    if (!r.error) res.querySelector("code").textContent = r.detail;
+    b.textContent = "Try again"; b.disabled = false;
+  }));
+});
+
+refresh();
+</script>
+</body>
+</html>

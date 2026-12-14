@@ -1,0 +1,75 @@
+/** Pepe against a dishonest provider, on a local WebSocket (no network needed). */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Networks, StrKey } from "@stellar/stellar-sdk";
+import { WebSocketServer } from "ws";
+import { Pepe } from "../src/agent/pepe.ts";
+import { CommitmentSigner, verifyVoucher } from "../src/lib/channel.ts";
+import type { Actors } from "../src/lib/actors.ts";
+import type { AgentMsg, ProviderMsg } from "../src/lib/protocol.ts";
+
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+process.env.LEASH_DATA_DIR = mkdtempSync(join(tmpdir(), "leash-test-"));
+const channel = StrKey.encodeContract(Buffer.alloc(32, 7));
+const fakeActors = { sb: { passphrase: Networks.TESTNET }, dep: { provider: "GTEST" } } as unknown as Actors;
+
+function provider(script: (send: (m: ProviderMsg) => void, got: AgentMsg[]) => void) {
+  const wss = new WebSocketServer({ port: 0 });
+  const got: AgentMsg[] = [];
+  wss.on("connection", (ws) => {
+    ws.on("message", (raw) => {
+      const m = JSON.parse(String(raw)) as AgentMsg;
+      got.push(m);
+      if (m.type === "open") script((x) => ws.send(JSON.stringify(x)), got);
+    });
+  });
+  const port = (wss.address() as { port: number }).port;
+  return { url: `ws://localhost:${port}`, got, close: () => wss.close() };
+}
+
+const saved = (s: CommitmentSigner) => ({ channel, provider: "GTEST-" + Math.random(), commitmentSecretHex: s.secretHex, signed: "0", openTx: "t" });
+
+test("Pepe pays exactly for the tokens it received, with valid vouchers", async () => {
+  const s = CommitmentSigner.random();
+  const p = provider((send) => {
+    send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
+    send({ type: "tokens", text: "hello world ", tokens: 3, owed: "3000" });
+    send({ type: "tokens", text: "orbit", tokens: 1, owed: "4000" });
+    send({ type: "done", outputTokens: 4, owed: "4000" });
+  });
+  const r = await new Pepe(fakeActors).ask(p.url, saved(s), "hi", 50);
+  await new Promise((r) => setTimeout(r, 100));
+  p.close();
+  assert.equal(r.tokens, 4);
+  assert.equal(r.paid, 4000n);
+  const vouchers = p.got.filter((m) => m.type === "voucher");
+  assert.equal(vouchers.length, 2);
+  for (const v of vouchers) assert.ok(verifyVoucher({ channel, amount: BigInt(v.amount), sig: v.sig }, s.publicHex, Networks.TESTNET));
+});
+
+test("Pepe refuses to pay a provider that claims more than it delivered", async () => {
+  const s = CommitmentSigner.random();
+  const p = provider((send) => {
+    send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
+    send({ type: "tokens", text: "hi", tokens: 1, owed: "900000" });
+  });
+  await assert.rejects(new Pepe(fakeActors).ask(p.url, saved(s), "hi", 50), /refusing to pay/);
+  await new Promise((r) => setTimeout(r, 100));
+  p.close();
+  assert.equal(p.got.filter((m) => m.type === "voucher").length, 0);
+});
+
+test("Pepe stops at its per-request cap even if the provider keeps streaming", async () => {
+  const s = CommitmentSigner.random();
+  const p = provider((send) => {
+    send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
+    for (let i = 1; i <= 50; i++) send({ type: "tokens", text: "abcd", tokens: 1, owed: String(i * 1000) });
+  });
+  await assert.rejects(new Pepe(fakeActors).ask(p.url, saved(s), "hi", 10), /cap/);
+  await new Promise((r) => setTimeout(r, 100)); // let in-flight vouchers reach the server
+  p.close();
+  const last = p.got.filter((m) => m.type === "voucher").pop();
+  assert.ok(last && BigInt(last.amount) <= 20_000n, "never signs above 2x the price of maxTokens");
+});

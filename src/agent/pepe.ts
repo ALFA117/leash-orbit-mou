@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { ROOT } from "../lib/config.ts";
+import { dataDir } from "../lib/config.ts";
 import type { Actors } from "../lib/actors.ts";
 import { CommitmentSigner, openChannel, readChannel } from "../lib/channel.ts";
 import { estimateTokens } from "../lib/llm.ts";
@@ -37,7 +37,7 @@ export interface AskResult {
 }
 
 export class Pepe {
-  private readonly file = join(ROOT, "data", "pepe-channels.json");
+  private readonly file = join(dataDir(), "pepe-channels.json");
 
   constructor(readonly a: Actors) {}
 
@@ -46,7 +46,7 @@ export class Pepe {
   }
 
   private saveOne(c: SavedChannel): void {
-    mkdirSync(join(ROOT, "data"), { recursive: true });
+    mkdirSync(dataDir(), { recursive: true });
     const all = this.loadAll();
     all[c.provider] = c;
     writeFileSync(this.file, JSON.stringify(all, null, 2), { mode: 0o600 });
