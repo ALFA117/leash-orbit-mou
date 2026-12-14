@@ -13,6 +13,7 @@ import {
   rpc,
   scValToNative,
   xdr,
+  humanizeEvents,
 } from "@stellar/stellar-sdk";
 import type { Deployment } from "./config.ts";
 
@@ -79,7 +80,7 @@ export class Soroban {
   ): Promise<TxResult> {
     let tx = await this.build(new Contract(contract).call(method, ...args));
     const sim = await this.server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) throw new SorobanError(sim.error);
+    if (rpc.Api.isSimulationError(sim)) throw new SorobanError(sim.error, undefined, contractErrors(sim.events), errorNotes(sim.events));
 
     const entries = sim.result?.auth ?? [];
     const { sequence } = await this.server.getLatestLedger();
@@ -99,7 +100,7 @@ export class Soroban {
 
     tx = await this.build(Operation.invokeContractFunction({ contract, function: method, args, auth: signed }));
     const sim2 = await this.server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim2)) throw new SorobanError(sim2.error);
+    if (rpc.Api.isSimulationError(sim2)) throw new SorobanError(sim2.error, undefined, contractErrors(sim2.events), errorNotes(sim2.events));
     const prepared = rpc.assembleTransaction(tx, sim2).build();
     prepared.sign(this.submitter);
     return this.submit(prepared);
@@ -124,17 +125,58 @@ export class Soroban {
   }
 }
 
+export interface ContractErrorEvent {
+  contract: string;
+  code: number;
+}
+
+/** Host messages attached to error events (e.g. "Contract re-entry is not allowed"). */
+export function errorNotes(events: xdr.DiagnosticEvent[] | undefined): string[] {
+  const out: string[] = [];
+  for (const e of humanizeEvents(events ?? [])) {
+    if ((e.topics as unknown[])[0] !== "error") continue;
+    const d = Array.isArray(e.data) ? e.data[0] : e.data;
+    if (typeof d === "string" && !out.includes(d)) out.push(d);
+  }
+  return out;
+}
+
+/** Contract errors raised anywhere in the call tree, innermost first (from diagnostic events). */
+export function contractErrors(events: xdr.DiagnosticEvent[] | undefined): ContractErrorEvent[] {
+  const out: ContractErrorEvent[] = [];
+  for (const e of humanizeEvents(events ?? [])) {
+    const [tag, err] = e.topics as [unknown, { type?: string; code?: number } | undefined];
+    if (tag === "error" && err?.type === "contract" && typeof err.code === "number" && e.contractId) {
+      if (!out.some((o) => o.contract === e.contractId && o.code === err.code)) out.push({ contract: e.contractId, code: err.code });
+    }
+  }
+  return out;
+}
+
 export class SorobanError extends Error {
   constructor(
     message: string,
     readonly txHash?: string,
+    /** Contract errors seen in the simulation, innermost first. */
+    readonly errors: ContractErrorEvent[] = [],
+    /** Host messages from the simulation's error events. */
+    readonly notes: string[] = [],
   ) {
     super(message);
   }
-  /** Contract error code such as 4104, if the failure carried one. */
+  /**
+   * Contract error code such as 4104. Errors raised inside `__check_auth`
+   * (channel-guard) reach the top level only as Error(Auth, InvalidAction),
+   * so the original code is taken from the diagnostic events.
+   */
   get contractCode(): number | undefined {
+    if (this.errors[0]) return this.errors[0].code;
     const m = this.message.match(/Error\(Contract, #(\d+)\)/);
     return m?.[1] ? Number(m[1]) : undefined;
+  }
+  /** Contract that raised `contractCode`, when known. */
+  get contractId(): string | undefined {
+    return this.errors[0]?.contract;
   }
 }
 

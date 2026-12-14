@@ -13,9 +13,11 @@
     "test": "node --import tsx --test test/*.test.ts",
     "provider": "tsx src/provider/server.ts",
     "agent": "tsx src/agent/cli.ts",
-    "demo": "tsx src/demo/server.ts"
+    "demo": "tsx src/demo/server.ts",
+    "attacks": "tsx src/demo/attacks-cli.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@stellar/stellar-sdk": "17.4.0",
     "ws": "^8.23.2"
   },
