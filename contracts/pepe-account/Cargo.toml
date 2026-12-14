@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license = "MIT"
 publish = false
-description = "Pepe's smart account: OpenZeppelin stellar-accounts multisig example, unchanged (MIT, see LICENSE-MIT)."
+description = "Pepe smart account: OpenZeppelin stellar-accounts multisig example (MIT, see LICENSE-MIT) with a constructor that installs the owner rule and the leashed agent rule."
 
 [lib]
 crate-type = ["lib", "cdylib"]

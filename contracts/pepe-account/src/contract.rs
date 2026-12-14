@@ -6,7 +6,7 @@
 //! policies for different authorization patterns. This contract is upgradeable.
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
-    contract, contractimpl,
+    contract, contractimpl, contracttype, IntoVal,
     crypto::Hash,
     Address, BytesN, Env, Map, String, Symbol, Val, Vec,
 };
@@ -16,27 +16,56 @@ use stellar_accounts::smart_account::{
 };
 use stellar_contract_utils::upgradeable::{self as upgradeable, Upgradeable};
 
+/// Mirror of `channel_guard::GuardParams` (same field names and types, so the
+/// same XDR). Declared here so this contract does not link the policy's code.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardParams {
+    pub factory: Address,
+    pub token: Address,
+    pub providers: Vec<Address>,
+    pub daily_limit: i128,
+    pub max_refund_wait: u32,
+}
+
 #[contract]
 pub struct MultisigContract;
 
 #[contractimpl]
 impl MultisigContract {
-    /// Creates a default context rule with the provided signers and policies.
+    /// Creates Pepe's two rules in one step:
     ///
-    /// # Arguments
+    /// * rule 0, `owner`: `Default` context, the human's signers, no policy.
+    /// * rule 1, `agent`: `Default` context, the agent's signer, and the
+    ///   channel-guard policy as its only policy, so the agent can only fund
+    ///   payment channels to approved providers within a daily budget.
     ///
-    /// * `name` - Human-readable name of the default context rule
-    /// * `signers` - Vector of signers (Delegated or External) that can
-    ///   authorize transactions
-    /// * `policies` - Map of policy contract addresses to their installation
-    ///   parameters
-    pub fn __constructor(e: &Env, name: String, signers: Vec<Signer>, policies: Map<Address, Val>) {
+    /// Leash Orbit Mou change: the upstream example takes one rule
+    /// (`name, signers, policies`); this constructor installs both so the
+    /// account is born already on a leash.
+    pub fn __constructor(
+        e: &Env,
+        owners: Vec<Signer>,
+        agent: Signer,
+        guard: Address,
+        guard_params: GuardParams,
+    ) {
         smart_account::add_context_rule(
             e,
             &ContextRuleType::Default,
-            &name,
+            &String::from_str(e, "owner"),
             None,
-            &signers,
+            &owners,
+            &Map::new(e),
+        );
+        let mut policies = Map::new(e);
+        policies.set(guard, guard_params.into_val(e));
+        smart_account::add_context_rule(
+            e,
+            &ContextRuleType::Default,
+            &String::from_str(e, "agent"),
+            None,
+            &Vec::from_array(e, [agent]),
             &policies,
         );
     }

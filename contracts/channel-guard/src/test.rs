@@ -16,9 +16,9 @@ use soroban_sdk::{
         InvokeContractArgs, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
         SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, VecM,
     },
-    Address, Bytes, BytesN, Env, IntoVal, Map, String, TryFromVal, Val, Vec,
+    Address, Bytes, BytesN, Env, IntoVal, TryFromVal, Val, Vec,
 };
-use stellar_accounts::smart_account::{AuthPayload, ContextRuleType, Signer};
+use stellar_accounts::smart_account::{AuthPayload, Signer};
 
 use crate::{ChannelGuard, ChannelGuardClient, GuardParams};
 
@@ -97,15 +97,8 @@ impl T {
         let verifier = e.register(MockVerifier, ());
         let owner = Signer::External(verifier.clone(), Bytes::from_array(&e, &[1; 32]));
         let agent = Signer::External(verifier, Bytes::from_array(&e, &[2; 32]));
-        let account = e.register(
-            MultisigContract,
-            (String::from_str(&e, "owner"), vec![&e, owner.clone()], Map::<Address, Val>::new(&e)),
-        );
-        let account_client = MultisigContractClient::new(&e, &account);
-
         let admin = Address::generate(&e);
         let sac = e.register_stellar_asset_contract_v2(admin);
-        StellarAssetClient::new(&e, &sac.address()).mint(&account, &(100 * USDC));
         let token = TokenClient::new(&e, &sac.address());
 
         let wasm = e.deployer().upload_contract_wasm(channel::WASM);
@@ -123,13 +116,13 @@ impl T {
             daily_limit: LIMIT,
             max_refund_wait: MAX_WAIT,
         };
-        let rule = account_client.add_context_rule(
-            &ContextRuleType::Default,
-            &String::from_str(&e, "agent"),
-            &None,
-            &vec![&e, agent.clone()],
-            &map![&e, (guard_addr.clone(), params.into_val(&e))],
+        let account = e.register(
+            MultisigContract,
+            (vec![&e, owner.clone()], agent.clone(), guard_addr.clone(), params.clone()),
         );
+        let account_client = MultisigContractClient::new(&e, &account);
+        StellarAssetClient::new(&e, &token.address).mint(&account, &(100 * USDC));
+        let agent_rule = 1u32;
 
         T {
             commitment_key: BytesN::from_array(&e, &[5; 32]),
@@ -141,7 +134,7 @@ impl T {
             token,
             owner,
             agent,
-            agent_rule: rule.id,
+            agent_rule,
             provider,
             mallory,
             nonce: Cell::new(0),

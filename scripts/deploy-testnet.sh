@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Deploys Leash Orbit Mou to Stellar testnet and writes deployments/testnet.json
+# (public IDs) and .env.testnet (local secrets, gitignored).
+#
+# Needs: stellar CLI >= 30, Rust with wasm32v1-none, node >= 22, curl.
+# Identities are reused if they exist; contracts and signer keys are new every run.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+NET=testnet
+RPC_OK=$(stellar network ls | grep -c "^testnet$" || true)
+[ "$RPC_OK" = "1" ] || { echo "stellar CLI has no 'testnet' network"; exit 1; }
+
+# Circle's testnet USDC
+USDC_ASSET="USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"
+USDC=$(stellar contract id asset --asset "$USDC_ASSET" --network $NET)
+DAILY_LIMIT=${DAILY_LIMIT:-50000000}     # 5 USDC (7 decimals)
+MAX_WAIT=${MAX_WAIT:-120}                # ledgers (~10 min)
+FUND_USDC=${FUND_USDC:-100000000}        # 10 USDC into Pepe's smart account
+
+say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+key() { stellar keys address "$1" 2>/dev/null || { stellar keys generate "$1" --network $NET --fund >/dev/null; stellar keys address "$1"; }; }
+
+say "Identities (testnet, funded by friendbot)"
+DEPLOYER=$(key lom-deployer); PROVIDER=$(key lom-provider); FUNDER=$(key lom-funder)
+echo "deployer $DEPLOYER"; echo "provider $PROVIDER"; echo "funder   $FUNDER"
+
+say "USDC: trustlines and testnet DEX swap XLM -> USDC for the funder"
+for k in lom-provider lom-funder; do
+  stellar tx new change-trust --line "$USDC_ASSET" --source $k --network $NET >/dev/null 2>&1 || true
+done
+stellar tx new path-payment-strict-send --source lom-funder --send-asset native \
+  --send-amount 3000000000 --destination "$FUNDER" --dest-asset "$USDC_ASSET" --dest-min 1 \
+  --network $NET >/dev/null
+
+say "Build"
+stellar contract build --locked >/dev/null
+W=target/wasm32v1-none/release
+
+say "Upload channel wasm, deploy factory, verifier, channel-guard"
+CHANNEL_HASH=$(stellar contract upload --wasm $W/channel.wasm --source lom-deployer --network $NET 2>/dev/null)
+FACTORY=$(stellar contract deploy --wasm $W/channel_factory.wasm --source lom-deployer --network $NET 2>/dev/null -- \
+  --admin "$DEPLOYER" --wasm_hash "$CHANNEL_HASH")
+VERIFIER=$(stellar contract deploy --wasm $W/ed25519_verifier.wasm --source lom-deployer --network $NET 2>/dev/null)
+GUARD=$(stellar contract deploy --wasm $W/channel_guard.wasm --source lom-deployer --network $NET 2>/dev/null)
+echo "channel wasm $CHANNEL_HASH"; echo "factory $FACTORY"; echo "verifier $VERIFIER"; echo "guard $GUARD"
+
+say "Owner and agent ed25519 keys (External signers)"
+read -r OWNER_SK OWNER_PK AGENT_SK AGENT_PK < <(node scripts/gen-keys.mjs)
+
+say "Deploy Pepe's smart account, born with the owner rule and the leashed agent rule"
+ACCOUNT=$(stellar contract deploy --wasm $W/pepe_account.wasm --source lom-deployer --network $NET 2>/dev/null -- \
+  --owners "[{\"External\":[\"$VERIFIER\",\"$OWNER_PK\"]}]" \
+  --agent "{\"External\":[\"$VERIFIER\",\"$AGENT_PK\"]}" \
+  --guard "$GUARD" \
+  --guard_params "{\"factory\":\"$FACTORY\",\"token\":\"$USDC\",\"providers\":[\"$PROVIDER\"],\"daily_limit\":\"$DAILY_LIMIT\",\"max_refund_wait\":$MAX_WAIT}")
+echo "account $ACCOUNT"
+
+say "Fund the smart account with USDC"
+stellar contract invoke --id "$USDC" --source lom-funder --network $NET -- transfer \
+  --from "$FUNDER" --to "$ACCOUNT" --amount "$FUND_USDC" >/dev/null
+echo -n "account USDC balance: "
+stellar contract invoke --id "$USDC" --source lom-funder --network $NET --send=no -- balance --id "$ACCOUNT"
+
+mkdir -p deployments
+cat > deployments/testnet.json <<EOF
+{
+  "network": "testnet",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "usdc": "$USDC",
+  "channelWasmHash": "$CHANNEL_HASH",
+  "factory": "$FACTORY",
+  "ed25519Verifier": "$VERIFIER",
+  "channelGuard": "$GUARD",
+  "pepeAccount": "$ACCOUNT",
+  "agentRuleId": 1,
+  "ownerRuleId": 0,
+  "provider": "$PROVIDER",
+  "ownerPublicKey": "$OWNER_PK",
+  "agentPublicKey": "$AGENT_PK",
+  "dailyLimit": "$DAILY_LIMIT",
+  "maxRefundWait": $MAX_WAIT
+}
+EOF
+umask 077
+cat > .env.testnet <<EOF
+# Local testnet secrets. Never commit.
+OWNER_SECRET_HEX=$OWNER_SK
+AGENT_SECRET_HEX=$AGENT_SK
+PROVIDER_SECRET=$(stellar keys show lom-provider)
+SUBMITTER_SECRET=$(stellar keys show lom-deployer)
+EOF
+say "Done: deployments/testnet.json and .env.testnet"
