@@ -155,7 +155,9 @@
   .chip[aria-pressed="true"] { background: var(--accent-info); color: var(--on-accent); border-color: var(--on-accent); }
   textarea { width: 100%; min-height: 84px; resize: vertical; padding: 14px var(--s4); border: var(--bw) solid var(--ink); border-radius: var(--radius);
     background: var(--paper); color: var(--ink); font: 600 18px/1.4 var(--sans); }
-  textarea[aria-invalid="true"] { border-color: var(--accent-error); }
+  textarea[aria-invalid="true"], input[aria-invalid="true"] { border-color: var(--accent-error); }
+  input[type="number"] { width: 100%; min-height: 48px; padding: 10px var(--s4); border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: 600 16px/1.3 var(--mono); }
+  input[type="number"]:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
   .field-err { margin: 6px 0 0; color: var(--error-text); font: 700 14px/1.4 var(--mono); }
   .field-err:empty { display: none; }
   .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
@@ -449,7 +451,7 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
       <p class="say">Rules in Pepe's account, checked on-chain by channel-guard.</p>
       <ul class="rules">
         <li><svg class="i" aria-hidden="true"><use href="#i-user"/></svg>Only approved providers</li>
-        <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg>5 USDC a day, max</li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><span><span id="limit-li">5</span> USDC a day, max</span></li>
         <li><svg class="i" aria-hidden="true"><use href="#i-route"/></svg>Money only into channels</li>
         <li><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Refund wait ≤ 10 minutes</li>
       </ul>
@@ -463,9 +465,14 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
         <h3 style="margin:20px 0 4px;font-size:18px">Provider vanished? Pepe gets it back</h3>
         <p class="say" style="margin:0 0 8px;font-size:14px">Pepe closes alone, the provider gets <span id="s-rc-wait">12</span> ledgers to cash the last voucher, then the rest goes back. Recorded on <span id="s-rc-date">–</span>: <b id="s-rc-back">–</b> USDC back to Pepe.</p>
         <ul class="list" id="s-rc-txs"><li><span class="sk"></span></li></ul>
+        <p class="say" style="margin:12px 0 8px;font-size:14px">And when the provider is still online, it is paid fairly: its watcher sees the close and cashes the last voucher in time. Recorded: <b id="s-fc-cash">–</b> USDC to the provider for <span id="s-fc-tok">–</span> tokens, <b id="s-fc-back">–</b> USDC back to Pepe.</p>
+        <ul class="list" id="s-fc-txs"><li><span class="sk"></span></li></ul>
         <h3 style="margin:20px 0 4px;font-size:18px">The owner adds a provider</h3>
         <p class="say" style="margin:0 0 8px;font-size:14px">Only the owner's key can change the allowlist (attack 05 shows Pepe trying). Pepe then paid Provider B <b id="s-pb-tokens">–</b> tokens from the same budget: spent today went from <span id="s-pb-before">–</span> to <span id="s-pb-after">–</span> of 5 USDC.</p>
         <ul class="list" id="s-pb-txs"><li><span class="sk"></span></li></ul>
+        <h3 style="margin:20px 0 4px;font-size:18px">Who holds the leash?</h3>
+        <p class="say" style="margin:0 0 8px;font-size:14px">Pepe's key tried to raise its own limit to <span id="s-ol-try">–</span> USDC: blocked (<span id="s-ol-by" class="mono">–</span>). The owner's key moved it and put it back:</p>
+        <ul class="list" id="s-ol-txs"><li><span class="sk"></span></li></ul>
       </div>
       <div data-live>
       <div class="gauge"><span style="font-weight:800">Spent today</span><b id="spent"><span class="sk"></span></b></div>
@@ -480,6 +487,18 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
       <div class="row"><button class="btn" id="reclaim" type="button"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>Provider vanished? Reclaim</span></button></div>
       <p class="say" style="margin:8px 0 0;font-size:14px">Pepe closes alone. The provider gets 12 ledgers (about 1 min) to cash the last voucher, then the rest goes back to Pepe.</p>
       <div class="status" id="reclaim-status" role="status"></div>
+      <h3 style="margin:20px 0 4px;font-size:18px">Who holds the leash?</h3>
+      <p class="say" style="margin:0 0 8px;font-size:14px">Only the owner's key can change the daily limit. Try the same change with Pepe's key.</p>
+      <form id="limit-form" novalidate>
+        <label class="f" for="limit-in">New daily limit (USDC)</label>
+        <input id="limit-in" class="mono" type="number" inputmode="decimal" min="0.5" max="100" step="0.5" value="5" aria-describedby="limit-err">
+        <p class="field-err" id="limit-err" role="alert"></p>
+        <div class="row">
+          <button class="btn" id="limit-owner" type="submit" data-as="owner"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>Set as owner</span></button>
+          <button class="btn" id="limit-agent" type="button" data-as="agent"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>Try as Pepe</span></button>
+        </div>
+      </form>
+      <div class="status" id="limit-status" role="status"></div>
       </div>
     </section>
 
@@ -627,7 +646,8 @@ async function refresh() {
   $("model").textContent = mock ? "mock text (no Claude key)" : s.llm.replace(/^claude:/, "");
   $("model-pill").classList.toggle("warn", mock);
   $("bal").textContent = usdc(s.pepeBalance);
-  const limit = Number(s.dep.dailyLimit);
+  const limit = Number(s.dailyLimit ?? s.dep.dailyLimit);
+  $("limit-li").textContent = fmt(limit);
   $("spent").textContent = `${fmt(s.spentToday)} / ${fmt(limit)}`;
   const pct = Math.min(100, (Number(s.spentToday) / limit) * 100);
   $("meter").style.transform = `scaleX(${pct / 100})`;
@@ -729,6 +749,26 @@ $("close").addEventListener("click", async () => {
   refresh();
 });
 
+/* ---------- owner: daily limit ---------- */
+async function setLimit(as) {
+  const v = Number($("limit-in").value);
+  if (!(v > 0 && v <= 100)) { $("limit-err").textContent = "Enter a limit between 0.5 and 100 USDC."; $("limit-in").setAttribute("aria-invalid", "true"); $("limit-in").focus(); return; }
+  $("limit-err").textContent = ""; $("limit-in").removeAttribute("aria-invalid");
+  const btns = [$("limit-owner"), $("limit-agent")]; btns.forEach((b) => (b.disabled = true));
+  setStatus($("limit-status"), `${icon("loader")}<span>Signing with ${as === "owner" ? "the owner's" : "Pepe's"} key and sending to testnet…</span>`);
+  try {
+    const r = await fetch(`/api/limit?as=${as}&usdc=${v}`, { method: "POST" }).then((x) => x.json());
+    if (r.error) throw new Error(r.error);
+    if (r.ok) { setStatus($("limit-status"), `${icon("check")}<span>${as === "owner" ? "The owner" : "Pepe"} set the limit to ${v} USDC in ${link("tx", r.hash)}.</span>`); toast(`Daily limit is now ${v} USDC.`); }
+    else setStatus($("limit-status"), `${icon("shield")}<span>Blocked: ${r.by}. Pepe cannot loosen its own leash.</span>`);
+  } catch (e) {
+    setStatus($("limit-status"), `${icon("alert")}<span>${e.message}. Try again.</span>`, true);
+  } finally { btns.forEach((b) => (b.disabled = false)); refresh(); }
+}
+$("limit-form").addEventListener("submit", (e) => { e.preventDefault(); setLimit("owner"); });
+$("limit-agent").addEventListener("click", () => setLimit("agent"));
+$("limit-in").addEventListener("input", () => { $("limit-err").textContent = ""; $("limit-in").removeAttribute("aria-invalid"); });
+
 /* ---------- reclaim: provider vanished ---------- */
 $("reclaim").addEventListener("click", () => {
   const b = $("reclaim"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
@@ -741,7 +781,7 @@ $("reclaim").addEventListener("click", () => {
   });
   es.addEventListener("done", (ev) => {
     const r = JSON.parse(ev.data);
-    setStatus($("reclaim-status"), `${icon("check")}<span>${fmt(r.refunded)} USDC back to Pepe in ${link("tx", r.refundTx)}. The provider cashed ${fmt(r.providerTook)} USDC while it could.</span>`);
+    setStatus($("reclaim-status"), `${icon("check")}<span>${fmt(r.refunded)} USDC back to Pepe${r.refundTx ? " in " + link("tx", r.refundTx) : ""}. The provider cashed ${fmt(r.providerTook)} USDC for the tokens Pepe received.</span>`);
     toast(`${fmt(r.refunded)} USDC back in Pepe's account.`);
     end();
   });
@@ -798,6 +838,16 @@ async function renderStatic() {
   $("model").textContent = "recorded run";
   const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   $("r-date").textContent = day(r.date + "T12:00:00Z"); $("r-atk-date").textContent = day(p.recordedAt);
+  const txList = (id, txs) => ($(id).innerHTML = txs.map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join(""));
+  if (p.fairClose) {
+    const f = p.fairClose;
+    $("s-fc-cash").textContent = f.providerCashedUsdc; $("s-fc-tok").textContent = f.tokens; $("s-fc-back").textContent = f.backToPepeUsdc;
+    txList("s-fc-txs", f.txs);
+  }
+  if (p.ownerLimit) {
+    $("s-ol-try").textContent = p.ownerLimit.agentTried.limitUsdc; $("s-ol-by").textContent = p.ownerLimit.agentTried.by;
+    txList("s-ol-txs", p.ownerLimit.txs);
+  }
   if (p.providerB) {
     const b = p.providerB;
     $("s-pb-tokens").textContent = b.tokens; $("s-pb-before").textContent = b.budgetBefore; $("s-pb-after").textContent = b.budgetAfter;

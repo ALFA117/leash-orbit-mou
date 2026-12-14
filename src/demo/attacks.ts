@@ -48,7 +48,7 @@ const GUARD_CODES: Record<number, string> = {
   4110: "UnexpectedTransfer",
 };
 
-function explain(e: unknown, guard: string): { by: string; detail: string } {
+export function explain(e: unknown, guard: string): { by: string; detail: string } {
   if (e instanceof SorobanError) {
     const code = e.contractCode;
     const top = firstLine(e.message);

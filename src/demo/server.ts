@@ -5,38 +5,37 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Address, xdr } from "@stellar/stellar-sdk";
+import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { WebSocketServer } from "ws";
 import { ROOT } from "../lib/config.ts";
 import { loadActors } from "../lib/actors.ts";
 import { readChannel } from "../lib/channel.ts";
 import { Provider } from "../provider/provider.ts";
 import { Pepe } from "../agent/pepe.ts";
-import { ATTACKS } from "./attacks.ts";
+import { ATTACKS, explain } from "./attacks.ts";
+import { sameSite as isSameSite } from "../lib/same-site.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 // The demo signs with Pepe's keys, so it only listens on this machine unless HOST says otherwise.
 const HOST = process.env.HOST ?? "127.0.0.1";
-const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
-/** Blocks other websites (CSRF) and DNS rebinding: the Host must be local and any Origin must be this page. */
-function sameSite(req: { headers: Record<string, string | string[] | undefined> }): boolean {
-  const host = String(req.headers.host ?? "");
-  if (HOST === "127.0.0.1" && !LOCAL_HOSTS.has(host)) return false;
-  const origin = req.headers.origin;
-  return origin === undefined || origin === `http://${host}`;
-}
+const sameSite = (req: { headers: Record<string, string | string[] | undefined> }) => isSameSite(req.headers, PORT, HOST);
 const a = loadActors();
 const pepe = new Pepe(a);
 const stats = { vouchersSigned: 0, vouchersVerified: 0, tokensPaid: 0, signMsTotal: 0 };
 const txs: { label: string; hash: string; at: string }[] = [];
+const cashed = (label: string) => (_channel: string, amount: bigint, tx: { hash: string }) =>
+  recordTx(`${label} saw Pepe's close and cashed its last voucher (${Number(amount) / 1e7} USDC)`, tx.hash);
 const provider = new Provider(a.dep, a.provider, {
   onVoucher: () => stats.vouchersVerified++,
+  onCashed: cashed("Provider A"),
 });
 // Every provider the owner approved gets its own WebSocket path. One daily budget covers them all.
 const providers = [
   { id: "a", label: "Provider A", path: "/", p: provider },
-  ...(a.provider2 ? [{ id: "b", label: "Provider B", path: "/b", p: new Provider(a.dep, a.provider2, { onVoucher: () => stats.vouchersVerified++ }, provider.llm) }] : []),
+  ...(a.provider2 ? [{ id: "b", label: "Provider B", path: "/b", p: new Provider(a.dep, a.provider2, { onVoucher: () => stats.vouchersVerified++, onCashed: cashed("Provider B") }, provider.llm) }] : []),
 ];
+// Each provider watches its channels and cashes its last voucher if Pepe starts a close.
+for (const x of providers) x.p.watch();
 const pick = (url: URL) => providers.find((x) => x.id === url.searchParams.get("p")) ?? providers[0]!;
 const json = (res: ServerResponse, code: number, body: unknown) =>
   res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
@@ -71,8 +70,10 @@ async function state(prov = providers[0]!) {
       return { id: x.id, label: x.label, address: x.p.address, channel: pc?.channel ?? null, open: !!st && st.closeEffectiveAt === undefined && st.balance > 0n, paid: pc?.signed ?? "0" };
     }),
   );
+  const params = (await a.sb.read(a.dep.channelGuard, "params", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as { daily_limit: bigint };
   return {
     dep: a.dep,
+    dailyLimit: params.daily_limit,
     providers: list,
     llm: provider.llm.name,
     pepeBalance: balance,
@@ -94,6 +95,8 @@ const STATIC: Record<string, [string, string]> = {
   "/og.png": ["web/og.png", "image/png"],
   "/manifest.webmanifest": ["web/manifest.webmanifest", "application/manifest+json"],
   "/robots.txt": ["web/robots.txt", "text/plain; charset=utf-8"],
+  "/demo-poster.jpg": ["docs/demo-poster.jpg", "image/jpeg"],
+  "/demo.mp4": ["docs/demo.mp4", "video/mp4"],
 };
 
 const http = createServer(async (req, res) => {
@@ -153,14 +156,31 @@ const http = createServer(async (req, res) => {
         res.write(`event: ${event}\ndata: ${JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}\n\n`);
       try {
         const r = await pepe.reclaim((s) => emit("info", s), pick(url).p.address);
-        if (r.closeTx) recordTx("Pepe starts the close alone (provider gone)", r.closeTx);
-        recordTx("Pepe takes the rest back after the waiting period", r.refundTx);
+        if (r.closeTx) recordTx("Pepe starts the close alone (the provider gets 12 ledgers to cash its last voucher)", r.closeTx);
+        if (r.refundTx) recordTx("Pepe takes the rest back after the waiting period", r.refundTx);
         emit("done", r);
       } catch (e) {
         emit("error", (e as Error).message);
       } finally {
         busy = false;
         res.end();
+      }
+    } else if (req.method === "POST" && url.pathname === "/api/limit") {
+      // The owner (rule 0) changes the daily budget. The same call signed with Pepe's key must fail.
+      const usdc = Number(url.searchParams.get("usdc"));
+      if (!Number.isFinite(usdc) || usdc <= 0 || usdc > 100) return json(res, 400, { error: "the limit must be between 0 and 100 USDC" });
+      const asOwner = url.searchParams.get("as") !== "agent";
+      const args = [
+        nativeToScVal(BigInt(Math.round(usdc * 1e7)), { type: "i128" }),
+        xdr.ScVal.scvU32(a.dep.agentRuleId),
+        new Address(a.dep.pepeAccount).toScVal(),
+      ];
+      try {
+        const tx = await a.sb.invoke(a.dep.channelGuard, "set_daily_limit", args, asOwner ? a.owner : a.agent);
+        recordTx(`${asOwner ? "The owner" : "Pepe's key (!)"} sets the daily limit to ${usdc} USDC`, tx.hash);
+        json(res, 200, { ok: true, hash: tx.hash });
+      } catch (e) {
+        json(res, 200, { ok: false, ...explain(e, a.dep.channelGuard) });
       }
     } else if (req.method === "POST" && url.pathname === "/api/close") {
       const prov = pick(url);
