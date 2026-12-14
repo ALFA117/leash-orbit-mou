@@ -10,6 +10,10 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 - **The landing shows the recorded reclaim** next to the recorded payment run and attacks.
 - **CI on GitHub Actions:** contract tests (the channel and factory compile to wasm first, because the channel-guard tests import them) plus the TypeScript typecheck and tests, on every push and pull request.
 - pnpm version pinned in `package.json` so CI installs the same lockfile.
+- **A second provider, approved by the owner.** `pnpm approve-provider` creates a testnet provider and has the owner's key (rule 0) add it with `set_providers` ([`c625d770…`](https://stellar.expert/explorer/testnet/tx/c625d77015e062e2e64397a35fca536a37f513193daa5de290ccc61b8535f556)). The demo page gets a provider picker; each provider keeps its own vouchers, close and reclaim. Pepe paid Provider B 162 tokens from the same daily budget (2 to 2.5 of 5 USDC): open [`709cf424…`](https://stellar.expert/explorer/testnet/tx/709cf424212eecda4b364acc39f8b3d24d0cf22d40e50b1c6ba6064391f17789), settle [`2f492d43…`](https://stellar.expert/explorer/testnet/tx/2f492d434793f4c7b4db3b969b9f5a4c7f5eedd435156d3aee7ebe62b904d781).
+- The 8 attacks were run again against testnet: still 8 of 8 blocked.
+- **Security:** the demo server listens on `127.0.0.1` only and refuses other sites (Origin check) and DNS rebinding (Host check), WebSocket included. Server-side cap on question length.
+- README: sequence diagram of the whole flow; the new testnet transactions.
 
 ## Before the submission period
 

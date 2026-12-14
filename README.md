@@ -29,6 +29,32 @@ Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testne
 | **Pepe** | Counts the tokens it actually received and signs a cumulative voucher for exactly that. It refuses inflated claims and stops at a per-request cap. |
 | **Demo page** | Live counters (vouchers signed vs on-chain transactions), the leash state, eight attack buttons, and links to stellar.expert. |
 
+### How it fits together
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Owner as Owner (rule 0)
+    participant Pepe as Pepe (agent key, rule 1)
+    participant Acct as Pepe's smart account
+    participant Guard as channel-guard
+    participant Chan as Payment channel
+    participant Prov as Provider
+    Owner->>Guard: set_providers / set_daily_limit (only the owner can)
+    Pepe->>Acct: factory.open(provider, 0.5 USDC)
+    Acct->>Guard: __check_auth: approved provider? USDC? budget? refund wait?
+    Guard-->>Acct: allow one transfer into the predicted channel
+    Acct->>Chan: deposit 0.5 USDC (1 transaction)
+    loop every batch of tokens, off-chain
+        Prov-->>Pepe: tokens over WebSocket
+        Pepe->>Prov: signed voucher for exactly what arrived (~1.3 ms)
+    end
+    Prov->>Chan: close with the last voucher (1 transaction)
+    Chan-->>Prov: what Pepe owes
+    Chan-->>Acct: the rest
+    Note over Pepe,Chan: Provider vanished? Pepe calls close_start, waits 12 ledgers, then refund.
+```
+
 ## Why this is hard
 
 - **A policy that authorizes contracts that don't exist yet.** channel-guard recomputes the factory's deployment salt (`sha256(DeploymentSaltPreimage(from, salt))`). It asks the host for the address `with_address(factory, salt).deployed_address()` will produce, then pins the inner `__constructor` and `transfer` contexts to it. The order matters: the guard sees `open` → `__constructor` → `transfer` and must refuse any transfer it did not arm itself.
@@ -56,6 +82,16 @@ One full cycle, as recorded:
 | 153 tokens streamed, 90 vouchers signed and verified | none: all off-chain |
 | Provider closes the channel with the last voucher (0.0153 USDC to provider, the rest back to Pepe) | [`5f064dcb…8310fc8c`](https://stellar.expert/explorer/testnet/tx/5f064dcb89ececcc4d7a0da4f5180077e5101dc386d2a6a7f6e43fad8310fc8c) |
 
+Added during the submission period (2026-12-14):
+
+| Step | Transaction |
+|---|---|
+| The owner's key approves a second provider in channel-guard (`set_providers`) | [`c625d770…`](https://stellar.expert/explorer/testnet/tx/c625d77015e062e2e64397a35fca536a37f513193daa5de290ccc61b8535f556) |
+| Pepe opens a channel to Provider B; spent today goes from 2 to 2.5 of 5 USDC, one budget for both | [`709cf424…`](https://stellar.expert/explorer/testnet/tx/709cf424212eecda4b364acc39f8b3d24d0cf22d40e50b1c6ba6064391f17789) |
+| Provider B settles 162 tokens (97 vouchers) | [`2f492d43…`](https://stellar.expert/explorer/testnet/tx/2f492d434793f4c7b4db3b969b9f5a4c7f5eedd435156d3aee7ebe62b904d781) |
+| Provider vanished: Pepe starts the close alone | [`41bc8cdf…`](https://stellar.expert/explorer/testnet/tx/41bc8cdf7331807e7ee29df1e9a6f1021edf8f9d3f8c6d122e7bc93977e24279) |
+| 12 ledgers later Pepe takes its 0.5 USDC back | [`2fa331ec…`](https://stellar.expert/explorer/testnet/tx/2fa331ec156a4171cd9a44c88868226e5e24bb71f18359c69db5f14be5536daa) |
+
 Other runs: first channel opened through the guard [`82f3c149…`](https://stellar.expert/explorer/testnet/tx/82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072); from the demo page, open [`17bb2e85…`](https://stellar.expert/explorer/testnet/tx/17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e), 162 tokens with 97 vouchers, then close [`fb74258b…`](https://stellar.expert/explorer/testnet/tx/fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e).
 
 ## Attacks, all blocked on testnet
@@ -82,6 +118,8 @@ On the agent side, the tests also show Pepe refusing to sign when a provider cla
 ```
 
 It needs Node 22.12+ with pnpm, Stellar CLI 30+, and Rust with `wasm32v1-none`. If `.env.testnet` is missing, the script deploys your own copy of every contract to testnet (friendbot funds the identities, and USDC comes from a swap on the testnet DEX). Then it starts the demo at http://localhost:8787. For real model output, run `ant auth login` or set `ANTHROPIC_API_KEY`. Without them the provider uses a mock LLM and labels it in every answer.
+
+**A second provider.** `pnpm approve-provider` creates a second testnet provider and has the **owner's** key add it to channel-guard. The demo page then shows a picker: Pepe can pay either one, and one daily budget covers both.
 
 **Provider vanished?** `pnpm reclaim` (or the "Reclaim" button on the demo page) gets Pepe's money back without the provider's help. Pepe starts the close and the provider gets 12 ledgers, about a minute, to cash Pepe's last voucher. Then Pepe takes back the rest. channel-guard allows both calls only on channels it saw Pepe open. A recorded run is on the landing page.
 
@@ -155,6 +193,7 @@ States never rely on color alone: every state also has an SVG icon and text.
 
 ## FIX_NOTES
 
+- The demo server signs with Pepe's testnet keys, but it listened on every network interface and answered any website. It now listens on `127.0.0.1` only (set `HOST` to change that). It refuses requests whose `Host` is not local (DNS rebinding) or whose `Origin` is another site (CSRF), WebSocket upgrades included. Questions are capped at 500 characters on the server too.
 - Vercel had linked itself to the GitHub repo, so a push deployed the repo root (which has no page) and the landing returned 404. The Git integration is disconnected: only `vercel deploy --prod` from `site/` publishes the landing. The build script keeps `site/.vercel` and writes a `.vercelignore` that leaves out `.env*` files.
 - The entrance animation only moves the blocks and never hides them: when the browser pauses animations in a background tab, the content stays visible.
 - The attack labels went from 11 px to 12 px, the minimum.

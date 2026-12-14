@@ -23,6 +23,7 @@ For real model output, set `ANTHROPIC_API_KEY` (or run `ant auth login`); otherw
 | `pnpm provider` | provider only, WebSocket on `PORT` (8787) |
 | `pnpm agent "prompt"` | Pepe asks the running provider and pays per token |
 | `pnpm reclaim` | Provider vanished: Pepe closes alone, waits 12 ledgers, takes the rest back |
+| `pnpm approve-provider` | The owner's key adds a provider to channel-guard (with no address it creates a second testnet provider) |
 | `pnpm attacks` | runs the 8 attacks against testnet (needs `pnpm provider` running) |
 | `./scripts/deploy-testnet.sh` | redeploys everything; writes `deployments/testnet.json` and `.env.testnet` |
 
