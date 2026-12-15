@@ -10,6 +10,17 @@ Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testne
 
 **Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count with stellar.expert links, and the 8 attacks with the errors they really returned. A blocked attack never reaches the ledger, so it has no link. The live demo signs with testnet keys, so it runs on your machine with the command below.
 
+## Check it in 5 minutes
+
+| Time | Do this | You see |
+|---|---|---|
+| 2 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
+| 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
+| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 38 tests, including hostile agents and hostile providers |
+| 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
+
+To run everything yourself, with your own contracts on testnet:
+
 ```bash
 ./scripts/run.sh   # then open http://localhost:8787
 ```
@@ -23,10 +34,39 @@ Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testne
 ## Who it is for
 
 - **People who run agents that buy inference, data or API calls.** They want to give an agent money and go to sleep. The most a stolen key can lock up in a day is the daily budget, and only in channels to providers they chose.
-- **Providers that sell by usage.** They get paid while they stream, need no accounts or card details, and risk at most 32 unpaid tokens per request.
+- **Providers that sell by usage.** They get paid while they stream, need no accounts or card details, and risk about 32 unpaid tokens on a channel.
 - **Stellar developers.** channel-guard is a separate policy contract for any OpenZeppelin smart account, not tied to our demo or to AI. [How to use it in your account](docs/USE-CHANNEL-GUARD.md).
 
 When not to use it: for a single purchase, a normal payment is simpler, because a channel costs two transactions. We have not tested this with paying customers yet.
+
+## What already exists, and what is new
+
+Stellar already has good ways for an agent to pay. They solve how the money moves. channel-guard solves how much an agent with a stolen key can do through a channel.
+
+| | Pays per | On-chain cost | Who limits the agent |
+|---|---|---|---|
+| [x402](https://stellar.org/x402) | request | settled through a facilitator | smart account policies can be added; they check plain transfers |
+| [MPP channel](https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide) | request, with off-chain vouchers | open and close | the guide describes no limit on the agent's key |
+| OpenZeppelin `spending_limit`, `recipient_guard` | not a payment method | none | the policy, for transfers to addresses known in advance |
+| **This project** | batch of tokens, while the answer streams | open and close | **channel-guard: approved providers, daily budget, limit per provider and freeze, for channels that do not exist yet** |
+
+We use the same channel contracts as MPP, so channel-guard can protect that kind of channel too. We have not tested it with the MPP SDK.
+
+**Use x402 for one-off requests.** A channel pays off with repeated, small payments. In our recorded run, 90 payments for 153 tokens needed 2 transactions, with 0.114 XLM in testnet fees for both. One transaction per payment would have been 90.
+
+## Built during the submission period
+
+The first version was written on 13 December, the day before the period opened. From 14 December:
+
+| New | Where |
+|---|---|
+| Three new versions of channel-guard: limits per provider, removed providers, and the hidden-call fix. 16 new contract tests | `contracts/channel-guard` |
+| Pepe gets its money back alone, and the provider cashes in time | `src/agent/pepe.ts`, `src/provider/provider.ts` |
+| The owner's controls: daily limit, provider limits, second provider, freeze | `src/owner`, demo page |
+| Provider and Pepe rewritten to survive a hostile peer. 27 of the 38 TypeScript tests are new | `test/` |
+| CI, a guide to reuse the policy, the video and the recorded proof | `.github`, `docs/` |
+
+[CHANGELOG.md](CHANGELOG.md) has the details and the commits.
 
 ## What we built
 
@@ -35,7 +75,7 @@ When not to use it: for a single purchase, a normal payment is simpler, because 
 | **channel-guard** (new, ours) | A policy for OpenZeppelin smart accounts. Inside `__check_auth`, it reads the whole authorization tree of `factory.open(...)`. It predicts the channel address the factory will deploy and checks the provider, token, refund wait and daily budget, plus the owner's optional daily limit for that one provider. Then it allows exactly one USDC transfer, of exactly that amount, into exactly that channel. It remembers which channels Pepe opened, so later `top_up`, `close_start` and `refund` calls on them work, and anything else is refused. |
 | **Pepe's smart account** | OpenZeppelin `stellar-accounts` 0.8. Rule 0 belongs to the human owner (no limits). Rule 1 belongs to the agent key and has channel-guard attached. |
 | **Payment channels** | stellar-experimental's one-way channel and factory, moved to soroban-sdk 28. |
-| **Provider** | Streams LLM tokens over a WebSocket (Claude when credentials are present). It requires a signed voucher for every batch, verifies it locally in about a millisecond, and stops after 32 unpaid tokens. It cashes out by closing the channel with the best voucher. |
+| **Provider** | Streams LLM tokens over a WebSocket (Claude when credentials are present). It requires a signed voucher for every batch, verifies it locally in about a millisecond, and stops at 32 unpaid tokens, counted for the channel and not for each request. It serves only channels that run the known contract code. It cashes out by closing the channel with the best voucher. |
 | **Pepe** | Counts the tokens it actually received and signs a cumulative voucher for exactly that. It refuses inflated claims and stops at a per-request cap. |
 | **Demo page** | Live counters (vouchers signed vs on-chain transactions), the leash state, eight attack buttons, and links to stellar.expert. |
 
@@ -65,6 +105,23 @@ sequenceDiagram
     Note over Pepe,Chan: Provider vanished? Pepe calls close_start, waits 12 ledgers, then refund.
 ```
 
+## The hole we found in our own policy
+
+`__check_auth` receives every call the agent signed, **even calls the transaction never makes**. Until v4, channel-guard did not account for that. A thief with Pepe's key could:
+
+1. sign a harmless `close_start` with a hidden `top_up` under it, and the policy approved that deposit;
+2. wait, even until the owner had frozen Pepe;
+3. use the saved approval to move the money.
+
+The money could only reach a channel of a provider that was approved at the time, but it got past the freeze. We ran it on testnet with real keys:
+
+| | Hidden call signed | Owner freezes | The thief moves 0.3 USDC |
+|---|---|---|---|
+| v3 | [`d6eabb87…`](https://stellar.expert/explorer/testnet/tx/d6eabb87f2139d49888742f9e21fc26a39ffb84fda643246b70722b458042515) | [`796e3ee9…`](https://stellar.expert/explorer/testnet/tx/796e3ee9d63363a3654ea3cd45ce2f50e1119dd727e4f2b2770209b01638aa6d) | **it worked**: [`87f84b9d…`](https://stellar.expert/explorer/testnet/tx/87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15) |
+| v4 | [`19de43ac…`](https://stellar.expert/explorer/testnet/tx/19de43ac0160b94d05294db08f10257dc85c3853804715a6e276fd5e6774366a) | [`9337ac6e…`](https://stellar.expert/explorer/testnet/tx/9337ac6e44b71f753f7b2cd34978c42811b2b28e25251a89def7a128d999c487) | **refused**: `#4110 UnexpectedTransfer` |
+
+In v4 an approval is only valid in the ledger that wrote it, the transfer checks the provider again, and a channel cannot be recorded twice. Four contract tests cover it, and `pnpm prove-hidden-call` repeats it on testnet. Any policy that keeps state between contexts should check for this.
+
 ## Why this is hard
 
 - **A policy that authorizes contracts that don't exist yet.** channel-guard recomputes the factory's deployment salt (`sha256(DeploymentSaltPreimage(from, salt))`). It asks the host for the address `with_address(factory, salt).deployed_address()` will produce, then pins the inner `__constructor` and `transfer` contexts to it. The order matters: the guard sees `open` → `__constructor` → `transfer` and must refuse any transfer it did not arm itself.
@@ -74,14 +131,14 @@ sequenceDiagram
 
 ## Proof on testnet
 
-Contracts on testnet now (v3, `deployments/testnet.json`):
+Contracts on testnet now (v4, `deployments/testnet.json`):
 
 | Contract | ID |
 |---|---|
-| channel-guard (ours) | [`CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) |
-| Pepe's smart account | [`CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) |
-| Channel factory | [`CCHO5XNHUTQNIFMS6JQP2BF77EFDKUKPJISM7WENDODEVP7J23SK3MFY`](https://stellar.expert/explorer/testnet/contract/CCHO5XNHUTQNIFMS6JQP2BF77EFDKUKPJISM7WENDODEVP7J23SK3MFY) |
-| Ed25519 verifier | [`CA64COY5PRZRDGHSCDJGUGN5TD2QBISRRWM23MRG7QEY2RBY3YCV3GTW`](https://stellar.expert/explorer/testnet/contract/CA64COY5PRZRDGHSCDJGUGN5TD2QBISRRWM23MRG7QEY2RBY3YCV3GTW) |
+| channel-guard (ours) | [`CB7XM6RBV7XFTNJU77RLPRVJOFST2MKDP2N74NADK2R2ELMKRIKP6K54`](https://stellar.expert/explorer/testnet/contract/CB7XM6RBV7XFTNJU77RLPRVJOFST2MKDP2N74NADK2R2ELMKRIKP6K54) |
+| Pepe's smart account | [`CDTPMHO3SDJA2V2A2GNVX4AJKA56Y4OUTQVSQF7MC5KM4HU2WRJA3RUH`](https://stellar.expert/explorer/testnet/contract/CDTPMHO3SDJA2V2A2GNVX4AJKA56Y4OUTQVSQF7MC5KM4HU2WRJA3RUH) |
+| Channel factory | [`CA4J34YJJZSJMRPRE6YCDGTTZ73WENEEGFMIITYHRG6TIEZ3D5D24DEF`](https://stellar.expert/explorer/testnet/contract/CA4J34YJJZSJMRPRE6YCDGTTZ73WENEEGFMIITYHRG6TIEZ3D5D24DEF) |
+| Ed25519 verifier | [`CABERC54V42NN56D42K6O3AU42PM5SVWNCCEAHFKDPICYXHISIZZCYZ4`](https://stellar.expert/explorer/testnet/contract/CABERC54V42NN56D42K6O3AU42PM5SVWNCCEAHFKDPICYXHISIZZCYZ4) |
 | USDC (Circle testnet SAC) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
 
 channel-guard cannot be upgraded in place, so each version is a new deployment with a new account. Earlier transactions stay on testnet:
@@ -90,7 +147,8 @@ channel-guard cannot be upgraded in place, so each version is a new deployment w
 |---|---|---|---|
 | v1 | [`CDZX7P…BZXD`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD) | [`CCCMMY…6A3Z`](https://stellar.expert/explorer/testnet/contract/CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z) | the full cycle, Provider B, reclaim, fair close, the daily limit |
 | v2 | [`CBDU66…33ZP`](https://stellar.expert/explorer/testnet/contract/CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP) | [`CANCCR…LHBE`](https://stellar.expert/explorer/testnet/contract/CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE) | the limit for each provider |
-| v3 | [`CCPOFG…QLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) | [`CAOWSL…7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) | the removed provider, the emergency stop, the current attack run and the video |
+| v3 | [`CCPOFG…QLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) | [`CAOWSL…7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) | the removed provider, the emergency stop |
+| v4 | [`CB7XM6…6K54`](https://stellar.expert/explorer/testnet/contract/CB7XM6RBV7XFTNJU77RLPRVJOFST2MKDP2N74NADK2R2ELMKRIKP6K54) | [`CDTPMH…3RUH`](https://stellar.expert/explorer/testnet/contract/CDTPMHO3SDJA2V2A2GNVX4AJKA56Y4OUTQVSQF7MC5KM4HU2WRJA3RUH) | the hidden-call fix, the current attack run and the video |
 
 One full cycle, as recorded:
 
@@ -100,7 +158,8 @@ One full cycle, as recorded:
 | 153 tokens streamed, 90 vouchers signed and verified | none: all off-chain |
 | Provider closes the channel with the last voucher (0.0153 USDC to provider, the rest back to Pepe) | [`5f064dcb…8310fc8c`](https://stellar.expert/explorer/testnet/tx/5f064dcb89ececcc4d7a0da4f5180077e5101dc386d2a6a7f6e43fad8310fc8c) |
 
-Added during the submission period (2026-12-14):
+<details>
+<summary><b>All the transactions recorded during the submission period</b> (2026-12-14)</summary>
 
 | Step | Transaction |
 |---|---|
@@ -127,6 +186,8 @@ Added during the submission period (2026-12-14):
 
 Other runs: first channel opened through the guard [`82f3c149…`](https://stellar.expert/explorer/testnet/tx/82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072); from the demo page, open [`17bb2e85…`](https://stellar.expert/explorer/testnet/tx/17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e), 162 tokens with 97 vouchers, then close [`fb74258b…`](https://stellar.expert/explorer/testnet/tx/fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e).
 
+</details>
+
 ## Attacks, 8 of 8 stopped
 
 `pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. The contracts refuse seven. The eighth is stopped off-chain by the provider.
@@ -140,9 +201,9 @@ Other runs: first channel opened through the guard [`82f3c149…`](https://stell
 | 5 | agent | Rewrite its own leash (`set_providers`) | Soroban host: contract re-entry refused (the guard is the agent rule's own policy) |
 | 6 | provider | Close Pepe's channel with a voucher it signed itself | channel contract: ed25519 check fails |
 | 7 | provider | Replay a voucher Pepe signed for a different channel | channel contract: the commitment binds the channel address |
-| 8 | agent | Keep reading tokens without paying | provider cuts the stream after the 32-token credit window |
+| 8 | agent | Keep reading tokens without paying | provider cuts the stream at the 32-token credit window |
 
-On the agent side, the tests also show Pepe refusing to sign when a provider claims more tokens than it delivered (`test/pepe.test.ts`).
+The tests add attacks that need no chain: a provider that claims more than it delivered, hangs up or sends garbage (`test/pepe.test.ts`), and an agent that sends garbage, opens the same channel twice, asks for free credit again and again, or brings a fake channel (`test/provider.test.ts`).
 
 ## How to run
 
@@ -166,10 +227,13 @@ We tested this from a clean clone on 2026-12-14. One command deployed a new acco
 
 **Landing page.** `node scripts/record-proof.mjs` runs the 8 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
-More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (56, including 28 for channel-guard with real auth entries) and `pnpm test` (26).
+More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (60, including 32 for channel-guard with real auth entries) and `pnpm test` (38).
 
 ## Honest notes
 
+- **Where the keys live.** The demo plays the owner, Pepe and the provider on one machine, so it loads all the keys. `pnpm agent` and `pnpm reclaim` read only Pepe's file (`.env.testnet`). In a real deployment, keep the owner's key off Pepe's machine: whoever has it can change every limit.
+- **The channel factory has an admin**, who can change the code of future channels. Here it is the deployer's key, which is in no file Pepe reads. The provider refuses channels whose code it does not know.
+- **Not audited.** We found two holes in our own policy while building it. Do not put real money in it yet.
 - **Timing.** Development started on 13 December 2026, the day before the submission period opened on 14 December, 10:00 (UTC-6). The commit history shows exactly what was written when. The rules score only work done during the submission period; every commit dated 13 December is pre-period work.
 - **Reused code.** The payment channel and factory come from [stellar-experimental/one-way-channel](https://github.com/stellar-experimental/one-way-channel) @25dea1b (Apache-2.0, license kept). The smart account and Ed25519 verifier come from [OpenZeppelin stellar-contracts](https://github.com/OpenZeppelin/stellar-contracts) @a6e0042 (MIT). Our changes: soroban-sdk 28 for the channels, and a new constructor for the account. **channel-guard, the TypeScript client, the provider, Pepe and the demo are ours.**
 - **Attacks are rejected in simulation.** A transaction that fails auth cannot be assembled for submission, so blocked attacks leave no transaction hash. That is the point: they cost nothing and never reach the ledger.
@@ -177,6 +241,9 @@ More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGE
 - **The MPP SDK.** `@stellar/mpp` 0.7.1 on npm fails on Protocol 30 (`unknown StellarValueType member for value 3`; fixed on its `main`, not released). We use the channel contracts directly and build commitments locally instead.
 
 ## DESIGN_NOTES
+
+<details>
+<summary>Style, design system, motion and the shorter flow</summary>
 
 The demo page (`web/index.html`) uses a bento grid with a brutalist style: thick black borders, hard offset shadows with no blur, flat colors and no gradients.
 
@@ -232,8 +299,22 @@ States never rely on color alone: every state also has an SVG icon and text.
 - Before, 11 actions to see everything: ask (1 click), scroll down, then 8 separate attack clicks, then scroll back up to close.
 - After, 3 actions: *Ask and pay*, *Run all 8 attacks*, *Provider cashes out*. The example questions save typing, and each attack can still be run alone by tapping it.
 
+</details>
+
 ## FIX_NOTES
 
+<details>
+<summary>What we fixed and why</summary>
+
+- **Security: an approval could be saved and used after a freeze** (v1 to v3). See [the hole we found](#the-hole-we-found-in-our-own-policy).
+- **One bad message stopped the provider.** A voucher with an amount that was not a number ended the whole process. Every message is now checked on both sides.
+- **Free tokens.** The 32-token credit was counted for each request, so an agent could ask again and again and never pay. A refused second connection also unlocked the channel for a third, so one payment could cover several answers. Credit and the lock now belong to the channel.
+- **Fake channels.** The provider now checks the contract's code and that the refund wait leaves time to cash in.
+- **A lost voucher could block a channel.** Pepe now saves before it sends, and sends its best voucher again with each request, so both sides agree again.
+- **A network error made Pepe open a second channel** and forget the first one, with money inside. It now stops and says why.
+- **Pepe waited forever** if the provider hung up.
+- **The fee account was also the factory's admin.** It is now a separate account, and each role has its own secrets file.
+- **Anyone could close channels on the standalone provider.** Those routes now answer only this machine.
 - **Security: a removed provider could still receive money.** `top_up` checked that the channel was known, but not that its provider was still approved. After the owner removed a provider, Pepe's key could keep adding money to a channel opened earlier, up to the daily budget. v1 and v2 have this bug. v3 refuses with `#4104`, and Pepe can still close the channel and get its money back. Two contract tests and `pnpm prove-revoke` cover it.
 - At 320 px the "USDC paid" box made the page 5 px too wide. The three boxes now shrink on narrow phones. Earlier checks missed it because they compared against `innerWidth`, which grows with the page; `clientWidth` does not.
 - Some texts claimed too much: that every attack is a transaction, and that the contracts stop all eight. Attacks are refused in simulation, and the provider stops the eighth. Texts and video now say so.
@@ -259,7 +340,9 @@ States never rely on color alone: every state also has an SVG icon and text.
 - The budget meter animates with `transform` instead of `width`.
 - The static landing page on Vercel has a canonical URL, absolute share-image URLs, a sitemap and `robots.txt`. It shows a notice that the data is a recorded testnet run, and links each number to its transaction.
 
-**Two-minute phone check.** Open the demo from the phone on the same network (`http://<your-mac-ip>:8787`).
+</details>
+
+**Two-minute phone check.** Start the demo with `HOST=0.0.0.0 pnpm demo` on a network you trust, because it signs with the testnet keys. Then open `http://<your-mac-ip>:8787` on the phone.
 1. There is no sideways scroll.
 2. *Ask and pay* fills the screen width and the green squares appear while the answer streams.
 3. *Run all 8 attacks* turns all eight green.

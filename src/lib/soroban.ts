@@ -66,6 +66,15 @@ export class Soroban {
     return sim.result ? scValToNative(sim.result.retval) : undefined;
   }
 
+  /** The calls that `contract.method(args)` needs signed, without sending anything. */
+  async authTree(contract: string, method: string, args: xdr.ScVal[]): Promise<xdr.SorobanAuthorizedInvocation> {
+    const sim = await this.server.simulateTransaction(await this.build(new Contract(contract).call(method, ...args)));
+    if (rpc.Api.isSimulationError(sim)) throw new SorobanError(sim.error);
+    const entry = sim.result?.auth?.[0];
+    if (!entry) throw new Error(`${method} needs no authorization`);
+    return entry.rootInvocation;
+  }
+
   /**
    * Invoke `contract.method(args)`. Address auth entries for `auth.account` are
    * signed by the Ed25519 External signer under `auth.ruleId`; other auth (the
@@ -77,12 +86,15 @@ export class Soroban {
     args: xdr.ScVal[],
     auth?: SmartAccountAuth,
     extraSigners: Keypair[] = [],
+    /** Changes the calls about to be signed. Only the attacks use it. */
+    tamper: (entry: xdr.SorobanAuthorizationEntry) => void = () => {},
   ): Promise<TxResult> {
     let tx = await this.build(new Contract(contract).call(method, ...args));
     const sim = await this.server.simulateTransaction(tx);
     if (rpc.Api.isSimulationError(sim)) throw new SorobanError(sim.error, undefined, contractErrors(sim.events), errorNotes(sim.events));
 
     const entries = sim.result?.auth ?? [];
+    entries.forEach(tamper);
     const { sequence } = await this.server.getLatestLedger();
     const validUntil = sequence + 60;
     const signed = await Promise.all(

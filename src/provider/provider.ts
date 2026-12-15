@@ -233,18 +233,19 @@ export class Provider {
             s.abort.abort();
             return;
           }
-          streamed += tokens;
-          s.owed += BigInt(tokens) * PRICE_PER_TOKEN;
-          book.unpaid = s.carried + s.owed - s.paid;
-          send(ws, { type: "tokens", text, tokens, owed: s.owed.toString() });
-          // Stop generating while more than CREDIT_TOKENS are unpaid.
-          while (s.carried + s.owed - s.paid > credit) {
+          const cost = BigInt(tokens) * PRICE_PER_TOKEN;
+          // Hold this batch back while it would put more than CREDIT_TOKENS on credit. A single
+          // batch bigger than the whole window is still sent once everything else is paid.
+          while (s.owed > s.paid && s.carried + s.owed - s.paid + cost > credit) {
             if (!(await waitForPayment())) {
-              this.save();
               if (!s.abort.signal.aborted) fail("payment stopped: no voucher within 5 s");
               return;
             }
           }
+          streamed += tokens;
+          s.owed += cost;
+          book.unpaid = s.carried + s.owed - s.paid;
+          send(ws, { type: "tokens", text, tokens, owed: s.owed.toString() });
         },
         s.abort.signal,
       );

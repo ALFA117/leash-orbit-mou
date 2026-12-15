@@ -131,7 +131,20 @@ const freeze = {
     { "label": "Pepe opens a channel to Provider A again", "hash": "ad71c2fba128f130a2393203dfef8a4e29efa40c20d6d0bb42f7226b462d4c00" }
   ]
 };
+// An approval hidden in a signed call, used after the freeze: worked on v3, refused on v4 (`pnpm prove-hidden-call`, 2026-12-14).
+const hiddenCall = {
+  "date": "2026-12-14",
+  "usdc": "0.3",
+  "blockedBy": "channel-guard #4110 UnexpectedTransfer",
+  "txs": [
+    { "label": "v3: Pepe's key signs a close with a hidden deposit", "hash": "d6eabb87f2139d49888742f9e21fc26a39ffb84fda643246b70722b458042515" },
+    { "label": "v3: the owner freezes Pepe", "hash": "796e3ee9d63363a3654ea3cd45ce2f50e1119dd727e4f2b2770209b01638aa6d" },
+    { "label": "v3: 0.3 USDC moves anyway", "hash": "87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15" },
+    { "label": "v4: the same hidden deposit is signed", "hash": "19de43ac0160b94d05294db08f10257dc85c3853804715a6e276fd5e6774366a" },
+    { "label": "v4: the owner freezes Pepe, and the 0.3 USDC is refused", "hash": "9337ac6e44b71f753f7b2cd34978c42811b2b28e25251a89def7a128d999c487" }
+  ]
+};
 const depV1 = JSON.parse(readFileSync(new URL("../deployments/testnet.v1.json", import.meta.url)));
-const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, attacks };
+const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, hiddenCall, attacks };
 writeFileSync(new URL("../web/proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
 console.log(`wrote web/proof.json (${attacks.filter((a) => a.blocked).length}/${attacks.length} blocked)`);

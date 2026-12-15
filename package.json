@@ -19,6 +19,7 @@
     "approve-provider": "tsx src/owner/approve-provider.ts",
     "freeze": "tsx src/owner/freeze-cli.ts on",
     "unfreeze": "tsx src/owner/freeze-cli.ts off",
+    "prove-hidden-call": "tsx src/owner/prove-hidden-call.ts",
     "prove-revoke": "tsx src/owner/prove-revoke.ts"
   },
   "dependencies": {

@@ -69,6 +69,8 @@ The network reports a policy failure as a generic `Error(Auth, InvalidAction)`. 
 ## 5. What it does not do
 
 - **It does not check vouchers.** They are signed off-chain, so money already inside an open channel can be spent with that provider until the channel closes. Keep deposits small. Ours are 0.5 USDC.
+- **It sees calls that are never made.** The agent can sign a call and not make it, and that still uses up the day's budget. Such an approval cannot be used in a later ledger.
+- **The factory's admin is trusted.** Whoever holds that key can change the code of future channels. Use a factory whose admin you control.
 - **The budget counts deposits, not spending.** Money that comes back from a channel does not free up today's budget.
-- **One channel operation per transaction.** A second one in the same transaction is refused.
+- **One channel operation per transaction.** A second one in the same transaction, or in the same ledger while the first is unfinished, is refused.
 - **It cannot be upgraded.** A new version is a new contract that the owner attaches.

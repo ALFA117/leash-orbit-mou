@@ -154,3 +154,16 @@ test("free credit is per channel: hanging up and coming back does not refill it"
     s.close();
   }
 });
+
+test("an agent that stops paying never gets more than the credit window", async () => {
+  const s = setup();
+  try {
+    const c = await s.connect();
+    c.say(open);
+    await new Promise((r) => setTimeout(r, 300));
+    const got = c.got.reduce((n, m) => n + (m.type === "tokens" ? m.tokens : 0), 0);
+    assert.equal(got, 32);
+  } finally {
+    s.close();
+  }
+});

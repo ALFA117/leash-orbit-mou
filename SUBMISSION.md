@@ -31,13 +31,17 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 - **No hostage money, and fair to both sides.** Pepe can close a channel alone. The provider gets 12 ledgers to cash Pepe's last voucher, and our provider watches for this and cashes it automatically. If the provider vanished, Pepe takes everything back after the wait.
 - **The owner holds the leash.** From the demo page the owner's key changes the daily limit on-chain, or caps one provider's share of it. The same calls signed with Pepe's key are refused. One button freezes Pepe in an emergency.
 
+**What is new.** Stellar already has x402 and MPP for agent payments, and OpenZeppelin has spending policies. Those policies check transfers to addresses known in advance, and every payment channel is a new address. channel-guard is the missing piece: it lets an owner hand an agent a payment channel with approved providers, budgets and an emergency stop enforced on-chain.
+
+**We broke it ourselves first.** Smart account policies also see calls that were signed but never made. We used that to move 0.3 USDC on testnet while Pepe was frozen on v3 (tx 87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15). The same attack on v4 is refused.
+
 **Why it is hard.** channel-guard authorizes a contract that does not exist yet. It predicts the address the channel factory will deploy, and pins the constructor and the single USDC transfer to it. The smart account's auth payloads are signed from JavaScript with stellar-sdk 17. The voucher commitment is built and signed locally instead of with an RPC simulation per payment: about 1.3 ms instead of about 400 ms. And because a policy failure inside `__check_auth` normally surfaces only as a generic auth error, we read the diagnostic events to show the real guard error for each attack.
 
 **Proof, all on Stellar testnet.**
 
 - The payments on the landing page link to their transactions on stellar.expert. Blocked attempts are refused before they reach the ledger, so they have none.
-- 8 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a forged voucher, a replayed voucher, and not paying. All 8 are stopped: 7 by the contracts, and the last one by the provider, which cuts the stream after 32 unpaid tokens.
-- Tests: 56 contract tests (28 for channel-guard, signed with real auth entries rather than `mock_all_auths`) and 26 TypeScript tests. CI runs them on every push.
+- 8 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a forged voucher, a replayed voucher, and not paying. All 8 are stopped: 7 by the contracts, and the last one by the provider, which cuts the stream at 32 unpaid tokens.
+- Tests: 60 contract tests (32 for channel-guard, signed with real auth entries rather than `mock_all_auths`) and 38 TypeScript tests. CI runs them on every push.
 
 **Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Claude as the LLM (labeled mock text when no credentials are set).
 
@@ -51,7 +55,9 @@ The work began on 2026-12-13, before the period opened. [CHANGELOG.md](CHANGELOG
 - owner controls on the page: the owner's key changes the daily limit and Pepe's key is refused;
 - channel-guard v2, deployed to testnet: a daily limit per provider (`set_provider_limit`, error `#4112`), with 6 new contract tests;
 - channel-guard v3: we found and fixed a hole in our own policy. A provider removed by the owner could still receive top-ups in an open channel. Now it is refused (`#4104`), with 2 new contract tests and a testnet proof (`pnpm prove-revoke`);
-- 15 more TypeScript tests (26 in total);
+- channel-guard v4: we attacked our own policy and got past the freeze on testnet, with a deposit approval hidden in a signed call. v4 refuses it. Both runs are on-chain, with 4 new contract tests;
+- provider and agent rewritten to survive a hostile peer (garbage messages, fake channels, free credit, lost vouchers), and one secrets file per role;
+- 27 more TypeScript tests (38 in total);
 - an emergency stop: the owner freezes Pepe with one button, Pepe cannot lift it, and it can still recover its money;
 - a guide to use channel-guard in any OpenZeppelin smart account (`docs/USE-CHANNEL-GUARD.md`);
 - one-command run verified from a clean clone, with fixes for real Claude through `ant auth login` and for Rust not being on PATH;

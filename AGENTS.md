@@ -17,8 +17,8 @@ For real model output, set `ANTHROPIC_API_KEY` (or run `ant auth login`); otherw
 
 | Command | What it does |
 |---|---|
-| `cargo test --workspace` | 56 contract tests, 28 of them for channel-guard (real auth entries, no `mock_all_auths`) |
-| `pnpm test` | 26 TypeScript tests: voucher binding, Pepe against a dishonest provider, the demo's Host/Origin rule, when the provider cashes, how errors are named |
+| `cargo test --workspace` | 60 contract tests, 32 of them for channel-guard (real auth entries, no `mock_all_auths`) |
+| `pnpm test` | 38 TypeScript tests: voucher binding, Pepe against a dishonest provider, the provider against a hostile agent, the demo's Host/Origin rule, when the provider cashes, how errors are named |
 | `pnpm typecheck` | strict TypeScript |
 | `pnpm provider` | provider only, WebSocket on `PORT` (8787) |
 | `pnpm agent "prompt"` | Pepe asks the running provider and pays per token |
@@ -26,9 +26,10 @@ For real model output, set `ANTHROPIC_API_KEY` (or run `ant auth login`); otherw
 | `POST /api/limit?as=owner\|agent&usdc=N[&scope=a\|b]` | demo endpoint: the owner (or, refused, Pepe) sets the daily limit, or with `scope` one provider's limit (0 removes it) |
 | `pnpm approve-provider` | The owner's key adds a provider to channel-guard (with no address it creates a second testnet provider) |
 | `pnpm freeze` / `pnpm unfreeze` | the owner's emergency stop: empties the allowlist, then restores it (`POST /api/freeze?on=1\|0` in the demo) |
+| `pnpm prove-hidden-call` | on testnet: an approval hidden in a signed call is used after a freeze. v4 refuses it |
 | `pnpm prove-revoke` | on testnet: the owner removes a provider, a top-up to it is refused, Pepe recovers its money, the owner approves it again |
 | `pnpm attacks` | runs the 8 attacks against testnet (needs `pnpm provider` running) |
-| `./scripts/deploy-testnet.sh` | redeploys everything; writes `deployments/testnet.json` and `.env.testnet` |
+| `./scripts/deploy-testnet.sh` | redeploys everything; writes `deployments/testnet.json` and one secrets file per role |
 
 ## Layout
 
@@ -41,6 +42,8 @@ For real model output, set `ANTHROPIC_API_KEY` (or run `ant auth login`); otherw
 
 ## Rules
 
+- Code under `src/agent` uses `loadAgent()`, never `loadActors()`: Pepe must run without the owner's or the provider's key.
+- Everything read from a WebSocket is untrusted. Check it (`parseAgentMsg`) before use.
 - Never commit `.env.*` (keys) or `data/` (Pepe's channel keys, provider vouchers). Both are gitignored.
 - Amounts are i128 / bigint in USDC base units (7 decimals). Never use floats for money outside display.
-- The guard's error codes live in `contracts/channel-guard/src/guard.rs` (4100–4112); `src/demo/attacks.ts` maps them for display.
+- The guard's error codes live in `contracts/channel-guard/src/guard.rs` (4100–4113); `src/demo/attacks.ts` maps them for display.

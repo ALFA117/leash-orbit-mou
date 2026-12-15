@@ -486,6 +486,9 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
         <h3 style="margin:20px 0 4px;font-size:18px">Emergency stop</h3>
         <p class="say" style="margin:0 0 8px;font-size:14px">The owner froze Pepe. A new channel was blocked (<span id="s-fz-by" class="mono">–</span>), and Pepe's key could not lift the freeze. Pepe still got its money back. What was already in the open channel stayed spendable until it closed.</p>
         <ul class="list" id="s-fz-txs"><li><span class="sk"></span></li></ul>
+        <h3 style="margin:20px 0 4px;font-size:18px">We broke our own leash, then fixed it</h3>
+        <p class="say" style="margin:0 0 8px;font-size:14px">A smart account also sees calls that were signed but never made. On version 3 we hid a deposit that way and moved <span id="s-hc-usdc">–</span> USDC while Pepe was frozen. Version 4 refuses the same attack (<span id="s-hc-by" class="mono">–</span>).</p>
+        <ul class="list" id="s-hc-txs"><li><span class="sk"></span></li></ul>
       </div>
       <div data-live>
       <div class="gauge"><span style="font-weight:800">Spent today</span><b id="spent"><span class="sk"></span></b></div>
@@ -919,6 +922,7 @@ async function renderStatic() {
     $("s-ol-try").textContent = p.ownerLimit.agentTried.limitUsdc; $("s-ol-by").textContent = p.ownerLimit.agentTried.by;
     txList("s-ol-txs", p.ownerLimit.txs);
   }
+  if (p.hiddenCall) { $("s-hc-usdc").textContent = p.hiddenCall.usdc; $("s-hc-by").textContent = p.hiddenCall.blockedBy; txList("s-hc-txs", p.hiddenCall.txs); }
   if (p.freeze) { $("s-fz-by").textContent = p.freeze.openBlockedBy; txList("s-fz-txs", p.freeze.txs); }
   if (p.revoke) { $("s-rv-by").textContent = p.revoke.topUpBlockedBy; txList("s-rv-txs", p.revoke.txs); }
   if (p.providerLimit) {
