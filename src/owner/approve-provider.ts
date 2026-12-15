@@ -5,14 +5,14 @@
  * all providers together.
  *
  * With no address, it creates a second testnet provider (`lom-provider-2`, funded by
- * friendbot, with a USDC trustline), saves its secret in .env.testnet and its address
+ * friendbot, with a USDC trustline), saves its secret in .env.testnet.provider and its address
  * in deployments/testnet.json as `provider2`.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Address, xdr } from "@stellar/stellar-sdk";
-import { ROOT } from "../lib/config.ts";
+import { ROOT, secretsFile } from "../lib/config.ts";
 import { loadActors } from "../lib/actors.ts";
 
 const USDC_ASSET = "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
@@ -33,7 +33,7 @@ if (!provider) {
   } catch {
     /* trustline already there */
   }
-  const envFile = join(ROOT, ".env.testnet");
+  const envFile = secretsFile("provider");
   if (!readFileSync(envFile, "utf8").includes("PROVIDER2_SECRET=")) {
     appendFileSync(envFile, `PROVIDER2_SECRET=${stellar("keys", "show", name)}\n`, { mode: 0o600 });
   }

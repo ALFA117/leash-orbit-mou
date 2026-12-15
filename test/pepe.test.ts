@@ -73,3 +73,36 @@ test("Pepe stops at its per-request cap even if the provider keeps streaming", a
   const last = p.got.filter((m) => m.type === "voucher").pop();
   assert.ok(last && BigInt(last.amount) <= 20_000n, "never signs above 2x the price of maxTokens");
 });
+
+test("Pepe fails instead of waiting forever when the provider hangs up", async () => {
+  const s = CommitmentSigner.random();
+  const wss = new WebSocketServer({ port: 0 });
+  wss.on("connection", (ws) => ws.on("message", () => ws.close()));
+  const url = `ws://localhost:${(wss.address() as { port: number }).port}`;
+  await assert.rejects(new Pepe(fakeActors).ask(url, saved(s), "hi", 10), /hung up/);
+  wss.close();
+});
+
+test("Pepe survives a malformed message from the provider", async () => {
+  const p = provider((send) => send({ type: "ready", pricePerToken: "abc", creditTokens: 32, model: "test", paid: "0" }));
+  await assert.rejects(new Pepe(fakeActors).ask(p.url, saved(CommitmentSigner.random()), "hi", 10), /bad message/);
+  p.close();
+});
+
+test("Pepe resends its best voucher, and refuses a provider that says it paid more", async () => {
+  const s = CommitmentSigner.random();
+  const p = provider((send) => send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "400000" }));
+  await assert.rejects(new Pepe(fakeActors).ask(p.url, { ...saved(s), signed: "7000" }, "hi", 10), /Pepe signed 7000/);
+  p.close();
+  const first = p.got[0] as Extract<AgentMsg, { type: "open" }>;
+  assert.ok(first.resume && verifyVoucher({ channel, amount: 7000n, sig: first.resume.sig }, s.publicHex, Networks.TESTNET));
+});
+
+test("a network error never makes Pepe abandon its channel and lock a second deposit", async () => {
+  const sb = { passphrase: Networks.TESTNET, server: { getContractData: async () => { throw new Error("fetch failed"); } }, invoke: async () => assert.fail("opened a second channel") };
+  const pepe = new Pepe({ ...fakeActors, sb } as unknown as Actors);
+  const c = saved(CommitmentSigner.random());
+  (pepe as unknown as { saveOne(x: unknown): void }).saveOne(c);
+  await assert.rejects(pepe.ensureChannel(5_000_000n, c.provider), /cannot read/);
+  assert.equal(pepe.current(c.provider)?.channel, c.channel);
+});

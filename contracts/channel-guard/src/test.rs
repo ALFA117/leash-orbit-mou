@@ -608,3 +608,93 @@ fn attack_agent_upgrades_its_account() {
     t.authorize(&t.agent, t.agent_rule, call(&t.account, "upgrade", &[sv(e, h.clone()), sv(e, t.account.clone())], &[]));
     t.account_client.upgrade(&h, &t.account);
 }
+
+// ------------------------------------- calls that are signed but never made
+
+/// `__check_auth` sees every call in the signed tree, including calls the
+/// transaction never makes. A thief can use that to get an approval now and
+/// spend it later, or to rewrite what the policy remembers.
+impl T {
+    /// The agent really calls `close_start` on `used`, and hides `extra` under it.
+    fn close_start_hiding(&self, used: &Address, extra: SorobanAuthorizedInvocation) {
+        self.authorize(&self.agent, self.agent_rule, call(used, "close_start", &[], &[extra]));
+        channel::Client::new(&self.e, used).close_start();
+    }
+
+    fn hidden_top_up(&self, ch: &Address, amount: i128) -> SorobanAuthorizedInvocation {
+        call(ch, "top_up", &[sv(&self.e, amount)], &[])
+    }
+
+    fn hidden_open(&self, salt: &BytesN<32>, to: &Address, amount: i128) -> SorobanAuthorizedInvocation {
+        let e = &self.e;
+        call(
+            &self.factory,
+            "open",
+            &[
+                sv(e, salt.clone()),
+                sv(e, self.token.address.clone()),
+                sv(e, self.account.clone()),
+                sv(e, self.commitment_key.clone()),
+                sv(e, to.clone()),
+                sv(e, amount),
+                sv(e, 10u32),
+            ],
+            &[],
+        )
+    }
+
+    fn next_ledger(&self) {
+        self.e.ledger().set_sequence_number(self.e.ledger().sequence() + 1);
+    }
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+fn attack_deposit_approved_before_the_freeze_is_used_after_it() {
+    let t = T::new();
+    let a = t.open(USDC);
+    let b = t.open(USDC);
+    t.close_start_hiding(&b, t.hidden_top_up(&a, 3 * USDC));
+    t.owner_sets(Vec::new(&t.e));
+    t.next_ledger();
+    t.agent_transfer(&a, 3 * USDC);
+}
+
+/// Same attack inside one ledger, where the approval has not expired yet.
+#[test]
+#[should_panic(expected = "Error(Contract, #4104)")] // ProviderNotApproved
+fn attack_deposit_approved_in_the_same_ledger_as_the_freeze() {
+    let t = T::new();
+    let a = t.open(USDC);
+    let b = t.open(USDC);
+    t.close_start_hiding(&b, t.hidden_top_up(&a, 3 * USDC));
+    t.owner_sets(Vec::new(&t.e));
+    t.agent_transfer(&a, 3 * USDC);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4113)")] // ChannelExists
+fn attack_relabel_a_channel_to_dodge_its_removed_provider() {
+    let t = T::new();
+    let other = Address::generate(&t.e);
+    let salt = BytesN::from_array(&t.e, &[1; 32]); // the salt of the first channel
+    t.owner_sets(vec![&t.e, t.provider.clone(), other.clone()]);
+    let a = t.open(USDC);
+    let b = t.open(USDC);
+    t.owner_keeps_only(&other);
+    t.close_start_hiding(&b, t.hidden_open(&salt, &other, USDC));
+    t.next_ledger();
+    t.top_up(&a, USDC);
+}
+
+/// An approval that was never used must not block the next honest payment.
+#[test]
+fn an_unused_approval_expires_with_its_ledger() {
+    let t = T::new();
+    let a = t.open(USDC);
+    let b = t.open(USDC);
+    t.close_start_hiding(&b, t.hidden_top_up(&a, USDC));
+    t.next_ledger();
+    t.open(USDC);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), 4 * USDC);
+}

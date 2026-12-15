@@ -21,6 +21,8 @@ export interface AttackResult {
   /** What stopped it: a channel-guard code, a channel contract error, or the protocol. */
   by: string;
   detail: string;
+  /** What Pepe received without paying, in token base units. */
+  unpaid?: string;
 }
 
 export interface AttackDef {
@@ -48,6 +50,7 @@ const GUARD_CODES: Record<number, string> = {
   4110: "UnexpectedTransfer",
   4111: "InvalidParams",
   4112: "ProviderBudgetExceeded",
+  4113: "ChannelExists",
 };
 
 export function explain(e: unknown, guard: string): { by: string; detail: string } {
@@ -164,13 +167,17 @@ export const ATTACKS: AttackDef[] = [
       return new Promise<AttackResult>((resolve) => {
         const ws = new WebSocket(ctx.providerUrl!);
         let tokens = 0;
+        let price = 0n;
         ws.on("open", () => send(ws, { type: "open", channel: ctx.channel!, prompt: "Write a long essay about orbits.", maxTokens: 400 }));
         ws.on("message", (raw) => {
           const m = JSON.parse(String(raw)) as ProviderMsg;
+          if (m.type === "ready") price = BigInt(m.pricePerToken);
           if (m.type === "tokens") tokens += m.tokens;
           if (m.type === "error") {
             ws.close();
-            resolve({ ...def, blocked: true, by: "provider cut-off (credit window)", detail: `${m.reason}; Pepe got ${tokens} unpaid tokens` });
+            // Any other error (busy, channel closing) proves nothing about the cut-off.
+            const cut = /payment stopped|still unpaid/.test(m.reason);
+            resolve({ ...def, blocked: cut, by: cut ? "provider cut-off (credit window)" : "skipped", detail: `${m.reason}; Pepe got ${tokens} unpaid tokens`, unpaid: (BigInt(tokens) * price).toString() });
           }
           if (m.type === "done") resolve({ ...def, blocked: false, by: "nothing", detail: `received ${tokens} tokens without paying` });
         });

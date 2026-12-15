@@ -109,7 +109,8 @@ export class Soroban {
   private async submit(tx: ReturnType<TransactionBuilder["build"]>): Promise<TxResult> {
     const sent = await this.server.sendTransaction(tx);
     if (sent.status === "ERROR") throw new SorobanError(`send failed: ${sent.errorResult?.toXdr("base64")}`);
-    for (let i = 0; i < 60; i++) {
+    // Wait longer than the transaction is valid (120 s): if it is not in by then, it never will be.
+    for (let i = 0; i < 130; i++) {
       const got = await this.server.getTransaction(sent.hash);
       if (got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
         return {
@@ -121,7 +122,7 @@ export class Soroban {
       if (got.status === rpc.Api.GetTransactionStatus.FAILED) throw new SorobanError(`tx ${sent.hash} failed`, sent.hash);
       await new Promise((r) => setTimeout(r, 1000));
     }
-    throw new SorobanError(`tx ${sent.hash} not confirmed in 60 s`, sent.hash);
+    throw new SorobanError(`tx ${sent.hash} expired without being included`, sent.hash);
   }
 }
 

@@ -72,6 +72,8 @@ pub enum GuardError {
     InvalidParams = 4111,
     /// The deposit would exceed today's limit for this provider.
     ProviderBudgetExceeded = 4112,
+    /// This salt already produced a channel.
+    ChannelExists = 4113,
 }
 
 /// Install parameters, set by the human owner.
@@ -99,6 +101,10 @@ pub struct DaySpend {
 }
 
 /// The transfer this transaction is allowed to make next.
+///
+/// `__check_auth` receives every call the agent signed, even calls the
+/// transaction never makes, so this can be written without ever being used. It
+/// is only valid in the ledger that wrote it: an approval cannot be saved for later.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Expected {
@@ -106,6 +112,7 @@ pub struct Expected {
     pub amount: i128,
     /// True once the channel's constructor (or top_up) context was seen.
     pub armed: bool,
+    pub ledger: u32,
 }
 
 #[contracttype]
@@ -251,13 +258,19 @@ fn charge_provider(e: &Env, account: &Address, rule_id: u32, provider: &Address,
     total
 }
 
+/// The approval left by this ledger, if any. Older ones count as absent.
+fn expected(e: &Env, account: &Address) -> Option<Expected> {
+    let exp: Option<Expected> = e.storage().temporary().get(&Key::Expected(account.clone()));
+    exp.filter(|x| x.ledger == e.ledger().sequence())
+}
+
 fn expect(e: &Env, account: &Address, channel: &Address, amount: i128, armed: bool) {
-    let key = Key::Expected(account.clone());
-    if e.storage().temporary().has(&key) {
-        // One channel operation per transaction keeps the accounting exact.
+    if expected(e, account).is_some() {
+        // One channel operation at a time keeps the accounting exact.
         panic_with_error!(e, GuardError::UnexpectedTransfer)
     }
-    e.storage().temporary().set(&key, &Expected { channel: channel.clone(), amount, armed });
+    let ledger = e.ledger().sequence();
+    e.storage().temporary().set(&Key::Expected(account.clone()), &Expected { channel: channel.clone(), amount, armed, ledger });
 }
 
 fn is_channel(e: &Env, account: &Address, channel: &Address) -> bool {
@@ -307,9 +320,14 @@ pub fn enforce(
         if wait > p.max_refund_wait {
             panic_with_error!(e, GuardError::WaitTooLong)
         }
+        let channel = channel_address(e, &p.factory, account, &salt);
+        if is_channel(e, account, &channel) {
+            // A second `open` for the same channel can never deploy. Allowing it would let the
+            // agent change which provider this channel is recorded under.
+            panic_with_error!(e, GuardError::ChannelExists)
+        }
         let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
         charge_provider(e, account, context_rule.id, &to, amount);
-        let channel = channel_address(e, &p.factory, account, &salt);
         let key = Key::Channel(account.clone(), channel.clone());
         e.storage().persistent().set(&key, &to);
         e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
@@ -327,32 +345,28 @@ pub fn enforce(
         let from: Address = arg(e, args, 0);
         let to: Address = arg(e, args, 1);
         let amount: i128 = arg(e, args, 2);
-        let key = Key::Expected(account.clone());
-        let exp: Expected = e
-            .storage()
-            .temporary()
-            .get(&key)
+        let exp = expected(e, account)
             .unwrap_or_else(|| panic_with_error!(e, GuardError::UnexpectedTransfer));
         if !exp.armed || from != *account || to != exp.channel || amount != exp.amount {
             panic_with_error!(e, GuardError::UnexpectedTransfer)
         }
-        e.storage().temporary().remove(&key);
+        // Checked again here: the owner may have removed the provider earlier in this same ledger.
+        if !channel_provider(e, account, &to).is_some_and(|x| p.providers.contains(&x)) {
+            panic_with_error!(e, GuardError::ProviderNotApproved)
+        }
+        e.storage().temporary().remove(&Key::Expected(account.clone()));
         return;
     }
 
     // 2, 3, 5: calls on a channel
     if *fn_name == Symbol::new(e, "__constructor") {
-        let key = Key::Expected(account.clone());
-        let mut exp: Expected = e
-            .storage()
-            .temporary()
-            .get(&key)
+        let mut exp = expected(e, account)
             .unwrap_or_else(|| panic_with_error!(e, GuardError::UnexpectedTransfer));
         if exp.armed || exp.channel != *contract {
             panic_with_error!(e, GuardError::UnexpectedTransfer)
         }
         exp.armed = true;
-        e.storage().temporary().set(&key, &exp);
+        e.storage().temporary().set(&Key::Expected(account.clone()), &exp);
         return;
     }
 

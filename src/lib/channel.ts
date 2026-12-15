@@ -65,6 +65,8 @@ export interface ChannelState {
   withdrawn: bigint;
   balance: bigint;
   closeEffectiveAt?: number;
+  /** Hash of the code the contract runs. Anyone can deploy a contract that lies; this says which code it is. */
+  wasmHash?: string;
 }
 
 /** Reads the channel's instance storage in one RPC call. */
@@ -73,6 +75,8 @@ export async function readChannel(sb: Soroban, channel: string): Promise<Channel
   if (data.val.type !== "contractData" || data.val.contractData.val.type !== "scvContractInstance") {
     throw new Error(`${channel} is not a deployed contract`);
   }
+  const exe = data.val.contractData.val.instance.executable;
+  const wasmHash = exe.type === "contractExecutableWasm" ? Buffer.from(exe.wasmHash.value).toString("hex") : undefined;
   const kv = new Map<string, unknown>();
   for (const e of data.val.contractData.val.instance.storage ?? []) {
     const k = scValToNative(e.key) as unknown;
@@ -94,6 +98,7 @@ export async function readChannel(sb: Soroban, channel: string): Promise<Channel
     withdrawn: BigInt(withdrawn ?? 0),
     balance: BigInt(balance ?? 0),
     closeEffectiveAt: kv.has("CloseEffectiveAtLedger") ? Number(kv.get("CloseEffectiveAtLedger")) : undefined,
+    wasmHash,
   };
 }
 

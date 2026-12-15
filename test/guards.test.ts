@@ -2,6 +2,8 @@
 import { restoreList } from "../src/owner/freeze.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { ROOT, secretsFile } from "../src/lib/config.ts";
 import { sameSite } from "../src/lib/same-site.ts";
 import { shouldCash } from "../src/provider/provider.ts";
 import { explain } from "../src/demo/attacks.ts";
@@ -92,4 +94,11 @@ test("a list saved for another deployment is ignored when unfreezing", () => {
   const saved = { account: "COLD", providers: ["GEVIL"] };
   assert.deepEqual(restoreList(saved, "CPEPE", ["GA", "GB"]), ["GA", "GB"]);
   assert.deepEqual(restoreList(undefined, "CPEPE", ["GA"]), ["GA"]);
+});
+
+test("running Pepe never loads the owner's or the provider's key", () => {
+  for (const f of ["src/agent/cli.ts", "src/agent/reclaim-cli.ts", "src/agent/pepe.ts"]) {
+    assert.doesNotMatch(readFileSync(join(ROOT, f), "utf8"), /loadActors|OWNER_SECRET/);
+  }
+  assert.notEqual(secretsFile("agent"), secretsFile("owner"));
 });

@@ -62,6 +62,7 @@ Anyone can read `params`, `spent_today`, `provider_limit`, `provider_spent_today
 | 4110 | UnexpectedTransfer | a transfer that no open or top-up announced |
 | 4111 | InvalidParams | a limit or list is invalid |
 | 4112 | ProviderBudgetExceeded | over this provider's daily limit |
+| 4113 | ChannelExists | this salt already produced a channel |
 
 The network reports a policy failure as a generic `Error(Auth, InvalidAction)`. The real code is in the diagnostic events. [`src/lib/soroban.ts`](../src/lib/soroban.ts) reads it, and `explain()` in [`src/demo/attacks.ts`](../src/demo/attacks.ts) names it.
 

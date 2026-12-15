@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploys Leash Orbit Mou to Stellar testnet and writes deployments/testnet.json
-# (public IDs) and .env.testnet (local secrets, gitignored).
+# (public IDs) and one local secrets file per role (.env.testnet, .owner, .provider; gitignored).
 #
 # Needs: stellar CLI >= 30, Rust with wasm32v1-none, node >= 22, curl.
 # Identities are reused if they exist; contracts and signer keys are new every run.
@@ -23,8 +23,9 @@ say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 key() { stellar keys address "$1" 2>/dev/null || { stellar keys generate "$1" --network $NET --fund >/dev/null; stellar keys address "$1"; }; }
 
 say "Identities (testnet, funded by friendbot)"
-DEPLOYER=$(key lom-deployer); PROVIDER=$(key lom-provider); FUNDER=$(key lom-funder)
-echo "deployer $DEPLOYER"; echo "provider $PROVIDER"; echo "funder   $FUNDER"
+# The submitter pays Pepe's fees and lives on Pepe's machine, so it is not the factory's admin.
+DEPLOYER=$(key lom-deployer); SUBMITTER=$(key lom-submitter); PROVIDER=$(key lom-provider); FUNDER=$(key lom-funder)
+echo "deployer $DEPLOYER"; echo "submitter $SUBMITTER"; echo "provider $PROVIDER"; echo "funder   $FUNDER"
 
 say "USDC: trustlines and testnet DEX swap XLM -> USDC for the funder"
 for k in lom-provider lom-funder; do
@@ -86,11 +87,17 @@ cat > deployments/testnet.json <<EOF
 EOF
 umask 077
 cat > .env.testnet <<EOF
-# Local testnet secrets. Never commit.
-OWNER_SECRET_HEX=$OWNER_SK
+# Pepe's machine: its leashed key, and an account that pays its fees. Never commit.
 AGENT_SECRET_HEX=$AGENT_SK
+SUBMITTER_SECRET=$(stellar keys show lom-submitter)
+EOF
+cat > .env.testnet.owner <<EOF
+# The human owner. Pepe never reads this file. Never commit.
+OWNER_SECRET_HEX=$OWNER_SK
+EOF
+cat > .env.testnet.provider <<EOF
+# The provider. Never commit.
 PROVIDER_SECRET=$(stellar keys show lom-provider)
-SUBMITTER_SECRET=$(stellar keys show lom-deployer)
 EOF
 # Channels and vouchers saved for an earlier deployment belong to other accounts now.
 if [ -d data ]; then mv data "data.prev-$(date +%Y%m%d-%H%M%S)"; fi
@@ -98,4 +105,4 @@ if [ -d data ]; then mv data "data.prev-$(date +%Y%m%d-%H%M%S)"; fi
 say "The owner approves a second provider (same daily budget for both)"
 pnpm -s approve-provider
 
-say "Done: deployments/testnet.json and .env.testnet"
+say "Done: deployments/testnet.json and .env.testnet{,.owner,.provider}"

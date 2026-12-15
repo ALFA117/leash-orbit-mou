@@ -164,7 +164,10 @@ const http = createServer(async (req, res) => {
       const atk = ATTACKS.find((x) => x.id === url.pathname.split("/").pop());
       if (!atk) return json(res, 404, { error: "unknown attack" });
       const c = await pepe.ensureChannel(5_000_000n);
-      json(res, 200, await atk.run(a, { channel: c.channel, commitmentSecretHex: c.commitmentSecretHex, providerUrl: `ws://localhost:${PORT}` }));
+      const r = await atk.run(a, { channel: c.channel, commitmentSecretHex: c.commitmentSecretHex, providerUrl: `ws://localhost:${PORT}` });
+      // The attack leaves tokens unpaid on Pepe's real channel: its next question settles them.
+      if (r.unpaid) pepe.acknowledge(c.provider, BigInt(r.unpaid));
+      json(res, 200, r);
     } else if (req.method === "GET" && url.pathname === "/api/reclaim") {
       // Server-sent events: info, done, error. Takes about a minute (the refund waiting period).
       if (busy) return json(res, 409, { error: "busy" });

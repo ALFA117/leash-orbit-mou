@@ -4,15 +4,15 @@
  * signs a cumulative voucher for exactly what it received. It refuses to sign
  * for tokens it never got or above its per-request cap.
  */
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { dataDir } from "../lib/config.ts";
-import type { Actors } from "../lib/actors.ts";
+import type { AgentActors } from "../lib/actors.ts";
 import { CommitmentSigner, closeStart, openChannel, readChannel, refund } from "../lib/channel.ts";
 import { Address } from "@stellar/stellar-sdk";
 import { estimateTokens } from "../lib/llm.ts";
 import { send, type ProviderMsg } from "../lib/protocol.ts";
+import { readJson, writeJson } from "../lib/json-file.ts";
 
 interface SavedChannel {
   channel: string;
@@ -51,17 +51,14 @@ export interface ReclaimResult {
 export class Pepe {
   private readonly file = join(dataDir(), "pepe-channels.json");
 
-  constructor(readonly a: Actors) {}
+  constructor(readonly a: AgentActors) {}
 
   private loadAll(): Record<string, SavedChannel> {
-    return existsSync(this.file) ? (JSON.parse(readFileSync(this.file, "utf8")) as Record<string, SavedChannel>) : {};
+    return readJson<Record<string, SavedChannel>>(this.file) ?? {};
   }
 
   private saveOne(c: SavedChannel): void {
-    mkdirSync(dataDir(), { recursive: true });
-    const all = this.loadAll();
-    all[c.provider] = c;
-    writeFileSync(this.file, JSON.stringify(all, null, 2), { mode: 0o600 });
+    writeJson(this.file, { ...this.loadAll(), [c.provider]: c });
   }
 
   current(provider = this.a.dep.provider): SavedChannel | undefined {
@@ -72,12 +69,13 @@ export class Pepe {
   async ensureChannel(deposit: bigint, provider = this.a.dep.provider, log: (s: string) => void = () => {}): Promise<SavedChannel> {
     const saved = this.current(provider);
     if (saved) {
-      try {
-        const st = await readChannel(this.a.sb, saved.channel);
-        if (st.closeEffectiveAt === undefined && st.deposited - BigInt(saved.signed) > 0n && st.withdrawn === 0n) return saved;
-      } catch {
-        /* closed or gone: open a new one */
-      }
+      const st = await readChannel(this.a.sb, saved.channel).catch((e: unknown) => {
+        // Only "this contract does not exist" justifies a new channel. On a network error,
+        // opening one would lock a second deposit and forget the first.
+        if ((e as { code?: number }).code === 404) return undefined;
+        throw new Error(`cannot read Pepe's channel right now: ${(e as Error).message}`);
+      });
+      if (st && st.closeEffectiveAt === undefined && st.balance > 0n && st.deposited > BigInt(saved.signed)) return saved;
     }
     const commitment = CommitmentSigner.random();
     log(`opening a channel with ${provider.slice(0, 6)}… for ${Number(deposit) / 1e7} USDC (checked by channel-guard)`);
@@ -141,13 +139,21 @@ export class Pepe {
     return { channel: c.channel, closeTx, refundTx, refunded, providerTook: end.withdrawn - withdrawnBefore };
   }
 
+  /** Pepe admits it received tokens it has not signed for; the next request pays for them. */
+  acknowledge(provider: string, unpaid: bigint): void {
+    const c = this.current(provider);
+    if (c && unpaid > 0n) this.saveOne({ ...c, signed: (BigInt(c.signed) + unpaid).toString() });
+  }
+
   ask(url: string, c: SavedChannel, prompt: string, maxTokens: number, ev: AskEvents = {}): Promise<AskResult> {
     const signer = new CommitmentSigner(c.commitmentSecretHex);
     const passphrase = this.a.sb.passphrase;
     const capPerRequest = BigInt(maxTokens) * 2_000n; // never pay above 2x the list price for this request
     let price = 0n;
-    let signed = BigInt(c.signed);
-    const start = signed;
+    // The file may be newer than `c` if another request finished in between.
+    const latest = this.current(c.provider);
+    const start = BigInt(latest?.channel === c.channel ? latest.signed : c.signed);
+    let signed = start;
     let received = 0;
     let vouchers = 0;
     let text = "";
@@ -159,51 +165,63 @@ export class Pepe {
         ws.close();
         resolve({ text, tokens: received, vouchers, paid: signed - start, model, reportedOutputTokens });
       };
-      ws.on("open", () => send(ws, { type: "open", channel: c.channel, prompt, maxTokens }));
+      const stop = (reason: string) => {
+        reject(new Error(reason));
+        ws.close();
+      };
+      ws.on("open", () => {
+        const best = start > 0n ? signer.sign(c.channel, start, passphrase) : undefined;
+        send(ws, { type: "open", channel: c.channel, prompt, maxTokens, resume: best && { amount: best.amount.toString(), sig: best.sig } });
+      });
       ws.on("error", reject);
+      // Without this, a provider that hangs up would leave Pepe waiting forever. No effect after "done".
+      ws.on("close", () => reject(new Error("the provider hung up before finishing")));
       ws.on("message", (raw) => {
-        const msg = JSON.parse(String(raw)) as ProviderMsg;
+        try {
+          onMessage(JSON.parse(String(raw)) as ProviderMsg);
+        } catch (e) {
+          stop(`bad message from the provider: ${(e as Error).message}`);
+        }
+      });
+      const onMessage = (msg: ProviderMsg) => {
         switch (msg.type) {
           case "ready":
             price = BigInt(msg.pricePerToken);
             model = msg.model;
-            if (BigInt(msg.paid) !== signed) {
-              // The provider remembers less than Pepe signed (e.g. it lost state): continue from the higher value.
-              signed = BigInt(msg.paid) > signed ? BigInt(msg.paid) : signed;
-            }
+            if (price <= 0n) return stop("the provider sent an invalid price");
+            if (BigInt(msg.paid) !== start) return stop(`the provider says ${msg.paid} is paid, but Pepe signed ${start}`);
             return;
           case "tokens": {
             // Pepe counts the tokens itself from the text it actually received.
+            if (price === 0n) return stop("tokens before a price");
             const tokens = estimateTokens(msg.text);
             received += tokens;
             text += msg.text;
             ev.onText?.(msg.text);
             const amount = start + BigInt(received) * price;
             if (BigInt(msg.owed) > amount) {
-              ws.close();
-              return reject(new Error(`provider claims ${msg.owed} but only ${amount} was delivered; refusing to pay`));
+              return stop(`provider claims ${msg.owed} but only ${amount} was delivered; refusing to pay`);
             }
             if (amount - start > capPerRequest) {
-              ws.close();
-              return reject(new Error("per-request cap reached"));
+              return stop("per-request cap reached");
             }
             const t0 = performance.now();
             const v = signer.sign(c.channel, amount, passphrase);
             const signMs = performance.now() - t0;
-            send(ws, { type: "voucher", amount: v.amount.toString(), sig: v.sig });
+            // Saved before it is sent: after a crash Pepe must never think it signed less than it did.
             signed = amount;
-            vouchers++;
             this.saveOne({ ...c, signed: signed.toString() });
+            send(ws, { type: "voucher", amount: v.amount.toString(), sig: v.sig });
+            vouchers++;
             ev.onVoucher?.(amount, tokens, signMs);
             return;
           }
           case "done":
             return finish(msg.outputTokens);
           case "error":
-            ws.close();
-            return reject(new Error(`provider: ${msg.reason}`));
+            return stop(`provider: ${msg.reason}`);
         }
-      });
+      };
     });
   }
 }

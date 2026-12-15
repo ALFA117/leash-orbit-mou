@@ -3,10 +3,11 @@ import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { Keypair } from "@stellar/stellar-sdk";
 import { loadDeployment, loadSecrets, need } from "../lib/config.ts";
+import { sameSite } from "../lib/same-site.ts";
 import { Provider } from "./provider.ts";
 
 const dep = loadDeployment();
-const provider = new Provider(dep, Keypair.fromSecret(need(loadSecrets(), "PROVIDER_SECRET")), {
+const provider = new Provider(dep, Keypair.fromSecret(need(loadSecrets("provider"), "PROVIDER_SECRET")), {
   onVoucher: (v, tokens) => console.log(`voucher +${tokens} tok  total ${Number(v.amount) / 1e7} USDC  ${v.channel.slice(0, 8)}…`),
   onReject: (ch, reason) => console.log(`rejected ${ch.slice(0, 8)}…: ${reason}`),
   onCashed: (ch, amount, tx) => console.log(`Pepe started a close on ${ch.slice(0, 8)}…: cashed ${Number(amount) / 1e7} USDC in ${tx.hash}`),
@@ -14,7 +15,10 @@ const provider = new Provider(dep, Keypair.fromSecret(need(loadSecrets(), "PROVI
 provider.watch();
 
 const port = Number(process.env.PORT ?? 8787);
+// Anyone may open a paid stream, but only this machine may list channels or close them.
+const local = (ip?: string) => ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
 const http = createServer(async (req, res) => {
+  if (!local(req.socket.remoteAddress) || !sameSite(req.headers, port)) return void res.writeHead(403).end();
   const url = new URL(req.url ?? "/", "http://x");
   try {
     if (req.method === "GET" && url.pathname === "/channels") {

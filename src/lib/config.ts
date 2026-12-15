@@ -36,11 +36,19 @@ export function loadDeployment(network = process.env.LEASH_NETWORK ?? "testnet")
   return JSON.parse(readFileSync(file, "utf8")) as Deployment;
 }
 
-/** Local secrets from .env.<network> (created by the deploy script, gitignored). */
-export function loadSecrets(network = process.env.LEASH_NETWORK ?? "testnet"): Record<string, string> {
-  const file = join(ROOT, `.env.${network}`);
+export type Role = "agent" | "owner" | "provider";
+
+/** One file per role, so a machine that runs Pepe needs neither the owner's key nor the provider's. */
+export function secretsFile(role: Role, network = process.env.LEASH_NETWORK ?? "testnet"): string {
+  return join(ROOT, role === "agent" ? `.env.${network}` : `.env.${network}.${role}`);
+}
+
+/** Local secrets of the given roles only (written by the deploy script, gitignored). */
+export function loadSecrets(...roles: Role[]): Record<string, string> {
   const out: Record<string, string> = {};
-  if (existsSync(file)) {
+  for (const role of roles) {
+    const file = secretsFile(role);
+    if (!existsSync(file)) continue;
     for (const line of readFileSync(file, "utf8").split("\n")) {
       const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
       if (m?.[1] && m[2] !== undefined) out[m[1]] = m[2].trim();
