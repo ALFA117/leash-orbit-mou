@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-15T04:23:30.912Z",
+  "recordedAt": "2026-12-15T04:51:16.975Z",
   "dep": {
     "network": "testnet",
     "rpcUrl": "https://soroban-testnet.stellar.org",
@@ -58,20 +58,22 @@
     "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
   },
   "run": {
-    "date": "2026-12-13",
-    "tokens": 153,
-    "vouchers": 90,
-    "avgSignMs": 1.37,
+    "date": "2026-12-14",
+    "model": "Qwen2.5-1.5B-Instruct (open model, run locally)",
+    "modelTokens": 172,
+    "tokens": 176,
+    "vouchers": 143,
+    "avgSignMs": 0.88,
     "depositUsdc": "0.5",
-    "paidUsdc": "0.0153",
+    "paidUsdc": "0.0176",
     "txs": [
       {
         "label": "Open a 0.5 USDC channel, checked by channel-guard",
-        "hash": "c0803c767234e10f2e6d3b0050bf6b90929a03fa0c1a6b8286c6f7f3e2004748"
+        "hash": "510a6ec63c420659bcd729838eb69cc0e5194ac4db25cd451e04e4a918e3eb18"
       },
       {
         "label": "Provider settles with the last voucher",
-        "hash": "5f064dcb89ececcc4d7a0da4f5180077e5101dc386d2a6a7f6e43fad8310fc8c"
+        "hash": "5fbdc112bc71492c884f902bfc186a93432c7d5a579cb29d2b2c5d22cfed77ef"
       }
     ],
     "more": [
@@ -343,7 +345,7 @@
       "title": "Pepe keeps reading tokens but stops sending vouchers",
       "blocked": true,
       "by": "provider cut-off (credit window)",
-      "detail": "32 tokens are still unpaid on this channel; Pepe got 0 unpaid tokens"
+      "detail": "payment stopped: no voucher within 5 s; Pepe got 31 unpaid tokens"
     }
   ]
 }
