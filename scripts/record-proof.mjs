@@ -104,8 +104,21 @@ const providerLimit = {
   ]
 };
 // run, reclaim, fairClose, providerB and ownerLimit were recorded on the first
-// deployment (channel-guard v1). Their transactions stay on testnet.
+// deployment (channel-guard v1), providerLimit on v2. Their transactions stay on testnet.
+const depV2 = JSON.parse(readFileSync(new URL("../deployments/testnet.v2.json", import.meta.url)));
+// A removed provider gets no new money, even in an open channel (v3, `pnpm prove-revoke`, 2026-12-14).
+const revoke = {
+  "date": "2026-12-14",
+  "topUpBlockedBy": "channel-guard #4104 ProviderNotApproved",
+  "txs": [
+    { "label": "Pepe opens a 0.1 USDC channel to Provider B", "hash": "3de37e28accdf31a5b64bbf2d80cddf2656056af33ad4b884efa382829a69300" },
+    { "label": "The owner removes Provider B (set_providers)", "hash": "0de6d3691c041f4a5368c1ef3b7305a1542852704cb524081900b064577441d9" },
+    { "label": "Pepe closes the channel alone", "hash": "9b90f9e1e12543a05c7b03527196b6f5cac10062f9b8f2c77c1eb1bc5f7c4671" },
+    { "label": "After 12 ledgers Pepe takes the 0.1 USDC back", "hash": "2f21318e7520ae7f919bc129fb396680b4cc956f2dfe6e0e77ace33ac79d3d37" },
+    { "label": "The owner approves Provider B again", "hash": "2008766502cf4d6354818cecd9691f00acfb18683708c3af5fd588e9dec88128" }
+  ]
+};
 const depV1 = JSON.parse(readFileSync(new URL("../deployments/testnet.v1.json", import.meta.url)));
-const proof = { recordedAt: new Date().toISOString(), dep, depV1, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, attacks };
+const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, attacks };
 writeFileSync(new URL("../web/proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
 console.log(`wrote web/proof.json (${attacks.filter((a) => a.blocked).length}/${attacks.length} blocked)`);

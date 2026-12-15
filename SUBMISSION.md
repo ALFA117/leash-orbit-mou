@@ -14,16 +14,18 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 
 - Code: https://github.com/ALFA117/leash-orbit-mou
 - Landing page with the recorded testnet run: https://leash-orbit-mou.vercel.app
-- Demo video (2:01, uncut, testnet): https://leash-orbit-mou.vercel.app/demo.mp4 (also `docs/demo.mp4`; upload it to YouTube if the form asks for a YouTube link)
+- Demo video (2:18, uncut, testnet): https://leash-orbit-mou.vercel.app/demo.mp4 (also `docs/demo.mp4`; upload it to YouTube if the form asks for a YouTube link)
 - Run it: `./scripts/run.sh`, then open http://localhost:8787. The first run deploys your own copy to testnet; we tested it from a clean clone.
 
 ## Description
 
 **The problem.** AI agents are starting to buy things on their own, starting with the AI inference they run on. Two things are missing. Paying per token needs payments that are fast and nearly free, and one on-chain transaction per token is neither. And the agent's key is the weakest point: one prompt injection, and whoever controls the agent controls the wallet.
 
+**Who it is for.** People who run agents that buy inference, data or API calls and want a hard limit on what a stolen key can do. Providers that sell by usage and want to be paid while they stream. And Stellar developers: channel-guard works with any OpenZeppelin smart account. We have not tested it with paying customers yet.
+
 **What we built.** Pepe is an AI agent that buys LLM tokens and pays for each one as it streams in.
 
-- **Pay per token at network speed.** Pepe locks USDC once in a one-way payment channel. For every batch of tokens it signs a voucher for exactly what it received, off-chain, in about 1.3 ms. The provider cashes the last voucher once. A whole answer of 150 or more paid batches costs two transactions.
+- **Pay per token at network speed.** Pepe locks USDC once in a one-way payment channel. For every batch of tokens it signs a voucher for exactly what it received, off-chain, in about 1.3 ms. The provider cashes the last voucher once. In the recorded run, 153 tokens took 90 vouchers and two transactions.
 - **An on-chain leash: channel-guard.** Pepe pays from an OpenZeppelin smart account. Our own Soroban policy, channel-guard, runs inside `__check_auth`. Even with Pepe's key, an attacker can only open a channel to a provider the owner approved, in USDC, within a daily budget, and with a short refund wait. Any other payment is refused by the contract.
 - **The owner stays in charge.** Only the owner's key can change the allowlist or the budget. During the submission period we added a second provider approved by the owner. Pepe pays both from one daily budget.
 - **No hostage money, and fair to both sides.** Pepe can close a channel alone. The provider gets 12 ledgers to cash Pepe's last voucher, and our provider watches for this and cashes it automatically. If the provider vanished, Pepe takes everything back after the wait.
@@ -33,9 +35,9 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 
 **Proof, all on Stellar testnet.**
 
-- Every number on the landing page links to its transaction on stellar.expert.
-- 8 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a forged voucher, a replayed voucher, and not paying. The contracts block 8 of 8.
-- Tests: 50 contract tests (22 for channel-guard, signed with real auth entries rather than `mock_all_auths`) and 24 TypeScript tests. CI runs them on every push.
+- The payments on the landing page link to their transactions on stellar.expert. Blocked attempts are refused before they reach the ledger, so they have none.
+- 8 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a forged voucher, a replayed voucher, and not paying. All 8 are stopped: 7 by the contracts, and the last one by the provider, which cuts the stream after 32 unpaid tokens.
+- Tests: 52 contract tests (24 for channel-guard, signed with real auth entries rather than `mock_all_auths`) and 24 TypeScript tests. CI runs them on every push.
 
 **Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Claude as the LLM (labeled mock text when no credentials are set).
 
@@ -48,6 +50,7 @@ The work began on 2026-12-13, before the period opened. [CHANGELOG.md](CHANGELOG
 - the provider's watcher, which cashes the last voucher when Pepe closes alone (fair to both sides);
 - owner controls on the page: the owner's key changes the daily limit and Pepe's key is refused;
 - channel-guard v2, deployed to testnet: a daily limit per provider (`set_provider_limit`, error `#4112`), with 6 new contract tests;
+- channel-guard v3: we found and fixed a hole in our own policy. A provider removed by the owner could still receive top-ups in an open channel. Now it is refused (`#4104`), with 2 new contract tests and a testnet proof (`pnpm prove-revoke`);
 - 13 more TypeScript tests (24 in total);
 - one-command run verified from a clean clone, with fixes for real Claude through `ant auth login` and for Rust not being on PATH;
 - a new attack run, 8 of 8 blocked;

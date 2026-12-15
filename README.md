@@ -6,9 +6,9 @@ Pepe is an AI agent that buys AI inference and pays for every token as it stream
 
 Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testnet today.
 
-**Demo video (2:01): [docs/demo.mp4](docs/demo.mp4)**, an uncut screen recording of the live demo on testnet.
+**Demo video (2:18): [docs/demo.mp4](docs/demo.mp4)**, an uncut screen recording of the live demo on testnet.
 
-**Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count and the 8 attacks with the errors they really returned, each with its stellar.expert link. The live demo signs with testnet keys, so it runs on your machine with the command below.
+**Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count with stellar.expert links, and the 8 attacks with the errors they really returned. A blocked attack never reaches the ledger, so it has no link. The live demo signs with testnet keys, so it runs on your machine with the command below.
 
 ```bash
 ./scripts/run.sh   # then open http://localhost:8787
@@ -19,6 +19,14 @@ Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testne
 1. **Paying per token on-chain is impossible as-is.** An answer has hundreds of tokens. One payment per token means one transaction per token: too slow and too expensive.
 2. **Giving money to an AI agent is dangerous.** A prompt-injected agent spends whatever its key can reach. Today's answer is "give it a small hot wallet", which still loses everything in it.
 3. **Existing smart-account policies cannot fix both at once.** OpenZeppelin's `spending_limit` and `recipient_guard` policies check plain transfers to known addresses. A payment channel is a **new contract address every time**, created inside the same transaction that funds it. An allowlist of addresses cannot contain an address that does not exist yet.
+
+## Who it is for
+
+- **People who run agents that buy inference, data or API calls.** They want to give an agent money and go to sleep. The most a stolen key can lock up in a day is the daily budget, and only in channels to providers they chose.
+- **Providers that sell by usage.** They get paid while they stream, need no accounts or card details, and risk at most 32 unpaid tokens per request.
+- **Stellar developers.** channel-guard is a separate policy contract for any OpenZeppelin smart account, not tied to our demo or to AI.
+
+When not to use it: for a single purchase, a normal payment is simpler, because a channel costs two transactions. We have not tested this with paying customers yet.
 
 ## What we built
 
@@ -66,15 +74,23 @@ sequenceDiagram
 
 ## Proof on testnet
 
-Contracts (testnet). The current deployment, v2, adds the per-provider limit. Everything recorded before the "A limit for each provider" rows ran on v1; those transactions stay on testnet.
+Contracts on testnet now (v3, `deployments/testnet.json`):
 
-| Contract | v2 (current) | v1 (first runs) |
-|---|---|---|
-| channel-guard (ours) | [`CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP`](https://stellar.expert/explorer/testnet/contract/CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP) | [`CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD) |
-| Pepe's smart account | [`CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE`](https://stellar.expert/explorer/testnet/contract/CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE) | [`CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z`](https://stellar.expert/explorer/testnet/contract/CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z) |
-| Channel factory | [`CAQ6CXNQ7MMZYLVAMPFABYJG3OJPNAIOWYIHGBXTLSRGDUV6OLLTARJN`](https://stellar.expert/explorer/testnet/contract/CAQ6CXNQ7MMZYLVAMPFABYJG3OJPNAIOWYIHGBXTLSRGDUV6OLLTARJN) | [`CCDIAJBC22TEE37OUSO5ZZ74CGC2LO7DE2ALX66PIFE4SCXFMKQDFMXO`](https://stellar.expert/explorer/testnet/contract/CCDIAJBC22TEE37OUSO5ZZ74CGC2LO7DE2ALX66PIFE4SCXFMKQDFMXO) |
-| Ed25519 verifier | [`CAKU4WEZK4UMM7HCJAIHDT4UYSF7JJJG2ADPWLNMLMSWLKANU7WXL472`](https://stellar.expert/explorer/testnet/contract/CAKU4WEZK4UMM7HCJAIHDT4UYSF7JJJG2ADPWLNMLMSWLKANU7WXL472) | [`CBOJU2HWKFE4KBTTNV57TCHY4YWWAOGV6RZXBXHQQVKKN6RT3TGTHJX2`](https://stellar.expert/explorer/testnet/contract/CBOJU2HWKFE4KBTTNV57TCHY4YWWAOGV6RZXBXHQQVKKN6RT3TGTHJX2) |
-| USDC (Circle testnet SAC) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) | same |
+| Contract | ID |
+|---|---|
+| channel-guard (ours) | [`CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) |
+| Pepe's smart account | [`CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) |
+| Channel factory | [`CCHO5XNHUTQNIFMS6JQP2BF77EFDKUKPJISM7WENDODEVP7J23SK3MFY`](https://stellar.expert/explorer/testnet/contract/CCHO5XNHUTQNIFMS6JQP2BF77EFDKUKPJISM7WENDODEVP7J23SK3MFY) |
+| Ed25519 verifier | [`CA64COY5PRZRDGHSCDJGUGN5TD2QBISRRWM23MRG7QEY2RBY3YCV3GTW`](https://stellar.expert/explorer/testnet/contract/CA64COY5PRZRDGHSCDJGUGN5TD2QBISRRWM23MRG7QEY2RBY3YCV3GTW) |
+| USDC (Circle testnet SAC) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
+
+channel-guard cannot be upgraded in place, so each version is a new deployment with a new account. Earlier transactions stay on testnet:
+
+| Version | channel-guard | Pepe's account | What ran on it |
+|---|---|---|---|
+| v1 | [`CDZX7P…BZXD`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD) | [`CCCMMY…6A3Z`](https://stellar.expert/explorer/testnet/contract/CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z) | the full cycle, Provider B, reclaim, fair close, the daily limit |
+| v2 | [`CBDU66…33ZP`](https://stellar.expert/explorer/testnet/contract/CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP) | [`CANCCR…LHBE`](https://stellar.expert/explorer/testnet/contract/CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE) | the limit for each provider |
+| v3 | [`CCPOFG…QLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) | [`CAOWSL…7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) | the removed provider, the current attack run and the video |
 
 One full cycle, as recorded:
 
@@ -101,12 +117,15 @@ Added during the submission period (2026-12-14):
 | Provider A, with no cap of its own, still gets its 0.5 USDC channel | [`9c1a3eac…`](https://stellar.expert/explorer/testnet/tx/9c1a3eac8d84c164ce88737fa839bac1111eb39a2e74edf2e5721a007c86969d) |
 | Pepe's key tries to lift Provider B's cap to 100 USDC | refused in simulation (contract re-entry), so no transaction |
 | The owner removes the cap (0); the same channel to Provider B now opens | [`7158d845…`](https://stellar.expert/explorer/testnet/tx/7158d845b5e120818b0af3d114f7459b0c656e10944d9cc2af51c86b2b36071d), [`a4882bf7…`](https://stellar.expert/explorer/testnet/tx/a4882bf78db2609268793e54be2bdc87eec3e905ad6d958497585fb0f4035c79) |
+| Removed provider (v3, `pnpm prove-revoke`): Pepe opens a 0.1 USDC channel to Provider B, then the owner removes Provider B | [`3de37e28…`](https://stellar.expert/explorer/testnet/tx/3de37e28accdf31a5b64bbf2d80cddf2656056af33ad4b884efa382829a69300), [`0de6d369…`](https://stellar.expert/explorer/testnet/tx/0de6d3691c041f4a5368c1ef3b7305a1542852704cb524081900b064577441d9) |
+| Pepe's key tries to top up that channel | refused in simulation with `#4104 ProviderNotApproved`, so no transaction |
+| Pepe closes it alone and takes the 0.1 USDC back; the owner approves Provider B again | [`9b90f9e1…`](https://stellar.expert/explorer/testnet/tx/9b90f9e1e12543a05c7b03527196b6f5cac10062f9b8f2c77c1eb1bc5f7c4671), [`2f21318e…`](https://stellar.expert/explorer/testnet/tx/2f21318e7520ae7f919bc129fb396680b4cc956f2dfe6e0e77ace33ac79d3d37), [`20087665…`](https://stellar.expert/explorer/testnet/tx/2008766502cf4d6354818cecd9691f00acfb18683708c3af5fd588e9dec88128) |
 
 Other runs: first channel opened through the guard [`82f3c149…`](https://stellar.expert/explorer/testnet/tx/82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072); from the demo page, open [`17bb2e85…`](https://stellar.expert/explorer/testnet/tx/17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e), 162 tokens with 97 vouchers, then close [`fb74258b…`](https://stellar.expert/explorer/testnet/tx/fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e).
 
-## Attacks, all blocked on testnet
+## Attacks, 8 of 8 stopped
 
-`pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit.
+`pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. The contracts refuse seven. The eighth is stopped off-chain by the provider.
 
 | # | Attacker | Attempt | Stopped by |
 |---|---|---|---|
@@ -141,7 +160,7 @@ We tested this from a clean clone on 2026-12-14. One command deployed a new acco
 
 **Landing page.** `node scripts/record-proof.mjs` runs the 8 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
-More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (50, including 22 for channel-guard with real auth entries) and `pnpm test` (24).
+More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (52, including 24 for channel-guard with real auth entries) and `pnpm test` (24).
 
 ## Honest notes
 
@@ -209,6 +228,8 @@ States never rely on color alone: every state also has an SVG icon and text.
 
 ## FIX_NOTES
 
+- **Security: a removed provider could still receive money.** `top_up` checked that the channel was known, but not that its provider was still approved. After the owner removed a provider, Pepe's key could keep adding money to a channel opened earlier, up to the daily budget. v1 and v2 have this bug. v3 refuses with `#4104`, and Pepe can still close the channel and get its money back. Two contract tests and `pnpm prove-revoke` cover it.
+- Some texts claimed too much: that every attack is a transaction, and that the contracts stop all eight. Attacks are refused in simulation, and the provider stops the eighth. Texts and video now say so.
 - Long labels in the proof lists pushed the transaction chip out of its card at 320 px. The label now wraps and the chip keeps its size.
 - When channel-guard refused an open (for example `#4112`), the demo page showed the raw host error. It now names the guard error, the same way the attack cards do.
 - `ant auth login` alone did not switch the provider to Claude: the code looked only at environment variables. It now also finds the saved profile (`hasClaudeCredentials`, tested).

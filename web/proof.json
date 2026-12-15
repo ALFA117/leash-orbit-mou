@@ -1,20 +1,20 @@
 {
-  "recordedAt": "2026-12-15T03:11:32.651Z",
+  "recordedAt": "2026-12-15T03:39:37.447Z",
   "dep": {
     "network": "testnet",
     "rpcUrl": "https://soroban-testnet.stellar.org",
     "networkPassphrase": "Test SDF Network ; September 2015",
     "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     "channelWasmHash": "0fe19fcaa38ceeab17be98e61a676dfe62b71edfdec09fb2aa628b4fc8124f45",
-    "factory": "CAQ6CXNQ7MMZYLVAMPFABYJG3OJPNAIOWYIHGBXTLSRGDUV6OLLTARJN",
-    "ed25519Verifier": "CAKU4WEZK4UMM7HCJAIHDT4UYSF7JJJG2ADPWLNMLMSWLKANU7WXL472",
-    "channelGuard": "CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP",
-    "pepeAccount": "CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE",
+    "factory": "CCHO5XNHUTQNIFMS6JQP2BF77EFDKUKPJISM7WENDODEVP7J23SK3MFY",
+    "ed25519Verifier": "CA64COY5PRZRDGHSCDJGUGN5TD2QBISRRWM23MRG7QEY2RBY3YCV3GTW",
+    "channelGuard": "CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT",
+    "pepeAccount": "CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR",
     "agentRuleId": 1,
     "ownerRuleId": 0,
     "provider": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
-    "ownerPublicKey": "70e2364c3a62b8e48503d320624e9d06cef72484553f7f7479031447247cc48d",
-    "agentPublicKey": "9e163f509d5ec5cb649fb701e7f28cdac016f7d9eb940d223f3f5b5515b09886",
+    "ownerPublicKey": "6d49584106c724331839a7b38458e4caadb9577444dfea4364daac29d8904890",
+    "agentPublicKey": "1b44b834b2451eec5ebe42eaeeb63e9ba28119f4908f09d7bcd0938f03e02e37",
     "dailyLimit": "50000000",
     "maxRefundWait": 120,
     "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
@@ -34,6 +34,25 @@
     "provider": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
     "ownerPublicKey": "a72fc55e94f0e9e23e5b1216040a70713593e15904caa1c99cc65c13a5524706",
     "agentPublicKey": "d06921fcf0d594ef224f3e983aaf212f5b812d7fd64fad6a209b3f9d019f757e",
+    "dailyLimit": "50000000",
+    "maxRefundWait": 120,
+    "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
+  },
+  "depV2": {
+    "network": "testnet",
+    "rpcUrl": "https://soroban-testnet.stellar.org",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "channelWasmHash": "0fe19fcaa38ceeab17be98e61a676dfe62b71edfdec09fb2aa628b4fc8124f45",
+    "factory": "CAQ6CXNQ7MMZYLVAMPFABYJG3OJPNAIOWYIHGBXTLSRGDUV6OLLTARJN",
+    "ed25519Verifier": "CAKU4WEZK4UMM7HCJAIHDT4UYSF7JJJG2ADPWLNMLMSWLKANU7WXL472",
+    "channelGuard": "CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP",
+    "pepeAccount": "CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE",
+    "agentRuleId": 1,
+    "ownerRuleId": 0,
+    "provider": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
+    "ownerPublicKey": "70e2364c3a62b8e48503d320624e9d06cef72484553f7f7479031447247cc48d",
+    "agentPublicKey": "9e163f509d5ec5cb649fb701e7f28cdac016f7d9eb940d223f3f5b5515b09886",
     "dailyLimit": "50000000",
     "maxRefundWait": 120,
     "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
@@ -178,6 +197,32 @@
       {
         "label": "Now the same 0.5 USDC channel to Provider B opens",
         "hash": "a4882bf78db2609268793e54be2bdc87eec3e905ad6d958497585fb0f4035c79"
+      }
+    ]
+  },
+  "revoke": {
+    "date": "2026-12-14",
+    "topUpBlockedBy": "channel-guard #4104 ProviderNotApproved",
+    "txs": [
+      {
+        "label": "Pepe opens a 0.1 USDC channel to Provider B",
+        "hash": "3de37e28accdf31a5b64bbf2d80cddf2656056af33ad4b884efa382829a69300"
+      },
+      {
+        "label": "The owner removes Provider B (set_providers)",
+        "hash": "0de6d3691c041f4a5368c1ef3b7305a1542852704cb524081900b064577441d9"
+      },
+      {
+        "label": "Pepe closes the channel alone",
+        "hash": "9b90f9e1e12543a05c7b03527196b6f5cac10062f9b8f2c77c1eb1bc5f7c4671"
+      },
+      {
+        "label": "After 12 ledgers Pepe takes the 0.1 USDC back",
+        "hash": "2f21318e7520ae7f919bc129fb396680b4cc956f2dfe6e0e77ace33ac79d3d37"
+      },
+      {
+        "label": "The owner approves Provider B again",
+        "hash": "2008766502cf4d6354818cecd9691f00acfb18683708c3af5fd588e9dec88128"
       }
     ]
   },

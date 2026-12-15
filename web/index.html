@@ -329,7 +329,7 @@
     </div>
   </header>
 
-  <p class="notice" data-static role="note"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>This page shows a <b>recorded run on Stellar testnet</b>: every number below links to its real transaction or comes from a real attack run. The live demo signs with testnet keys, so it runs on your machine: <code>./scripts/run.sh</code>.</span></p>
+  <p class="notice" data-static role="note"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>This page shows a <b>recorded run on Stellar testnet</b>: the payments link to their real transactions. Blocked attempts never reach the ledger, so they have no link. The live demo signs with testnet keys, so it runs on your machine: <code>./scripts/run.sh</code>.</span></p>
   <main id="main" class="bento">
     <!-- hero -->
     <section class="b lg c6 hero" aria-labelledby="t-hero">
@@ -370,7 +370,7 @@
 
     <!-- main action -->
     <section class="b lg c6" data-static aria-labelledby="t-video">
-      <h2 id="t-video" style="margin:0 0 4px">Watch it run (2:01)</h2>
+      <h2 id="t-video" style="margin:0 0 4px">Watch it run (2:18)</h2>
       <p class="say" style="margin:0 0 12px">Screen recording of the live demo on Stellar testnet, uncut: paying per token, 8 attacks blocked, Pepe refused when it tries to raise its own limit, the owner raising it, a second provider on the same budget, a fair close, and a payment blocked by the owner's limit for one provider.</p>
       <video controls preload="none" playsinline poster="/demo-poster.jpg" style="width:100%;height:auto;aspect-ratio:16/9;border:3px solid var(--ink);border-radius:var(--radius);background:#111;display:block">
         <source src="/demo.mp4" type="video/mp4">
@@ -478,6 +478,9 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
         <h3 style="margin:20px 0 4px;font-size:18px">A limit for each provider</h3>
         <p class="say" style="margin:0 0 8px;font-size:14px">The owner can also cap one provider's share of the day. With Provider B capped at <span id="s-pl-cap">–</span> USDC, Pepe's <span id="s-pl-dep">–</span> USDC channel to it was blocked (<span id="s-pl-by" class="mono">–</span>), while Provider A still got paid. Pepe's key tried to lift the cap to <span id="s-pl-try">–</span> USDC: blocked too.</p>
         <ul class="list" id="s-pl-txs"><li><span class="sk"></span></li></ul>
+        <h3 style="margin:20px 0 4px;font-size:18px">Removing a provider stops the money</h3>
+        <p class="say" style="margin:0 0 8px;font-size:14px">Pepe had an open channel with Provider B when the owner removed it. Pepe's key then tried to add money to that channel: blocked (<span id="s-rv-by" class="mono">–</span>). Pepe could still take its own money back.</p>
+        <ul class="list" id="s-rv-txs"><li><span class="sk"></span></li></ul>
       </div>
       <div data-live>
       <div class="gauge"><span style="font-weight:800">Spent today</span><b id="spent"><span class="sk"></span></b></div>
@@ -517,7 +520,7 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
       <div class="atk-head">
         <div>
           <h2 id="t-atk">Try to break it</h2>
-          <p class="say" style="margin:0">Eight attacks, signed with real keys, checked by the real contracts.</p>
+          <p class="say" style="margin:0">Eight attacks signed with real keys. The testnet contracts refuse seven; the provider cuts off the eighth.</p>
         </div>
         <div style="text-align:right"><div class="score" id="score">–</div><div class="mono" style="font-size:13px" id="score-l">none run yet</div></div>
       </div>
@@ -686,7 +689,7 @@ async function refresh() {
     ? s.txs.map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("")
     : "<li>None yet. Your first question opens a channel.</li>";
   const d = s.dep;
-  $("contracts").innerHTML = [["channel-guard v2 (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]]
+  $("contracts").innerHTML = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]]
     .map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
   wireAll();
 }
@@ -875,6 +878,7 @@ async function renderStatic() {
     $("s-ol-try").textContent = p.ownerLimit.agentTried.limitUsdc; $("s-ol-by").textContent = p.ownerLimit.agentTried.by;
     txList("s-ol-txs", p.ownerLimit.txs);
   }
+  if (p.revoke) { $("s-rv-by").textContent = p.revoke.topUpBlockedBy; txList("s-rv-txs", p.revoke.txs); }
   if (p.providerLimit) {
     const pl = p.providerLimit;
     $("s-pl-cap").textContent = pl.blockedOpen.limitUsdc; $("s-pl-dep").textContent = pl.blockedOpen.depositUsdc;
@@ -906,8 +910,9 @@ async function renderStatic() {
   $("attacks").innerHTML = p.attacks.map((a, i) => atkCard(a, i, "div")).join("");
   p.attacks.forEach((a) => ($("atk-" + a.id).title = a.detail));
   $("txs").innerHTML = [...r.txs, ...r.more].map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
-  const rows = [["channel-guard v2 (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]];
+  const rows = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]];
   // The first runs (payment, reclaim, fair close, Provider B, owner limit) used the v1 deployment.
+  if (p.depV2) rows.push(["channel-guard v2 (provider limit run)", p.depV2.channelGuard], ["Pepe's v2 account (provider limit run)", p.depV2.pepeAccount]);
   if (p.depV1) rows.push(["channel-guard v1 (first runs)", p.depV1.channelGuard], ["Pepe's v1 account (first runs)", p.depV1.pepeAccount]);
   $("contracts").innerHTML = rows.map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
   wireAll();
