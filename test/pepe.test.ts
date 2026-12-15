@@ -35,7 +35,7 @@ test("Pepe pays exactly for the tokens it received, with valid vouchers", async 
   const s = CommitmentSigner.random();
   const p = provider((send) => {
     send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
-    send({ type: "tokens", text: "hello world ", tokens: 3, owed: "3000" });
+    send({ type: "tokens", text: "hello, world!! ", tokens: 3, owed: "3000" });
     send({ type: "tokens", text: "orbit", tokens: 1, owed: "4000" });
     send({ type: "done", outputTokens: 4, owed: "4000" });
   });
@@ -65,7 +65,7 @@ test("Pepe stops at its per-request cap even if the provider keeps streaming", a
   const s = CommitmentSigner.random();
   const p = provider((send) => {
     send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
-    for (let i = 1; i <= 50; i++) send({ type: "tokens", text: "abcd", tokens: 1, owed: String(i * 1000) });
+    for (let i = 1; i <= 50; i++) send({ type: "tokens", text: "abcde", tokens: 1, owed: String(i * 1000) });
   });
   await assert.rejects(new Pepe(fakeActors).ask(p.url, saved(s), "hi", 10), /cap/);
   await new Promise((r) => setTimeout(r, 100)); // let in-flight vouchers reach the server
@@ -105,4 +105,22 @@ test("a network error never makes Pepe abandon its channel and lock a second dep
   (pepe as unknown as { saveOne(x: unknown): void }).saveOne(c);
   await assert.rejects(pepe.ensureChannel(5_000_000n, c.provider), /cannot read/);
   assert.equal(pepe.current(c.provider)?.channel, c.channel);
+});
+
+test("short pieces are not rounded up one by one", async () => {
+  const s = CommitmentSigner.random();
+  const pieces = ["A ", "way ", "to ", "pay ", "for ", "it ", "all ", "now"]; // 27 characters: 5 tokens, not 8
+  const p = provider((send) => {
+    send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
+    let all = "";
+    for (const x of pieces) {
+      all += x;
+      send({ type: "tokens", text: x, tokens: 1, owed: String(Math.max(1, Math.round(all.length / 5)) * 1000) });
+    }
+    send({ type: "done", outputTokens: 5, owed: "5000" });
+  });
+  const r = await new Pepe(fakeActors).ask(p.url, saved(s), "hi", 50);
+  p.close();
+  assert.equal(r.tokens, 5);
+  assert.equal(r.paid, 5000n);
 });

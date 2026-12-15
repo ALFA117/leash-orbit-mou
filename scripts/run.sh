@@ -2,8 +2,8 @@
 # One command: install, deploy your own copy to testnet if needed, start the demo.
 #   ./scripts/run.sh            -> http://localhost:8787
 # Needs: node >= 22.12 with pnpm (corepack), stellar CLI >= 30, Rust with the
-# wasm32v1-none target. Set ANTHROPIC_API_KEY (or run `ant auth login`) for
-# real Claude output; without it the provider uses a labeled mock LLM.
+# wasm32v1-none target. For real answers, start an open model first in
+# another terminal (`pnpm llm`); without one the provider uses a labeled mock LLM.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

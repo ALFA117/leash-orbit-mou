@@ -21,7 +21,7 @@ const endless: Llm = {
   async stream(_p, max, onChunk, signal) {
     let n = 0;
     for (; n < max && !signal.aborted; n++) {
-      await onChunk({ text: "abcd" });
+      await onChunk({ text: "abcde" });
       await new Promise((r) => setTimeout(r, 1));
     }
     return { outputTokens: n, model: "test" };

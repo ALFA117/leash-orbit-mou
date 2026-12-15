@@ -11,15 +11,16 @@ How to run, test and change Leash Orbit Mou. Written for coding agents and human
 Then open http://localhost:8787. The script installs dependencies, deploys a fresh copy of every contract to Stellar testnet under new local identities (only if `.env.testnet` does not exist yet), and starts the demo: provider, Pepe and the web page in one process.
 
 Requirements: Node 22.12+ with pnpm, Stellar CLI 30+, Rust with `rustup target add wasm32v1-none`.
-For real model output, set `ANTHROPIC_API_KEY` (or run `ant auth login`); otherwise the provider uses a mock LLM and says so in every answer.
+For real model output, run `pnpm llm` in another terminal first (Qwen2.5-1.5B with llama.cpp, free and local), or set `LLM_BASE_URL`. Otherwise the provider uses a mock LLM and says so in every answer.
 
 ## Other commands
 
 | Command | What it does |
 |---|---|
 | `cargo test --workspace` | 60 contract tests, 32 of them for channel-guard (real auth entries, no `mock_all_auths`) |
-| `pnpm test` | 38 TypeScript tests: voucher binding, Pepe against a dishonest provider, the provider against a hostile agent, the demo's Host/Origin rule, when the provider cashes, how errors are named |
+| `pnpm test` | 41 TypeScript tests: voucher binding, Pepe against a dishonest provider, the provider against a hostile agent, the demo's Host/Origin rule, when the provider cashes, how errors are named |
 | `pnpm typecheck` | strict TypeScript |
+| `pnpm llm` | open model on this machine, port 8080; the provider finds it alone (start it before the demo) |
 | `pnpm provider` | provider only, WebSocket on `PORT` (8787) |
 | `pnpm agent "prompt"` | Pepe asks the running provider and pays per token |
 | `pnpm reclaim` | Provider vanished: Pepe closes alone, waits 12 ledgers, takes the rest back |

@@ -18,11 +18,12 @@ for (const a of list) {
 
 // The full cycle recorded on testnet (see README, "Proof on testnet").
 const run = {
-  date: "2026-12-13",
-  tokens: 153, vouchers: 90, avgSignMs: 1.37, depositUsdc: "0.5", paidUsdc: "0.0153",
+  date: "2026-12-14",
+  model: "Qwen2.5-1.5B-Instruct (open model, run locally)", modelTokens: 172,
+  tokens: 176, vouchers: 143, avgSignMs: 0.88, depositUsdc: "0.5", paidUsdc: "0.0176",
   txs: [
-    { label: "Open a 0.5 USDC channel, checked by channel-guard", hash: "c0803c767234e10f2e6d3b0050bf6b90929a03fa0c1a6b8286c6f7f3e2004748" },
-    { label: "Provider settles with the last voucher", hash: "5f064dcb89ececcc4d7a0da4f5180077e5101dc386d2a6a7f6e43fad8310fc8c" },
+    { label: "Open a 0.5 USDC channel, checked by channel-guard", hash: "510a6ec63c420659bcd729838eb69cc0e5194ac4db25cd451e04e4a918e3eb18" },
+    { label: "Provider settles with the last voucher", hash: "5fbdc112bc71492c884f902bfc186a93432c7d5a579cb29d2b2c5d22cfed77ef" },
   ],
   more: [
     { label: "First channel opened through the guard", hash: "82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072" },
@@ -103,7 +104,7 @@ const providerLimit = {
     { "label": "Now the same 0.5 USDC channel to Provider B opens", "hash": "a4882bf78db2609268793e54be2bdc87eec3e905ad6d958497585fb0f4035c79" }
   ]
 };
-// run, reclaim, fairClose, providerB and ownerLimit were recorded on the first
+// run was recorded on v4. reclaim, fairClose, providerB and ownerLimit were recorded on the first
 // deployment (channel-guard v1), providerLimit on v2. Their transactions stay on testnet.
 const depV2 = JSON.parse(readFileSync(new URL("../deployments/testnet.v2.json", import.meta.url)));
 // A removed provider gets no new money, even in an open channel (v3, `pnpm prove-revoke`, 2026-12-14).

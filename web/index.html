@@ -686,7 +686,7 @@ async function refresh() {
     : "Think Pepe's key was stolen? The owner freezes it: no new channels and no new money into open ones. Pepe can still take its money back.";
   $("prov-li").textContent = frozen ? "Frozen: no provider approved" : "Only approved providers";
   const mock = /^mock/.test(s.llm);
-  $("model").textContent = mock ? "mock text (no Claude key)" : s.llm.replace(/^claude:/, "");
+  $("model").textContent = mock ? "mock text (no model running)" : s.llm;
   $("model-pill").classList.toggle("warn", mock);
   $("bal").textContent = usdc(s.pepeBalance);
   const limit = Number(s.dailyLimit ?? s.dep.dailyLimit);

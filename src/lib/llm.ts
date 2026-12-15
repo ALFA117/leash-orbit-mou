@@ -1,19 +1,20 @@
 /**
- * Text generation for the provider. Uses Claude when credentials are present
- * (ANTHROPIC_API_KEY or an `ant auth login` profile); otherwise a local mock
- * that is clearly labeled as such in every response.
+ * Text generation for the provider: any server that speaks the OpenAI-style
+ * `/chat/completions` API. By default, an open model on this machine
+ * (llama.cpp or Ollama), so no account or key is needed. With no model
+ * running, a local mock that is clearly labeled in every response.
+ *
+ *   LLM_BASE_URL  for example http://127.0.0.1:8080/v1 (found alone if it is local)
+ *   LLM_MODEL     defaults to the first model the server lists
+ *   LLM_API_KEY   only for hosted servers; sent only to LLM_BASE_URL
+ *   LEASH_LLM=mock forces the mock
  */
-import Anthropic from "@anthropic-ai/sdk";
-import { readdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
-
 export interface Chunk {
   text: string;
 }
 
 export interface LlmResult {
-  /** Output tokens as reported by the model (exact for Claude, estimated for the mock). */
+  /** Output tokens as reported by the model's server (estimated if it reports none). */
   outputTokens: number;
   model: string;
 }
@@ -23,90 +24,148 @@ export interface Llm {
   stream(prompt: string, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult>;
 }
 
-export const MODEL = process.env.LEASH_MODEL ?? "claude-opus-5-5";
+/** Where llama.cpp (`llama-server`) and Ollama listen by default. */
+const LOCAL_SERVERS = ["http://127.0.0.1:8080/v1", "http://127.0.0.1:11434/v1"];
 
 const SYSTEM =
   "You are an AI service that another AI agent (Pepe) pays per output token through a Stellar payment channel. " +
-  "Answer clearly and concisely in the user's language.";
+  "Facts you can rely on: Stellar is a public blockchain for fast, cheap payments, with smart contracts called Soroban. " +
+  "In a one-way payment channel the payer locks a deposit once, then signs a voucher off-chain for each payment, and the " +
+  "receiver cashes only the last voucher, so many small payments need two transactions. The payer gets the unused deposit back. " +
+  "Paying per token means paying only for what arrives, with no subscription and no trust needed. " +
+  "Answer clearly, correctly and briefly, in plain text without headings, in the user's language.";
 
-export class ClaudeLlm implements Llm {
-  readonly name = `claude:${MODEL}`;
-  private readonly client = new Anthropic();
+interface StreamEvent {
+  choices?: { delta?: { content?: string | null } }[];
+  usage?: { completion_tokens?: number } | null;
+  error?: { message?: string };
+}
+
+export class OpenModelLlm implements Llm {
+  readonly name: string;
+
+  constructor(
+    private readonly baseUrl: string,
+    private readonly model: string,
+    private readonly apiKey?: string,
+  ) {
+    this.name = shortName(model);
+  }
 
   async stream(prompt: string, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult> {
-    // Server-side refusal fallback is on: a declined request is re-run on a
-    // fallback model inside the same call (beta server-side-fallback-2026-07-01).
-    const stream = this.client.beta.messages.stream(
-      {
-        model: MODEL,
+    const res = await fetch(`${this.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: headers(this.apiKey),
+      body: JSON.stringify({
+        model: this.model,
         max_tokens: maxTokens,
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        output_config: { effort: "low" },
-        system: SYSTEM,
-        messages: [{ role: "user", content: prompt }],
-      },
-      { signal },
-    );
-    for await (const event of stream) {
-      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-        await onChunk({ text: event.delta.text });
+        temperature: 0.2,
+        stream: true,
+        stream_options: { include_usage: true },
+        messages: [
+          { role: "system", content: SYSTEM },
+          { role: "user", content: prompt },
+        ],
+      }),
+      signal,
+    });
+    if (!res.ok || !res.body) throw new Error(`the model server answered ${res.status}`);
+
+    let answer = "";
+    let reported: number | undefined;
+    const decoder = new TextDecoder();
+    let buffer = "";
+    // Reading waits while `onChunk` waits for a payment, so an unpaid answer also stops here.
+    for await (const bytes of res.body) {
+      buffer += decoder.decode(bytes, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const data = line.startsWith("data:") ? line.slice(5).trim() : "";
+        if (!data || data === "[DONE]") continue;
+        const ev = JSON.parse(data) as StreamEvent;
+        if (ev.error) throw new Error(ev.error.message ?? "the model server failed");
+        if (ev.usage?.completion_tokens) reported = ev.usage.completion_tokens;
+        const text = ev.choices?.[0]?.delta?.content;
+        if (text) {
+          answer += text;
+          await onChunk({ text });
+        }
       }
     }
-    const final = await stream.finalMessage();
-    if (final.stop_reason === "refusal") await onChunk({ text: "\n[the model declined this request]" });
-    return { outputTokens: final.usage.output_tokens, model: final.model };
+    return { outputTokens: reported ?? estimateTokens(answer), model: this.name };
   }
 }
 
 /** Deterministic stand-in so the payment flow can be demoed without an API key. */
 export class MockLlm implements Llm {
-  readonly name = "mock (no Claude credentials found)";
+  readonly name = "mock (no model running)";
 
   async stream(prompt: string, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult> {
     const text =
-      `[MOCK LLM: set ANTHROPIC_API_KEY or run \`ant auth login\` for real Claude output] ` +
+      `[MOCK LLM: run \`pnpm llm\` for real model output] ` +
       `You asked: "${prompt.slice(0, 120)}". ` +
       "Leash Orbit Mou lets an AI agent pay for every token it receives through a one-way payment channel on Stellar. " +
       "Each token is matched by an off-chain voucher signed with the channel's commitment key, so a thousand tokens cost " +
       "two on-chain transactions instead of a thousand. The agent's smart account can only open channels with approved " +
       "providers and within a daily budget, because the channel-guard policy checks every authorization on-chain.";
     const words = text.split(/(?<=\s)/);
-    let sent = 0;
+    let sent = "";
     for (const w of words) {
-      if (signal.aborted || sent >= maxTokens) break;
+      if (signal.aborted || estimateTokens(sent) >= maxTokens) break;
       await new Promise((r) => setTimeout(r, 25));
       await onChunk({ text: w });
-      sent += estimateTokens(w);
+      sent += w;
     }
-    return { outputTokens: sent, model: "mock" };
+    return { outputTokens: estimateTokens(sent), model: "mock" };
   }
 }
 
-/** Rough token estimate (~4 characters per token), never below 1 for non-empty text. */
-export function estimateTokens(text: string): number {
-  return text.length === 0 ? 0 : Math.max(1, Math.round(text.length / 4));
-}
+/** Measured with Qwen2.5 on English and Spanish answers: 4.8 characters per token on average. */
+export const CHARS_PER_TOKEN = 5;
 
 /**
- * True when the Anthropic SDK will find credentials: an API key or token in the
- * environment, a named profile, or the profile `ant auth login` saves on disk
- * (`$ANTHROPIC_CONFIG_DIR/credentials/*.json`, default ~/.config/anthropic, %APPDATA%\\Anthropic on Windows).
+ * Rough token estimate (CHARS_PER_TOKEN), never below 1 for non-empty text.
+ * Give it the whole answer so far, not each piece: models stream one short word at a
+ * time, and rounding every piece up charged about 40% too much.
  */
-export function hasClaudeCredentials(env: NodeJS.ProcessEnv = process.env, home = homedir()): boolean {
-  if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_PROFILE) return true;
-  const dir =
-    env.ANTHROPIC_CONFIG_DIR ??
-    (process.platform === "win32" && env.APPDATA ? join(env.APPDATA, "Anthropic") : join(home, ".config", "anthropic"));
+export function estimateTokens(text: string): number {
+  return text.length === 0 ? 0 : Math.max(1, Math.round(text.length / CHARS_PER_TOKEN));
+}
+
+function headers(apiKey?: string): Record<string, string> {
+  return { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) };
+}
+
+/** Model servers may name a model by its file path. Show only the file. */
+function shortName(model: string): string {
+  return model.replace(/^.*[\\/]/, "").replace(/[.-]gguf(:.*)?$/i, "");
+}
+
+/** The first model a server lists, or undefined if nothing usable answers. */
+async function firstModel(baseUrl: string, apiKey?: string): Promise<string | undefined> {
   try {
-    return readdirSync(join(dir, "credentials")).some((f) => f.endsWith(".json"));
+    const res = await fetch(`${baseUrl}/models`, { headers: headers(apiKey), signal: AbortSignal.timeout(2_000) });
+    const list = (await res.json()) as { data?: { id?: string }[] };
+    return res.ok ? list.data?.[0]?.id : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-export function pickLlm(): Llm {
-  const forced = process.env.LEASH_LLM;
-  if (forced === "mock") return new MockLlm();
-  return forced === "claude" || hasClaudeCredentials() ? new ClaudeLlm() : new MockLlm();
+/** LLM_BASE_URL if set, else a model server on this machine, else the labeled mock. */
+export async function pickLlm(env: NodeJS.ProcessEnv = process.env, local = LOCAL_SERVERS): Promise<Llm> {
+  if (env.LEASH_LLM === "mock") return new MockLlm();
+  const configured = env.LLM_BASE_URL?.replace(/\/+$/, "");
+  if (configured) {
+    const model = env.LLM_MODEL ?? (await firstModel(configured, env.LLM_API_KEY));
+    // Asked for on purpose: falling back to the mock in silence would hide the mistake.
+    if (!model) throw new Error(`no model at ${configured}: is the server running? Or set LLM_MODEL`);
+    return new OpenModelLlm(configured, model, env.LLM_API_KEY);
+  }
+  for (const url of local) {
+    const model = await firstModel(url);
+    if (model) return new OpenModelLlm(url, env.LLM_MODEL ?? model);
+  }
+  return new MockLlm();
 }

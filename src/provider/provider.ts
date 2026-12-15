@@ -11,7 +11,7 @@ import type { WebSocket } from "ws";
 import { dataDir, type Deployment } from "../lib/config.ts";
 import { Soroban, type TxResult } from "../lib/soroban.ts";
 import { readChannel, settleWith, verifyVoucher, type ChannelState, type Voucher } from "../lib/channel.ts";
-import { estimateTokens, pickLlm, type Llm } from "../lib/llm.ts";
+import { estimateTokens, type Llm } from "../lib/llm.ts";
 import { parseAgentMsg, send, type AgentMsg } from "../lib/protocol.ts";
 import { readJson, writeJson } from "../lib/json-file.ts";
 
@@ -73,7 +73,6 @@ export interface ProviderEvents {
 
 export class Provider {
   readonly sb: Soroban;
-  readonly llm: Llm;
   private readonly books = new Map<string, ChannelBook>();
   private readonly inUse = new Set<string>();
   private readonly file: string;
@@ -81,15 +80,14 @@ export class Provider {
   constructor(
     readonly dep: Deployment,
     readonly keypair: Keypair,
-    readonly events: ProviderEvents = {},
-    llm?: Llm,
+    readonly events: ProviderEvents,
+    readonly llm: Llm,
     /** How to read a channel; replaced in tests. */
     private readonly read: (channel: string) => Promise<ChannelState> = (c) => readChannel(this.sb, c),
   ) {
     this.sb = new Soroban(dep, keypair);
     // One voucher book per provider; the first keeps its original file name.
     this.file = join(dataDir(), keypair.publicKey() === dep.provider ? "provider-vouchers.json" : `provider-vouchers-${keypair.publicKey().slice(0, 8)}.json`);
-    this.llm = llm ?? pickLlm();
     this.load();
   }
 
@@ -218,6 +216,7 @@ export class Provider {
         s.abort.signal.addEventListener("abort", () => done(false), { once: true });
       });
 
+    let answer = "";
     let streamed = 0;
     let full = false;
     const finish = (outputTokens: number) => send(ws, { type: "done", outputTokens, owed: s.owed.toString() });
@@ -227,7 +226,8 @@ export class Provider {
         maxTokens,
         async ({ text }) => {
           if (s.abort.signal.aborted) return;
-          const tokens = estimateTokens(text);
+          answer += text;
+          const tokens = estimateTokens(answer) - streamed;
           if (streamed + tokens > maxTokens) {
             full = true;
             s.abort.abort();

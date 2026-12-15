@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { WebSocketServer } from "ws";
 import { ROOT } from "../lib/config.ts";
+import { pickLlm } from "../lib/llm.ts";
 import { loadActors } from "../lib/actors.ts";
 import { readChannel } from "../lib/channel.ts";
 import { Provider } from "../provider/provider.ts";
@@ -29,7 +30,7 @@ const cashed = (label: string) => (_channel: string, amount: bigint, tx: { hash:
 const provider = new Provider(a.dep, a.provider, {
   onVoucher: () => stats.vouchersVerified++,
   onCashed: cashed("Provider A"),
-});
+}, await pickLlm());
 // Every provider the owner approved gets its own WebSocket path. One daily budget covers them all.
 const providers = [
   { id: "a", label: "Provider A", path: "/", p: provider },

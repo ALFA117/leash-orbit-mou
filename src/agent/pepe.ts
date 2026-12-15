@@ -194,9 +194,9 @@ export class Pepe {
           case "tokens": {
             // Pepe counts the tokens itself from the text it actually received.
             if (price === 0n) return stop("tokens before a price");
-            const tokens = estimateTokens(msg.text);
-            received += tokens;
             text += msg.text;
+            const tokens = estimateTokens(text) - received;
+            received += tokens;
             ev.onText?.(msg.text);
             const amount = start + BigInt(received) * price;
             if (BigInt(msg.owed) > amount) {
@@ -205,6 +205,7 @@ export class Pepe {
             if (amount - start > capPerRequest) {
               return stop("per-request cap reached");
             }
+            if (amount === signed) return; // a few letters more, but not yet another token
             const t0 = performance.now();
             const v = signer.sign(c.channel, amount, passphrase);
             const signMs = performance.now() - t0;
