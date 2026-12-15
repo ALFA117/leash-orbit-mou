@@ -295,7 +295,107 @@ fn owner_can_approve_a_new_provider() {
     assert_eq!(t.balance(&ch), USDC);
 }
 
+impl T {
+    /// The owner (rule 0) caps one provider's daily share.
+    fn owner_caps(&self, provider: &Address, limit: i128) {
+        let e = &self.e;
+        self.authorize(
+            &self.owner,
+            0,
+            call(
+                &self.guard.address,
+                "set_provider_limit",
+                &[sv(e, provider.clone()), sv(e, limit), sv(e, self.agent_rule), sv(e, self.account.clone())],
+                &[],
+            ),
+        );
+        self.guard.set_provider_limit(provider, &limit, &self.agent_rule, &self.account);
+    }
+
+    fn approve_mallory_too(&self) {
+        let e = &self.e;
+        let providers = vec![e, self.provider.clone(), self.mallory.clone()];
+        self.authorize(
+            &self.owner,
+            0,
+            call(&self.guard.address, "set_providers", &[sv(e, providers.clone()), sv(e, self.agent_rule), sv(e, self.account.clone())], &[]),
+        );
+        self.guard.set_providers(&providers, &self.agent_rule, &self.account);
+    }
+}
+
+#[test]
+fn provider_limit_caps_one_provider_and_leaves_the_rest_of_the_budget() {
+    let t = T::new();
+    t.approve_mallory_too();
+    t.owner_caps(&t.provider.clone(), USDC);
+    t.open(USDC);
+    assert_eq!(t.guard.provider_spent_today(&t.agent_rule, &t.account, &t.provider), USDC);
+    assert_eq!(t.guard.provider_limit(&t.agent_rule, &t.account, &t.provider), Some(USDC));
+    // The other approved provider still gets the rest of the daily budget.
+    t.open_with(&t.token.address.clone(), &t.mallory.clone(), 4 * USDC, 10);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), LIMIT);
+}
+
+#[test]
+fn provider_limit_counts_spend_from_before_it_was_set_and_resets_daily() {
+    let t = T::new();
+    t.open(2 * USDC);
+    t.owner_caps(&t.provider.clone(), 3 * USDC);
+    t.open(USDC); // 3 of 3
+    t.e.ledger().set_timestamp(START_TS + crate::guard::DAY);
+    assert_eq!(t.guard.provider_spent_today(&t.agent_rule, &t.account, &t.provider), 0);
+    t.open(3 * USDC);
+}
+
+#[test]
+fn owner_removes_a_provider_limit_with_zero() {
+    let t = T::new();
+    t.owner_caps(&t.provider.clone(), USDC);
+    t.owner_caps(&t.provider.clone(), 0);
+    assert_eq!(t.guard.provider_limit(&t.agent_rule, &t.account, &t.provider), None);
+    t.open(3 * USDC);
+}
+
 // ---------------------------------------------------------------- attacks
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4112)")] // ProviderBudgetExceeded
+fn attack_open_over_provider_limit() {
+    let t = T::new();
+    t.owner_caps(&t.provider.clone(), USDC);
+    t.open(2 * USDC);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4112)")] // ProviderBudgetExceeded
+fn attack_top_up_over_provider_limit() {
+    let t = T::new();
+    t.owner_caps(&t.provider.clone(), 2 * USDC);
+    let ch = t.open(USDC);
+    t.top_up(&ch, 2 * USDC);
+}
+
+#[test]
+#[should_panic(expected = "Contract re-entry is not allowed")]
+fn attack_agent_lifts_its_own_provider_limit() {
+    let t = T::new();
+    let e = &t.e;
+    t.owner_caps(&t.provider.clone(), USDC);
+    let big = 100 * USDC;
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        call(
+            &t.guard.address,
+            "set_provider_limit",
+            &[sv(e, t.provider.clone()), sv(e, big), sv(e, t.agent_rule), sv(e, t.account.clone())],
+            &[],
+        ),
+    );
+    t.guard.set_provider_limit(&t.provider, &big, &t.agent_rule, &t.account);
+}
+
 
 #[test]
 #[should_panic(expected = "Error(Contract, #4104)")] // ProviderNotApproved

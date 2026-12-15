@@ -48,6 +48,20 @@ impl ChannelGuard {
         guard::set_daily_limit(e, daily_limit, context_rule_id, &smart_account)
     }
 
+    /// Owner only (through the smart account): a daily cap for one provider,
+    /// inside the daily budget. 0 removes it.
+    pub fn set_provider_limit(e: &Env, provider: Address, limit: i128, context_rule_id: u32, smart_account: Address) {
+        guard::set_provider_limit(e, &provider, limit, context_rule_id, &smart_account)
+    }
+
+    pub fn provider_limit(e: &Env, context_rule_id: u32, smart_account: Address, provider: Address) -> Option<i128> {
+        guard::provider_limit(e, context_rule_id, &smart_account, &provider)
+    }
+
+    pub fn provider_spent_today(e: &Env, context_rule_id: u32, smart_account: Address, provider: Address) -> i128 {
+        guard::provider_spent_today(e, context_rule_id, &smart_account, &provider)
+    }
+
     pub fn params(e: &Env, context_rule_id: u32, smart_account: Address) -> GuardParams {
         guard::get_params(e, context_rule_id, &smart_account)
     }

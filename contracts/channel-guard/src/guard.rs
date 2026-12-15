@@ -19,6 +19,9 @@
 //! 5. `channel.close_start()` / `channel.refund()` on a registered channel:
 //!    funds can only flow back to the smart account.
 //!
+//! Steps 1 and 3 charge two budgets: the rule's daily limit, and the
+//! provider's own daily limit when the owner set one (`set_provider_limit`).
+//!
 //! Why the existing policies are not enough: a recipient allowlist cannot
 //! cover a payment channel, because every session deploys a new channel
 //! contract whose address cannot be listed in advance. This policy approves
@@ -66,6 +69,8 @@ pub enum GuardError {
     UnexpectedTransfer = 4110,
     /// Install parameters are invalid.
     InvalidParams = 4111,
+    /// The deposit would exceed today's limit for this provider.
+    ProviderBudgetExceeded = 4112,
 }
 
 /// Install parameters, set by the human owner.
@@ -108,6 +113,10 @@ pub enum Key {
     Spend(Address, u32),
     Channel(Address, Address),
     Expected(Address),
+    /// Owner-set daily cap for one provider: (account, rule, provider) -> i128.
+    ProviderLimit(Address, u32, Address),
+    /// Today's deposits to one provider: (account, rule, provider) -> DaySpend.
+    ProviderSpend(Address, u32, Address),
 }
 
 /// Must match `DeploymentSaltPreimage` in the channel factory.
@@ -142,6 +151,17 @@ pub struct ProvidersChanged {
     pub smart_account: Address,
     pub context_rule_id: u32,
     pub providers: Vec<Address>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProviderLimitChanged {
+    #[topic]
+    pub smart_account: Address,
+    pub context_rule_id: u32,
+    pub provider: Address,
+    /// 0 means the provider has no limit of its own (only the rule's daily limit).
+    pub limit: i128,
 }
 
 #[contractevent]
@@ -206,6 +226,30 @@ fn charge(e: &Env, account: &Address, rule_id: u32, limit: i128, amount: i128) -
     total
 }
 
+/// Charges `amount` to today's spend with `provider` and enforces the owner's
+/// limit for it, if any. Always tracked, so a limit set later in the day counts
+/// what was already sent.
+fn charge_provider(e: &Env, account: &Address, rule_id: u32, provider: &Address, amount: i128) -> i128 {
+    let key = Key::ProviderSpend(account.clone(), rule_id, provider.clone());
+    let day = today(e);
+    let mut s: DaySpend = e.storage().persistent().get(&key).unwrap_or(DaySpend { day, spent: 0 });
+    if s.day != day {
+        s = DaySpend { day, spent: 0 };
+    }
+    let total = s
+        .spent
+        .checked_add(amount)
+        .unwrap_or_else(|| panic_with_error!(e, GuardError::ProviderBudgetExceeded));
+    let limit: Option<i128> = e.storage().persistent().get(&Key::ProviderLimit(account.clone(), rule_id, provider.clone()));
+    if limit.is_some_and(|l| total > l) {
+        panic_with_error!(e, GuardError::ProviderBudgetExceeded)
+    }
+    s.spent = total;
+    e.storage().persistent().set(&key, &s);
+    e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+    total
+}
+
 fn expect(e: &Env, account: &Address, channel: &Address, amount: i128, armed: bool) {
     let key = Key::Expected(account.clone());
     if e.storage().temporary().has(&key) {
@@ -263,6 +307,7 @@ pub fn enforce(
             panic_with_error!(e, GuardError::WaitTooLong)
         }
         let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
+        charge_provider(e, account, context_rule.id, &to, amount);
         let channel = channel_address(e, &p.factory, account, &salt);
         let key = Key::Channel(account.clone(), channel.clone());
         e.storage().persistent().set(&key, &to);
@@ -317,6 +362,12 @@ pub fn enforce(
     if *fn_name == Symbol::new(e, "top_up") {
         let amount: i128 = arg(e, args, 0);
         let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
+        let provider: Address = e
+            .storage()
+            .persistent()
+            .get(&Key::Channel(account.clone(), contract.clone()))
+            .unwrap_or_else(|| panic_with_error!(e, GuardError::UnknownChannel));
+        charge_provider(e, account, context_rule.id, &provider, amount);
         expect(e, account, contract, amount, true);
         TopUpApproved { smart_account: account.clone(), channel: contract.clone(), amount, spent_today: spent }
             .publish(e);
@@ -364,6 +415,37 @@ pub fn set_daily_limit(e: &Env, daily_limit: i128, rule_id: u32, account: &Addre
     validate(e, &p);
     e.storage().persistent().set(&Key::Params(account.clone(), rule_id), &p);
     DailyLimitChanged { smart_account: account.clone(), context_rule_id: rule_id, daily_limit }.publish(e);
+}
+
+/// Owner only: a daily cap for one provider, inside the rule's daily limit.
+/// `limit` 0 removes the cap.
+pub fn set_provider_limit(e: &Env, provider: &Address, limit: i128, rule_id: u32, account: &Address) {
+    account.require_auth();
+    params(e, account, rule_id); // installed?
+    if limit < 0 {
+        panic_with_error!(e, GuardError::InvalidParams)
+    }
+    let key = Key::ProviderLimit(account.clone(), rule_id, provider.clone());
+    if limit == 0 {
+        e.storage().persistent().remove(&key);
+    } else {
+        e.storage().persistent().set(&key, &limit);
+        e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+    }
+    ProviderLimitChanged { smart_account: account.clone(), context_rule_id: rule_id, provider: provider.clone(), limit }
+        .publish(e);
+}
+
+pub fn provider_limit(e: &Env, rule_id: u32, account: &Address, provider: &Address) -> Option<i128> {
+    e.storage().persistent().get(&Key::ProviderLimit(account.clone(), rule_id, provider.clone()))
+}
+
+pub fn provider_spent_today(e: &Env, rule_id: u32, account: &Address, provider: &Address) -> i128 {
+    let s: Option<DaySpend> = e.storage().persistent().get(&Key::ProviderSpend(account.clone(), rule_id, provider.clone()));
+    match s {
+        Some(s) if s.day == today(e) => s.spent,
+        _ => 0,
+    }
 }
 
 pub fn get_params(e: &Env, rule_id: u32, account: &Address) -> GuardParams {
