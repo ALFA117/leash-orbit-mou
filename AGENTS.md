@@ -17,13 +17,13 @@ For real model output, set `ANTHROPIC_API_KEY` (or run `ant auth login`); otherw
 
 | Command | What it does |
 |---|---|
-| `cargo test --workspace` | 44 contract tests, 16 of them for channel-guard (real auth entries, no `mock_all_auths`) |
-| `pnpm test` | 23 TypeScript tests: voucher binding, Pepe against a dishonest provider, the demo's Host/Origin rule, when the provider cashes, how errors are named |
+| `cargo test --workspace` | 50 contract tests, 22 of them for channel-guard (real auth entries, no `mock_all_auths`) |
+| `pnpm test` | 24 TypeScript tests: voucher binding, Pepe against a dishonest provider, the demo's Host/Origin rule, when the provider cashes, how errors are named |
 | `pnpm typecheck` | strict TypeScript |
 | `pnpm provider` | provider only, WebSocket on `PORT` (8787) |
 | `pnpm agent "prompt"` | Pepe asks the running provider and pays per token |
 | `pnpm reclaim` | Provider vanished: Pepe closes alone, waits 12 ledgers, takes the rest back |
-| `POST /api/limit?as=owner\|agent&usdc=N` | demo endpoint: the owner (or, refused, Pepe) sets the daily limit |
+| `POST /api/limit?as=owner\|agent&usdc=N[&scope=a\|b]` | demo endpoint: the owner (or, refused, Pepe) sets the daily limit, or with `scope` one provider's limit (0 removes it) |
 | `pnpm approve-provider` | The owner's key adds a provider to channel-guard (with no address it creates a second testnet provider) |
 | `pnpm attacks` | runs the 8 attacks against testnet (needs `pnpm provider` running) |
 | `./scripts/deploy-testnet.sh` | redeploys everything; writes `deployments/testnet.json` and `.env.testnet` |
@@ -41,4 +41,4 @@ For real model output, set `ANTHROPIC_API_KEY` (or run `ant auth login`); otherw
 
 - Never commit `.env.*` (keys) or `data/` (Pepe's channel keys, provider vouchers). Both are gitignored.
 - Amounts are i128 / bigint in USDC base units (7 decimals). Never use floats for money outside display.
-- The guard's error codes live in `contracts/channel-guard/src/guard.rs` (4100–4111); `src/demo/attacks.ts` maps them for display.
+- The guard's error codes live in `contracts/channel-guard/src/guard.rs` (4100–4112); `src/demo/attacks.ts` maps them for display.

@@ -1,6 +1,25 @@
 {
-  "recordedAt": "2026-12-14T19:10:27.363Z",
+  "recordedAt": "2026-12-15T03:11:32.651Z",
   "dep": {
+    "network": "testnet",
+    "rpcUrl": "https://soroban-testnet.stellar.org",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "channelWasmHash": "0fe19fcaa38ceeab17be98e61a676dfe62b71edfdec09fb2aa628b4fc8124f45",
+    "factory": "CAQ6CXNQ7MMZYLVAMPFABYJG3OJPNAIOWYIHGBXTLSRGDUV6OLLTARJN",
+    "ed25519Verifier": "CAKU4WEZK4UMM7HCJAIHDT4UYSF7JJJG2ADPWLNMLMSWLKANU7WXL472",
+    "channelGuard": "CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP",
+    "pepeAccount": "CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE",
+    "agentRuleId": 1,
+    "ownerRuleId": 0,
+    "provider": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
+    "ownerPublicKey": "70e2364c3a62b8e48503d320624e9d06cef72484553f7f7479031447247cc48d",
+    "agentPublicKey": "9e163f509d5ec5cb649fb701e7f28cdac016f7d9eb940d223f3f5b5515b09886",
+    "dailyLimit": "50000000",
+    "maxRefundWait": 120,
+    "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
+  },
+  "depV1": {
     "network": "testnet",
     "rpcUrl": "https://soroban-testnet.stellar.org",
     "networkPassphrase": "Test SDF Network ; September 2015",
@@ -126,6 +145,39 @@
       {
         "label": "The owner's key sets it back to 5 USDC",
         "hash": "836183e7c4bab6c1c91ff91a5d7810d6dc9ebf33ed6f401787a22309f75b3a80"
+      }
+    ]
+  },
+  "providerLimit": {
+    "date": "2026-12-14",
+    "agentTried": {
+      "provider": "B",
+      "limitUsdc": 100,
+      "blocked": true,
+      "by": "Soroban host: contract re-entry refused"
+    },
+    "blockedOpen": {
+      "provider": "B",
+      "depositUsdc": "0.5",
+      "limitUsdc": "0.4",
+      "by": "channel-guard #4112 ProviderBudgetExceeded"
+    },
+    "txs": [
+      {
+        "label": "The owner's key caps Provider B at 0.4 USDC a day (set_provider_limit)",
+        "hash": "15988527c7672e4a0927ee0c11203095f9807dcb9c23afeba3900bcf74ab5f75"
+      },
+      {
+        "label": "Provider A, with no cap of its own, still gets a 0.5 USDC channel",
+        "hash": "9c1a3eac8d84c164ce88737fa839bac1111eb39a2e74edf2e5721a007c86969d"
+      },
+      {
+        "label": "The owner removes the cap (0)",
+        "hash": "7158d845b5e120818b0af3d114f7459b0c656e10944d9cc2af51c86b2b36071d"
+      },
+      {
+        "label": "Now the same 0.5 USDC channel to Provider B opens",
+        "hash": "a4882bf78db2609268793e54be2bdc87eec3e905ad6d958497585fb0f4035c79"
       }
     ]
   },

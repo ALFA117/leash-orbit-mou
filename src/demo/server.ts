@@ -67,7 +67,22 @@ async function state(prov = providers[0]!) {
           st = null;
         }
       }
-      return { id: x.id, label: x.label, address: x.p.address, channel: pc?.channel ?? null, open: !!st && st.closeEffectiveAt === undefined && st.balance > 0n, paid: pc?.signed ?? "0" };
+      const who = [xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal(), new Address(x.p.address).toScVal()];
+      // Older channel-guard deployments have no per-provider limit: show none.
+      const [limit, spentToday] = await Promise.all([
+        a.sb.read(a.dep.channelGuard, "provider_limit", ...who).catch(() => null),
+        a.sb.read(a.dep.channelGuard, "provider_spent_today", ...who).catch(() => null),
+      ]);
+      return {
+        id: x.id,
+        label: x.label,
+        address: x.p.address,
+        channel: pc?.channel ?? null,
+        open: !!st && st.closeEffectiveAt === undefined && st.balance > 0n,
+        paid: pc?.signed ?? "0",
+        limit: limit ?? null,
+        spentToday: spentToday ?? null,
+      };
     }),
   );
   const params = (await a.sb.read(a.dep.channelGuard, "params", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as { daily_limit: bigint };
@@ -137,7 +152,8 @@ const http = createServer(async (req, res) => {
         });
         emit("done", r);
       } catch (e) {
-        emit("error", (e as Error).message);
+        const x = explain(e, a.dep.channelGuard);
+        emit("error", x.by.startsWith("channel-guard") ? `Blocked by ${x.by}` : (e as Error).message);
       } finally {
         busy = false;
         res.end();
@@ -160,24 +176,30 @@ const http = createServer(async (req, res) => {
         if (r.refundTx) recordTx("Pepe takes the rest back after the waiting period", r.refundTx);
         emit("done", r);
       } catch (e) {
-        emit("error", (e as Error).message);
+        const x = explain(e, a.dep.channelGuard);
+        emit("error", x.by.startsWith("channel-guard") ? `Blocked by ${x.by}` : (e as Error).message);
       } finally {
         busy = false;
         res.end();
       }
     } else if (req.method === "POST" && url.pathname === "/api/limit") {
-      // The owner (rule 0) changes the daily budget. The same call signed with Pepe's key must fail.
+      // The owner (rule 0) changes the daily budget, or one provider's share of it
+      // (?scope=a|b, 0 removes the cap). The same call signed with Pepe's key must fail.
       const usdc = Number(url.searchParams.get("usdc"));
-      if (!Number.isFinite(usdc) || usdc <= 0 || usdc > 100) return json(res, 400, { error: "the limit must be between 0 and 100 USDC" });
+      const scope = url.searchParams.get("scope");
+      const target = scope ? providers.find((x) => x.id === scope) : undefined;
+      if (scope && !target) return json(res, 400, { error: "unknown provider" });
+      const tooLow = target ? usdc < 0 : usdc <= 0;
+      if (!Number.isFinite(usdc) || tooLow || usdc > 100) return json(res, 400, { error: "the limit must be between 0 and 100 USDC" });
       const asOwner = url.searchParams.get("as") !== "agent";
-      const args = [
-        nativeToScVal(BigInt(Math.round(usdc * 1e7)), { type: "i128" }),
-        xdr.ScVal.scvU32(a.dep.agentRuleId),
-        new Address(a.dep.pepeAccount).toScVal(),
-      ];
+      const amount = nativeToScVal(BigInt(Math.round(usdc * 1e7)), { type: "i128" });
+      const rest = [xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal()];
+      const [fn, args, what] = target
+        ? ["set_provider_limit", [new Address(target.p.address).toScVal(), amount, ...rest], usdc ? `${target.label}'s daily limit to ${usdc} USDC` : `no limit of its own for ${target.label}`]
+        : ["set_daily_limit", [amount, ...rest], `the daily limit to ${usdc} USDC`];
       try {
-        const tx = await a.sb.invoke(a.dep.channelGuard, "set_daily_limit", args, asOwner ? a.owner : a.agent);
-        recordTx(`${asOwner ? "The owner" : "Pepe's key (!)"} sets the daily limit to ${usdc} USDC`, tx.hash);
+        const tx = await a.sb.invoke(a.dep.channelGuard, fn, args, asOwner ? a.owner : a.agent);
+        recordTx(`${asOwner ? "The owner" : "Pepe's key (!)"} sets ${what}`, tx.hash);
         json(res, 200, { ok: true, hash: tx.hash });
       } catch (e) {
         json(res, 200, { ok: false, ...explain(e, a.dep.channelGuard) });

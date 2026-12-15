@@ -1,5 +1,5 @@
 // Records a real run for the static landing page (site/).
-// Needs the demo server running (`pnpm demo`). Runs the 8 attacks against testnet
+// Needs the demo server running (`pnpm demo`). Runs every attack against testnet
 // and writes web/proof.json with their real results, the deployed contracts and
 // the recorded transactions. Nothing here is invented: every value comes from the
 // server or from deployments/testnet.json.
@@ -91,6 +91,21 @@ const ownerLimit = {
     }
   ]
 };
-const proof = { recordedAt: new Date().toISOString(), dep, run, reclaim, fairClose, providerB, ownerLimit, attacks };
+// A daily limit for one provider, inside the daily budget (channel-guard v2, 2026-12-14).
+const providerLimit = {
+  "date": "2026-12-14",
+  "agentTried": { "provider": "B", "limitUsdc": 100, "blocked": true, "by": "Soroban host: contract re-entry refused" },
+  "blockedOpen": { "provider": "B", "depositUsdc": "0.5", "limitUsdc": "0.4", "by": "channel-guard #4112 ProviderBudgetExceeded" },
+  "txs": [
+    { "label": "The owner's key caps Provider B at 0.4 USDC a day (set_provider_limit)", "hash": "15988527c7672e4a0927ee0c11203095f9807dcb9c23afeba3900bcf74ab5f75" },
+    { "label": "Provider A, with no cap of its own, still gets a 0.5 USDC channel", "hash": "9c1a3eac8d84c164ce88737fa839bac1111eb39a2e74edf2e5721a007c86969d" },
+    { "label": "The owner removes the cap (0)", "hash": "7158d845b5e120818b0af3d114f7459b0c656e10944d9cc2af51c86b2b36071d" },
+    { "label": "Now the same 0.5 USDC channel to Provider B opens", "hash": "a4882bf78db2609268793e54be2bdc87eec3e905ad6d958497585fb0f4035c79" }
+  ]
+};
+// run, reclaim, fairClose, providerB and ownerLimit were recorded on the first
+// deployment (channel-guard v1). Their transactions stay on testnet.
+const depV1 = JSON.parse(readFileSync(new URL("../deployments/testnet.v1.json", import.meta.url)));
+const proof = { recordedAt: new Date().toISOString(), dep, depV1, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, attacks };
 writeFileSync(new URL("../web/proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
 console.log(`wrote web/proof.json (${attacks.filter((a) => a.blocked).length}/${attacks.length} blocked)`);

@@ -53,6 +53,11 @@ test("a channel-guard error is named by its code", () => {
   assert.equal(explain(e, GUARD).by, "channel-guard #4105 BudgetExceeded");
 });
 
+test("a provider over its own daily limit is named (#4112)", () => {
+  const e = new SorobanError("HostError: Error(Auth, InvalidAction)", undefined, [{ contract: GUARD, code: 4112 }]);
+  assert.equal(explain(e, GUARD).by, "channel-guard #4112 ProviderBudgetExceeded");
+});
+
 test("the agent touching its own policy is reported as re-entry", () => {
   const e = new SorobanError("HostError: Error(Context, InvalidAction)", undefined, [], ["contract re-entry is not allowed"]);
   assert.equal(explain(e, GUARD).by, "Soroban host: contract re-entry refused");

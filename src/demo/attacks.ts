@@ -46,6 +46,8 @@ const GUARD_CODES: Record<number, string> = {
   4108: "WaitTooLong",
   4109: "UnknownChannel",
   4110: "UnexpectedTransfer",
+  4111: "InvalidParams",
+  4112: "ProviderBudgetExceeded",
 };
 
 export function explain(e: unknown, guard: string): { by: string; detail: string } {

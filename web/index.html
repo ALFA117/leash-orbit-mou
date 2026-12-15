@@ -231,6 +231,8 @@
   ul.list { list-style: none; padding: 0; margin: var(--s3) 0 0; }
   ul.list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: var(--s3) 0; border-top: 2px solid var(--ink); font-weight: 600; }
   ul.list li:first-child { border-top: 0; }
+  ul.list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  ul.list a { flex-shrink: 0; }
   ul.list a { font-family: var(--mono); white-space: nowrap; background: var(--accent-info); color: var(--on-accent); border: 2px solid var(--on-accent); border-radius: 6px; padding: 0 10px; min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
   ul.list a:hover { background: var(--accent-action); }
   footer { margin-top: 30px; display: flex; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; font: 14px/1.4 var(--mono); }
@@ -473,6 +475,9 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
         <h3 style="margin:20px 0 4px;font-size:18px">Who holds the leash?</h3>
         <p class="say" style="margin:0 0 8px;font-size:14px">Pepe's key tried to raise its own limit to <span id="s-ol-try">–</span> USDC: blocked (<span id="s-ol-by" class="mono">–</span>). The owner's key moved it and put it back:</p>
         <ul class="list" id="s-ol-txs"><li><span class="sk"></span></li></ul>
+        <h3 style="margin:20px 0 4px;font-size:18px">A limit for each provider</h3>
+        <p class="say" style="margin:0 0 8px;font-size:14px">The owner can also cap one provider's share of the day. With Provider B capped at <span id="s-pl-cap">–</span> USDC, Pepe's <span id="s-pl-dep">–</span> USDC channel to it was blocked (<span id="s-pl-by" class="mono">–</span>), while Provider A still got paid. Pepe's key tried to lift the cap to <span id="s-pl-try">–</span> USDC: blocked too.</p>
+        <ul class="list" id="s-pl-txs"><li><span class="sk"></span></li></ul>
       </div>
       <div data-live>
       <div class="gauge"><span style="font-weight:800">Spent today</span><b id="spent"><span class="sk"></span></b></div>
@@ -488,10 +493,15 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
       <p class="say" style="margin:8px 0 0;font-size:14px">Pepe closes alone. The provider gets 12 ledgers (about 1 min) to cash the last voucher, then the rest goes back to Pepe.</p>
       <div class="status" id="reclaim-status" role="status"></div>
       <h3 style="margin:20px 0 4px;font-size:18px">Who holds the leash?</h3>
-      <p class="say" style="margin:0 0 8px;font-size:14px">Only the owner's key can change the daily limit. Try the same change with Pepe's key.</p>
+      <p class="say" style="margin:0 0 8px;font-size:14px">Only the owner's key can change the limits: the whole day, or one provider's share of it. Try the same change with Pepe's key.</p>
       <form id="limit-form" novalidate>
-        <label class="f" for="limit-in">New daily limit (USDC)</label>
-        <input id="limit-in" class="mono" type="number" inputmode="decimal" min="0.5" max="100" step="0.5" value="5" aria-describedby="limit-err">
+        <div class="chips" id="scope-chips" role="group" aria-label="Which limit to change" style="margin:0 0 12px">
+          <button class="chip" type="button" data-s="" aria-pressed="true">Whole day</button>
+          <button class="chip" type="button" data-s="a" aria-pressed="false">Provider A</button>
+          <button class="chip" type="button" data-s="b" aria-pressed="false">Provider B</button>
+        </div>
+        <label class="f" for="limit-in" id="limit-label">New daily limit (USDC)</label>
+        <input id="limit-in" class="mono" type="number" inputmode="decimal" min="0.5" max="100" step="0.1" value="5" aria-describedby="limit-err">
         <p class="field-err" id="limit-err" role="alert"></p>
         <div class="row">
           <button class="btn" id="limit-owner" type="submit" data-as="owner"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>Set as owner</span></button>
@@ -622,12 +632,17 @@ let prov = "a";
 function renderProviders(list) {
   if (!list || list.length < 2) return;
   $("prov-pick").hidden = false;
+  const caps = () => list.forEach((x, i) => {
+    const el = $("prov-chips").children[i]?.querySelector(".cap");
+    if (el) el.textContent = x.limit != null ? ` · ${fmt(x.spentToday ?? 0)}/${fmt(x.limit)} today` : "";
+  });
+  queueMicrotask(caps);
   if ($("prov-chips").children.length === list.length) {
     [...$("prov-chips").children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.p === prov)));
     return;
   }
   $("prov-chips").innerHTML = list.map((x) =>
-    `<button class="chip" type="button" data-p="${x.id}" aria-pressed="${x.id === prov}">${x.label} <span class="mono" style="font-size:12px">${short(x.address)}</span></button>`).join("");
+    `<button class="chip" type="button" data-p="${x.id}" aria-pressed="${x.id === prov}">${x.label} <span class="mono" style="font-size:12px">${short(x.address)}</span><span class="mono cap" style="font-size:12px"></span></button>`).join("");
   $("prov-chips").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { prov = b.dataset.p; refresh(); }));
 }
 async function refresh() {
@@ -671,7 +686,7 @@ async function refresh() {
     ? s.txs.map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("")
     : "<li>None yet. Your first question opens a channel.</li>";
   const d = s.dep;
-  $("contracts").innerHTML = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]]
+  $("contracts").innerHTML = [["channel-guard v2 (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]]
     .map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
   wireAll();
 }
@@ -750,16 +765,28 @@ $("close").addEventListener("click", async () => {
 });
 
 /* ---------- owner: daily limit ---------- */
+let scope = "";
+const scopeName = () => (scope ? `Provider ${scope.toUpperCase()}` : "");
+$("scope-chips").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => {
+  scope = c.dataset.s;
+  $("scope-chips").querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", String(x === c)));
+  $("limit-label").textContent = scope ? `${scopeName()}'s daily limit (USDC, 0 removes it)` : "New daily limit (USDC)";
+  $("limit-in").min = scope ? "0" : "0.1";
+  $("limit-in").value = scope ? "0.4" : "5";
+  $("limit-err").textContent = ""; $("limit-in").removeAttribute("aria-invalid");
+}));
 async function setLimit(as) {
   const v = Number($("limit-in").value);
-  if (!(v > 0 && v <= 100)) { $("limit-err").textContent = "Enter a limit between 0.5 and 100 USDC."; $("limit-in").setAttribute("aria-invalid", "true"); $("limit-in").focus(); return; }
+  const okV = scope ? v >= 0 && v <= 100 : v > 0 && v <= 100;
+  if (!okV || $("limit-in").value === "") { $("limit-err").textContent = scope ? "Enter a limit from 0 to 100 USDC (0 removes it)." : "Enter a limit above 0 and up to 100 USDC."; $("limit-in").setAttribute("aria-invalid", "true"); $("limit-in").focus(); return; }
   $("limit-err").textContent = ""; $("limit-in").removeAttribute("aria-invalid");
   const btns = [$("limit-owner"), $("limit-agent")]; btns.forEach((b) => (b.disabled = true));
   setStatus($("limit-status"), `${icon("loader")}<span>Signing with ${as === "owner" ? "the owner's" : "Pepe's"} key and sending to testnet…</span>`);
   try {
-    const r = await fetch(`/api/limit?as=${as}&usdc=${v}`, { method: "POST" }).then((x) => x.json());
+    const r = await fetch(`/api/limit?as=${as}&usdc=${v}${scope ? "&scope=" + scope : ""}`, { method: "POST" }).then((x) => x.json());
     if (r.error) throw new Error(r.error);
-    if (r.ok) { setStatus($("limit-status"), `${icon("check")}<span>${as === "owner" ? "The owner" : "Pepe"} set the limit to ${v} USDC in ${link("tx", r.hash)}.</span>`); toast(`Daily limit is now ${v} USDC.`); }
+    const what = scope ? (v ? `${scopeName()}'s daily limit to ${v} USDC` : `no limit of its own for ${scopeName()}`) : `the daily limit to ${v} USDC`;
+    if (r.ok) { setStatus($("limit-status"), `${icon("check")}<span>${as === "owner" ? "The owner" : "Pepe"} set ${what} in ${link("tx", r.hash)}.</span>`); toast(scope ? `${scopeName()}: ${v ? "at most " + v + " USDC a day" : "no limit of its own"}.` : `Daily limit is now ${v} USDC.`); }
     else setStatus($("limit-status"), `${icon("shield")}<span>Blocked: ${r.by}. Pepe cannot loosen its own leash.</span>`);
   } catch (e) {
     setStatus($("limit-status"), `${icon("alert")}<span>${e.message}. Try again.</span>`, true);
@@ -848,6 +875,12 @@ async function renderStatic() {
     $("s-ol-try").textContent = p.ownerLimit.agentTried.limitUsdc; $("s-ol-by").textContent = p.ownerLimit.agentTried.by;
     txList("s-ol-txs", p.ownerLimit.txs);
   }
+  if (p.providerLimit) {
+    const pl = p.providerLimit;
+    $("s-pl-cap").textContent = pl.blockedOpen.limitUsdc; $("s-pl-dep").textContent = pl.blockedOpen.depositUsdc;
+    $("s-pl-by").textContent = pl.blockedOpen.by; $("s-pl-try").textContent = pl.agentTried.limitUsdc;
+    txList("s-pl-txs", pl.txs);
+  }
   if (p.providerB) {
     const b = p.providerB;
     $("s-pb-tokens").textContent = b.tokens; $("s-pb-before").textContent = b.budgetBefore; $("s-pb-after").textContent = b.budgetAfter;
@@ -873,8 +906,10 @@ async function renderStatic() {
   $("attacks").innerHTML = p.attacks.map((a, i) => atkCard(a, i, "div")).join("");
   p.attacks.forEach((a) => ($("atk-" + a.id).title = a.detail));
   $("txs").innerHTML = [...r.txs, ...r.more].map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
-  $("contracts").innerHTML = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]]
-    .map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
+  const rows = [["channel-guard v2 (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]];
+  // The first runs (payment, reclaim, fair close, Provider B, owner limit) used the v1 deployment.
+  if (p.depV1) rows.push(["channel-guard v1 (first runs)", p.depV1.channelGuard], ["Pepe's v1 account (first runs)", p.depV1.pepeAccount]);
+  $("contracts").innerHTML = rows.map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
   wireAll();
 }
 

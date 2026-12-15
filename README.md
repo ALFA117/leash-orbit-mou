@@ -24,7 +24,7 @@ Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testne
 
 | Piece | What it does |
 |---|---|
-| **channel-guard** (new, ours) | A policy for OpenZeppelin smart accounts. Inside `__check_auth`, it reads the whole authorization tree of `factory.open(...)`. It predicts the channel address the factory will deploy and checks the provider, token, refund wait and daily budget. Then it allows exactly one USDC transfer, of exactly that amount, into exactly that channel. It remembers which channels Pepe opened, so later `top_up`, `close_start` and `refund` calls on them work, and anything else is refused. |
+| **channel-guard** (new, ours) | A policy for OpenZeppelin smart accounts. Inside `__check_auth`, it reads the whole authorization tree of `factory.open(...)`. It predicts the channel address the factory will deploy and checks the provider, token, refund wait and daily budget, plus the owner's optional daily limit for that one provider. Then it allows exactly one USDC transfer, of exactly that amount, into exactly that channel. It remembers which channels Pepe opened, so later `top_up`, `close_start` and `refund` calls on them work, and anything else is refused. |
 | **Pepe's smart account** | OpenZeppelin `stellar-accounts` 0.8. Rule 0 belongs to the human owner (no limits). Rule 1 belongs to the agent key and has channel-guard attached. |
 | **Payment channels** | stellar-experimental's one-way channel and factory, moved to soroban-sdk 28. |
 | **Provider** | Streams LLM tokens over a WebSocket (Claude when credentials are present). It requires a signed voucher for every batch, verifies it locally in about a millisecond, and stops after 32 unpaid tokens. It cashes out by closing the channel with the best voucher. |
@@ -66,15 +66,15 @@ sequenceDiagram
 
 ## Proof on testnet
 
-Contracts (testnet):
+Contracts (testnet). The current deployment, v2, adds the per-provider limit. Everything recorded before the "A limit for each provider" rows ran on v1; those transactions stay on testnet.
 
-| Contract | ID |
-|---|---|
-| channel-guard (ours) | [`CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD) |
-| Pepe's smart account | [`CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z`](https://stellar.expert/explorer/testnet/contract/CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z) |
-| Channel factory | [`CCDIAJBC22TEE37OUSO5ZZ74CGC2LO7DE2ALX66PIFE4SCXFMKQDFMXO`](https://stellar.expert/explorer/testnet/contract/CCDIAJBC22TEE37OUSO5ZZ74CGC2LO7DE2ALX66PIFE4SCXFMKQDFMXO) |
-| Ed25519 verifier | [`CBOJU2HWKFE4KBTTNV57TCHY4YWWAOGV6RZXBXHQQVKKN6RT3TGTHJX2`](https://stellar.expert/explorer/testnet/contract/CBOJU2HWKFE4KBTTNV57TCHY4YWWAOGV6RZXBXHQQVKKN6RT3TGTHJX2) |
-| USDC (Circle testnet SAC) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
+| Contract | v2 (current) | v1 (first runs) |
+|---|---|---|
+| channel-guard (ours) | [`CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP`](https://stellar.expert/explorer/testnet/contract/CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP) | [`CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD) |
+| Pepe's smart account | [`CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE`](https://stellar.expert/explorer/testnet/contract/CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE) | [`CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z`](https://stellar.expert/explorer/testnet/contract/CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z) |
+| Channel factory | [`CAQ6CXNQ7MMZYLVAMPFABYJG3OJPNAIOWYIHGBXTLSRGDUV6OLLTARJN`](https://stellar.expert/explorer/testnet/contract/CAQ6CXNQ7MMZYLVAMPFABYJG3OJPNAIOWYIHGBXTLSRGDUV6OLLTARJN) | [`CCDIAJBC22TEE37OUSO5ZZ74CGC2LO7DE2ALX66PIFE4SCXFMKQDFMXO`](https://stellar.expert/explorer/testnet/contract/CCDIAJBC22TEE37OUSO5ZZ74CGC2LO7DE2ALX66PIFE4SCXFMKQDFMXO) |
+| Ed25519 verifier | [`CAKU4WEZK4UMM7HCJAIHDT4UYSF7JJJG2ADPWLNMLMSWLKANU7WXL472`](https://stellar.expert/explorer/testnet/contract/CAKU4WEZK4UMM7HCJAIHDT4UYSF7JJJG2ADPWLNMLMSWLKANU7WXL472) | [`CBOJU2HWKFE4KBTTNV57TCHY4YWWAOGV6RZXBXHQQVKKN6RT3TGTHJX2`](https://stellar.expert/explorer/testnet/contract/CBOJU2HWKFE4KBTTNV57TCHY4YWWAOGV6RZXBXHQQVKKN6RT3TGTHJX2) |
+| USDC (Circle testnet SAC) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) | same |
 
 One full cycle, as recorded:
 
@@ -96,6 +96,11 @@ Added during the submission period (2026-12-14):
 | Pepe closes alone while the provider is online: open [`dbc7de5f…`](https://stellar.expert/explorer/testnet/tx/dbc7de5fb77c16c561d3523137bb9b7f011ce744b2429365be96800a9aca82da), close_start [`1d564ca9…`](https://stellar.expert/explorer/testnet/tx/1d564ca97e9f9cb2dadae98869cc454c6ff3af774c63ec4192754af8984e23d9). Two ledgers later the provider's watcher cashes 0.012 USDC for 120 tokens and the same close returns 0.488 to Pepe | [`722af75c…`](https://stellar.expert/explorer/testnet/tx/722af75c6d85fa837d607d35b22b2f6beea30ddd94b8ecad870ebf427f142d66) |
 | Pepe's key tries to raise its own daily limit to 50 USDC | refused in simulation (contract re-entry), so no transaction |
 | The owner's key raises the limit to 6 USDC, then sets it back to 5 | [`bacde5f3…`](https://stellar.expert/explorer/testnet/tx/bacde5f31e16142cccda8c85db0265d930c1c41b950a2cc03388ddcd14d2933b), [`836183e7…`](https://stellar.expert/explorer/testnet/tx/836183e7c4bab6c1c91ff91a5d7810d6dc9ebf33ed6f401787a22309f75b3a80) |
+| A limit for each provider (v2): the owner's key caps Provider B at 0.4 USDC a day (`set_provider_limit`) | [`15988527…`](https://stellar.expert/explorer/testnet/tx/15988527c7672e4a0927ee0c11203095f9807dcb9c23afeba3900bcf74ab5f75) |
+| Pepe's 0.5 USDC channel to Provider B | refused in simulation with `#4112 ProviderBudgetExceeded`, so no transaction |
+| Provider A, with no cap of its own, still gets its 0.5 USDC channel | [`9c1a3eac…`](https://stellar.expert/explorer/testnet/tx/9c1a3eac8d84c164ce88737fa839bac1111eb39a2e74edf2e5721a007c86969d) |
+| Pepe's key tries to lift Provider B's cap to 100 USDC | refused in simulation (contract re-entry), so no transaction |
+| The owner removes the cap (0); the same channel to Provider B now opens | [`7158d845…`](https://stellar.expert/explorer/testnet/tx/7158d845b5e120818b0af3d114f7459b0c656e10944d9cc2af51c86b2b36071d), [`a4882bf7…`](https://stellar.expert/explorer/testnet/tx/a4882bf78db2609268793e54be2bdc87eec3e905ad6d958497585fb0f4035c79) |
 
 Other runs: first channel opened through the guard [`82f3c149…`](https://stellar.expert/explorer/testnet/tx/82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072); from the demo page, open [`17bb2e85…`](https://stellar.expert/explorer/testnet/tx/17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e), 162 tokens with 97 vouchers, then close [`fb74258b…`](https://stellar.expert/explorer/testnet/tx/fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e).
 
@@ -128,7 +133,7 @@ We tested this from a clean clone on 2026-12-14. One command deployed a new acco
 
 **Fair close.** Each provider watches the channels it holds vouchers for. When Pepe starts a close, the provider cashes the last voucher during the 12-ledger window. The same call sends Pepe the rest, so nobody waits and nobody loses money.
 
-**Owner controls.** On the demo page, "Who holds the leash?" changes the daily limit with the owner's key (`set_daily_limit`). "Try as Pepe" sends the same call signed with the agent key, and it is refused.
+**Owner controls.** On the demo page, "Who holds the leash?" changes the daily limit with the owner's key (`set_daily_limit`), or one provider's share of it (`set_provider_limit`, 0 removes the cap). The provider picker shows each cap as "spent/limit today". "Try as Pepe" sends the same call signed with the agent key, and it is refused. An open over a provider's cap fails with `#4112 ProviderBudgetExceeded`, even when the daily budget still has room.
 
 **A second provider.** `pnpm approve-provider` creates a second testnet provider and has the **owner's** key add it to channel-guard. The demo page then shows a picker: Pepe can pay either one, and one daily budget covers both.
 
@@ -136,7 +141,7 @@ We tested this from a clean clone on 2026-12-14. One command deployed a new acco
 
 **Landing page.** `node scripts/record-proof.mjs` runs the 8 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
-More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (44, including 16 for channel-guard with real auth entries) and `pnpm test` (23).
+More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (50, including 22 for channel-guard with real auth entries) and `pnpm test` (24).
 
 ## Honest notes
 
@@ -204,6 +209,8 @@ States never rely on color alone: every state also has an SVG icon and text.
 
 ## FIX_NOTES
 
+- Long labels in the proof lists pushed the transaction chip out of its card at 320 px. The label now wraps and the chip keeps its size.
+- When channel-guard refused an open (for example `#4112`), the demo page showed the raw host error. It now names the guard error, the same way the attack cards do.
 - `ant auth login` alone did not switch the provider to Claude: the code looked only at environment variables. It now also finds the saved profile (`hasClaudeCredentials`, tested).
 - `run.sh` stopped with "missing: cargo" when rustup's `~/.cargo/bin` was not on PATH. Both scripts now add it, and only the first run, which deploys, asks for Rust and the Stellar CLI.
 - A fresh deployment now approves the second provider itself. It moves the old `data/` folder aside, because channels saved for an earlier deployment belong to another account.
