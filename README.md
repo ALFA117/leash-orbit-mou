@@ -24,7 +24,7 @@ Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testne
 
 - **People who run agents that buy inference, data or API calls.** They want to give an agent money and go to sleep. The most a stolen key can lock up in a day is the daily budget, and only in channels to providers they chose.
 - **Providers that sell by usage.** They get paid while they stream, need no accounts or card details, and risk at most 32 unpaid tokens per request.
-- **Stellar developers.** channel-guard is a separate policy contract for any OpenZeppelin smart account, not tied to our demo or to AI.
+- **Stellar developers.** channel-guard is a separate policy contract for any OpenZeppelin smart account, not tied to our demo or to AI. [How to use it in your account](docs/USE-CHANNEL-GUARD.md).
 
 When not to use it: for a single purchase, a normal payment is simpler, because a channel costs two transactions. We have not tested this with paying customers yet.
 
@@ -90,7 +90,7 @@ channel-guard cannot be upgraded in place, so each version is a new deployment w
 |---|---|---|---|
 | v1 | [`CDZX7P…BZXD`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD) | [`CCCMMY…6A3Z`](https://stellar.expert/explorer/testnet/contract/CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z) | the full cycle, Provider B, reclaim, fair close, the daily limit |
 | v2 | [`CBDU66…33ZP`](https://stellar.expert/explorer/testnet/contract/CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP) | [`CANCCR…LHBE`](https://stellar.expert/explorer/testnet/contract/CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE) | the limit for each provider |
-| v3 | [`CCPOFG…QLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) | [`CAOWSL…7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) | the removed provider, the current attack run and the video |
+| v3 | [`CCPOFG…QLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) | [`CAOWSL…7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) | the removed provider, the emergency stop, the current attack run and the video |
 
 One full cycle, as recorded:
 
@@ -120,6 +120,10 @@ Added during the submission period (2026-12-14):
 | Removed provider (v3, `pnpm prove-revoke`): Pepe opens a 0.1 USDC channel to Provider B, then the owner removes Provider B | [`3de37e28…`](https://stellar.expert/explorer/testnet/tx/3de37e28accdf31a5b64bbf2d80cddf2656056af33ad4b884efa382829a69300), [`0de6d369…`](https://stellar.expert/explorer/testnet/tx/0de6d3691c041f4a5368c1ef3b7305a1542852704cb524081900b064577441d9) |
 | Pepe's key tries to top up that channel | refused in simulation with `#4104 ProviderNotApproved`, so no transaction |
 | Pepe closes it alone and takes the 0.1 USDC back; the owner approves Provider B again | [`9b90f9e1…`](https://stellar.expert/explorer/testnet/tx/9b90f9e1e12543a05c7b03527196b6f5cac10062f9b8f2c77c1eb1bc5f7c4671), [`2f21318e…`](https://stellar.expert/explorer/testnet/tx/2f21318e7520ae7f919bc129fb396680b4cc956f2dfe6e0e77ace33ac79d3d37), [`20087665…`](https://stellar.expert/explorer/testnet/tx/2008766502cf4d6354818cecd9691f00acfb18683708c3af5fd588e9dec88128) |
+| Emergency stop (v3): the owner freezes Pepe | [`828d6237…`](https://stellar.expert/explorer/testnet/tx/828d623721ebb0c7d27448725aa890b1c2f1c43db5ddea688c4fd1871de63849) |
+| While frozen, Pepe's key tries a new channel, and tries to unfreeze itself | both refused in simulation (`#4104`, contract re-entry), so no transaction |
+| Still frozen, Pepe closes its open channel: 0.008 USDC to Provider A, 0.492 back to Pepe | [`90e579b3…`](https://stellar.expert/explorer/testnet/tx/90e579b3e1c69f0ac11e7ff0269cde38a777c8cb4fb9b03df21e42700ede69e8), [`4b404fb7…`](https://stellar.expert/explorer/testnet/tx/4b404fb7c878a50bcef799e5ae31b60518fa597cd5651459c30c0e7409033b5d) |
+| The owner unfreezes Pepe, and it opens a channel again | [`26b04f0c…`](https://stellar.expert/explorer/testnet/tx/26b04f0c1166880cd33dfbf0a8ecf49316c1baf8b1c8f19ab51da3edd4336d74), [`ad71c2fb…`](https://stellar.expert/explorer/testnet/tx/ad71c2fba128f130a2393203dfef8a4e29efa40c20d6d0bb42f7226b462d4c00) |
 
 Other runs: first channel opened through the guard [`82f3c149…`](https://stellar.expert/explorer/testnet/tx/82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072); from the demo page, open [`17bb2e85…`](https://stellar.expert/explorer/testnet/tx/17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e), 162 tokens with 97 vouchers, then close [`fb74258b…`](https://stellar.expert/explorer/testnet/tx/fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e).
 
@@ -154,13 +158,15 @@ We tested this from a clean clone on 2026-12-14. One command deployed a new acco
 
 **Owner controls.** On the demo page, "Who holds the leash?" changes the daily limit with the owner's key (`set_daily_limit`), or one provider's share of it (`set_provider_limit`, 0 removes the cap). The provider picker shows each cap as "spent/limit today". "Try as Pepe" sends the same call signed with the agent key, and it is refused. An open over a provider's cap fails with `#4112 ProviderBudgetExceeded`, even when the daily budget still has room.
 
+**Emergency stop.** "Freeze Pepe" on the demo page, or `pnpm freeze`, empties the list of approved providers with the owner's key. Pepe can then open no channel and add no money to one, but it can still close channels and get its money back. `pnpm unfreeze` approves the same providers again, and the limits do not change. Money already in an open channel stays spendable until it closes, so follow a freeze with `pnpm reclaim`.
+
 **A second provider.** `pnpm approve-provider` creates a second testnet provider and has the **owner's** key add it to channel-guard. The demo page then shows a picker: Pepe can pay either one, and one daily budget covers both.
 
 **Provider vanished?** `pnpm reclaim` (or the "Reclaim" button on the demo page) gets Pepe's money back without the provider's help. Pepe starts the close and the provider gets 12 ledgers, about a minute, to cash Pepe's last voucher. Then Pepe takes back the rest. channel-guard allows both calls only on channels it saw Pepe open. A recorded run is on the landing page.
 
 **Landing page.** `node scripts/record-proof.mjs` runs the 8 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
-More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (52, including 24 for channel-guard with real auth entries) and `pnpm test` (24).
+More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (56, including 28 for channel-guard with real auth entries) and `pnpm test` (26).
 
 ## Honest notes
 

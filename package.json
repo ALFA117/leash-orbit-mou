@@ -17,6 +17,8 @@
     "attacks": "tsx src/demo/attacks-cli.ts",
     "reclaim": "tsx src/agent/reclaim-cli.ts",
     "approve-provider": "tsx src/owner/approve-provider.ts",
+    "freeze": "tsx src/owner/freeze-cli.ts on",
+    "unfreeze": "tsx src/owner/freeze-cli.ts off",
     "prove-revoke": "tsx src/owner/prove-revoke.ts"
   },
   "dependencies": {

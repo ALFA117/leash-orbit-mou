@@ -1,4 +1,5 @@
 /** Pure decisions behind the demo's safety: who may call the server, when the provider cashes, how errors are named. */
+import { restoreList } from "../src/owner/freeze.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sameSite } from "../src/lib/same-site.ts";
@@ -80,4 +81,15 @@ test("Claude is used with an API key or an `ant auth login` profile, else the la
   mkdirSync(join(empty, "credentials"));
   writeFileSync(join(empty, "credentials", "default.json"), "{}");
   assert.equal(hasClaudeCredentials({ ANTHROPIC_CONFIG_DIR: empty }, empty), true);
+});
+
+test("unfreezing approves again exactly the providers that were approved", () => {
+  const saved = { account: "CPEPE", providers: ["GA", "GX"] };
+  assert.deepEqual(restoreList(saved, "CPEPE", ["GA", "GB"]), ["GA", "GX"]);
+});
+
+test("a list saved for another deployment is ignored when unfreezing", () => {
+  const saved = { account: "COLD", providers: ["GEVIL"] };
+  assert.deepEqual(restoreList(saved, "CPEPE", ["GA", "GB"]), ["GA", "GB"]);
+  assert.deepEqual(restoreList(undefined, "CPEPE", ["GA"]), ["GA"]);
 });

@@ -13,6 +13,7 @@ import { readChannel } from "../lib/channel.ts";
 import { Provider } from "../provider/provider.ts";
 import { Pepe } from "../agent/pepe.ts";
 import { ATTACKS, explain } from "./attacks.ts";
+import { freeze, unfreeze } from "../owner/freeze.ts";
 import { sameSite as isSameSite } from "../lib/same-site.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -85,10 +86,11 @@ async function state(prov = providers[0]!) {
       };
     }),
   );
-  const params = (await a.sb.read(a.dep.channelGuard, "params", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as { daily_limit: bigint };
+  const params = (await a.sb.read(a.dep.channelGuard, "params", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as { daily_limit: bigint; providers: string[] };
   return {
     dep: a.dep,
     dailyLimit: params.daily_limit,
+    frozen: params.providers.length === 0,
     providers: list,
     llm: provider.llm.name,
     pepeBalance: balance,
@@ -201,6 +203,18 @@ const http = createServer(async (req, res) => {
         const tx = await a.sb.invoke(a.dep.channelGuard, fn, args, asOwner ? a.owner : a.agent);
         recordTx(`${asOwner ? "The owner" : "Pepe's key (!)"} sets ${what}`, tx.hash);
         json(res, 200, { ok: true, hash: tx.hash });
+      } catch (e) {
+        json(res, 200, { ok: false, ...explain(e, a.dep.channelGuard) });
+      }
+    } else if (req.method === "POST" && url.pathname === "/api/freeze") {
+      // The owner's emergency stop (?on=1|0). ?as=agent shows Pepe's key failing to lift it.
+      const on = url.searchParams.get("on") === "1";
+      const asOwner = url.searchParams.get("as") !== "agent";
+      if (on && !asOwner) return json(res, 400, { error: "only unfreezing can be tried as Pepe" });
+      try {
+        const tx = on ? await freeze(a) : await unfreeze(a, asOwner ? a.owner : a.agent);
+        if (tx) recordTx(`${asOwner ? "The owner" : "Pepe's key (!)"} ${on ? "freezes" : "unfreezes"} Pepe`, tx.hash);
+        json(res, 200, { ok: true, hash: tx?.hash ?? null });
       } catch (e) {
         json(res, 200, { ok: false, ...explain(e, a.dep.channelGuard) });
       }

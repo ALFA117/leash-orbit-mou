@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-15T03:39:37.447Z",
+  "recordedAt": "2026-12-15T03:55:47.392Z",
   "dep": {
     "network": "testnet",
     "rpcUrl": "https://soroban-testnet.stellar.org",
@@ -223,6 +223,33 @@
       {
         "label": "The owner approves Provider B again",
         "hash": "2008766502cf4d6354818cecd9691f00acfb18683708c3af5fd588e9dec88128"
+      }
+    ]
+  },
+  "freeze": {
+    "date": "2026-12-14",
+    "openBlockedBy": "channel-guard #4104 ProviderNotApproved",
+    "unfreezeAsPepe": "Soroban host: contract re-entry refused",
+    "txs": [
+      {
+        "label": "The owner freezes Pepe (set_providers with an empty list)",
+        "hash": "828d623721ebb0c7d27448725aa890b1c2f1c43db5ddea688c4fd1871de63849"
+      },
+      {
+        "label": "Still frozen, Pepe starts closing its open channel",
+        "hash": "90e579b3e1c69f0ac11e7ff0269cde38a777c8cb4fb9b03df21e42700ede69e8"
+      },
+      {
+        "label": "Provider A cashes 0.008 USDC; the same close returns 0.492 to Pepe",
+        "hash": "4b404fb7c878a50bcef799e5ae31b60518fa597cd5651459c30c0e7409033b5d"
+      },
+      {
+        "label": "The owner unfreezes Pepe",
+        "hash": "26b04f0c1166880cd33dfbf0a8ecf49316c1baf8b1c8f19ab51da3edd4336d74"
+      },
+      {
+        "label": "Pepe opens a channel to Provider A again",
+        "hash": "ad71c2fba128f130a2393203dfef8a4e29efa40c20d6d0bb42f7226b462d4c00"
       }
     ]
   },

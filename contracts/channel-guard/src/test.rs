@@ -280,6 +280,27 @@ fn budget_resets_the_next_day() {
     assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), LIMIT);
 }
 
+/// One deployed channel-guard serves many accounts: budgets and channels are per account.
+#[test]
+fn accounts_sharing_one_guard_do_not_share_budgets() {
+    let mut t = T::new();
+    let first = t.account.clone();
+    let ch = t.open(LIMIT);
+
+    let second = t.e.register(
+        MultisigContract,
+        (vec![&t.e, t.owner.clone()], t.agent.clone(), t.guard.address.clone(), t.guard.params(&t.agent_rule, &first)),
+    );
+    t.e.mock_all_auths();
+    StellarAssetClient::new(&t.e, &t.token.address).mint(&second, &(10 * USDC));
+    t.account = second.clone();
+    t.open(2 * USDC);
+
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &first), LIMIT);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &second), 2 * USDC);
+    assert_eq!(t.guard.channel_provider(&second, &ch), None);
+}
+
 #[test]
 fn owner_can_approve_a_new_provider() {
     let t = T::new();
@@ -371,6 +392,58 @@ impl T {
         );
         self.guard.set_providers(&providers, &self.agent_rule, &self.account);
     }
+}
+
+impl T {
+    /// The owner's emergency stop is an empty allowlist; unfreezing restores it.
+    fn owner_sets(&self, providers: Vec<Address>) {
+        let e = &self.e;
+        self.authorize(
+            &self.owner,
+            0,
+            call(&self.guard.address, "set_providers", &[sv(e, providers.clone()), sv(e, self.agent_rule), sv(e, self.account.clone())], &[]),
+        );
+        self.guard.set_providers(&providers, &self.agent_rule, &self.account);
+    }
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4104)")] // ProviderNotApproved
+fn attack_open_while_frozen() {
+    let t = T::new();
+    t.owner_sets(Vec::new(&t.e));
+    t.open(USDC);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4104)")] // ProviderNotApproved
+fn attack_top_up_while_frozen() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    t.owner_sets(Vec::new(&t.e));
+    t.top_up(&ch, USDC);
+}
+
+/// Freezing keeps today's spend and the provider's cap, and never traps money.
+#[test]
+fn frozen_agent_recovers_funds_and_unfreezing_keeps_the_limits() {
+    let t = T::new();
+    t.owner_caps(&t.provider.clone(), 2 * USDC);
+    let ch = t.open(USDC);
+    t.owner_sets(Vec::new(&t.e));
+    let before = t.balance(&t.account);
+    let c = channel::Client::new(&t.e, &ch);
+    t.authorize(&t.agent, t.agent_rule, call(&ch, "close_start", &[], &[]));
+    c.close_start();
+    t.e.ledger().set_sequence_number(t.e.ledger().sequence() + 11);
+    t.authorize(&t.agent, t.agent_rule, call(&ch, "refund", &[], &[]));
+    c.refund();
+    assert_eq!(t.balance(&t.account), before + USDC);
+
+    t.owner_sets(vec![&t.e, t.provider.clone()]);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), USDC);
+    assert_eq!(t.guard.provider_limit(&t.agent_rule, &t.account, &t.provider), Some(2 * USDC));
+    t.open(USDC);
 }
 
 /// A channel opened before the owner removed its provider takes no new money.

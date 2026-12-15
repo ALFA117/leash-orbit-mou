@@ -143,6 +143,7 @@
     border-radius: var(--radius); background: var(--card); color: var(--ink); font: 800 16px/1 var(--sans); cursor: pointer; box-shadow: var(--sh-sm);
     transition: box-shadow var(--t) ease-out, background-color var(--t); text-decoration: none; text-transform: uppercase; letter-spacing: .01em; }
   .btn.primary { background: var(--accent-action); color: var(--on-accent); border-color: var(--on-accent); min-height: 64px; padding: 0 28px; font-size: 20px; box-shadow: var(--sh); }
+  .btn[hidden] { display: none; }
   .btn.danger { background: var(--accent-error); color: var(--on-accent); border-color: var(--on-accent); }
   .btn:hover:not(:disabled), .icon-btn:hover { box-shadow: 6px 6px 0 0 var(--shadow-c); }
   .btn.primary:hover:not(:disabled) { box-shadow: 9px 9px 0 0 var(--shadow-c); }
@@ -453,7 +454,7 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
       <h2 id="t-leash">The leash</h2>
       <p class="say">Rules in Pepe's account, checked on-chain by channel-guard.</p>
       <ul class="rules">
-        <li><svg class="i" aria-hidden="true"><use href="#i-user"/></svg>Only approved providers</li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-user"/></svg><span id="prov-li">Only approved providers</span></li>
         <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><span><span id="limit-li">5</span> USDC a day, max</span></li>
         <li><svg class="i" aria-hidden="true"><use href="#i-route"/></svg>Money only into channels</li>
         <li><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Refund wait ≤ 10 minutes</li>
@@ -482,6 +483,9 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
         <h3 style="margin:20px 0 4px;font-size:18px">Removing a provider stops the money</h3>
         <p class="say" style="margin:0 0 8px;font-size:14px">Pepe had an open channel with Provider B when the owner removed it. Pepe's key then tried to add money to that channel: blocked (<span id="s-rv-by" class="mono">–</span>). Pepe could still take its own money back.</p>
         <ul class="list" id="s-rv-txs"><li><span class="sk"></span></li></ul>
+        <h3 style="margin:20px 0 4px;font-size:18px">Emergency stop</h3>
+        <p class="say" style="margin:0 0 8px;font-size:14px">The owner froze Pepe. A new channel was blocked (<span id="s-fz-by" class="mono">–</span>), and Pepe's key could not lift the freeze. Pepe still got its money back. What was already in the open channel stayed spendable until it closed.</p>
+        <ul class="list" id="s-fz-txs"><li><span class="sk"></span></li></ul>
       </div>
       <div data-live>
       <div class="gauge"><span style="font-weight:800">Spent today</span><b id="spent"><span class="sk"></span></b></div>
@@ -513,6 +517,13 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
         </div>
       </form>
       <div class="status" id="limit-status" role="status"></div>
+      <h3 style="margin:20px 0 4px;font-size:18px">Emergency stop</h3>
+      <p class="say" style="margin:0 0 8px;font-size:14px" id="freeze-say">Think Pepe's key was stolen? The owner freezes it: no new channels and no new money into open ones. Pepe can still take its money back.</p>
+      <div class="row">
+        <button class="btn danger" id="freeze" type="button"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg><span>Freeze Pepe</span></button>
+        <button class="btn" id="unfreeze-agent" type="button" hidden><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>Try as Pepe</span></button>
+      </div>
+      <div class="status" id="freeze-status" role="status"></div>
       </div>
     </section>
 
@@ -649,6 +660,7 @@ function renderProviders(list) {
     `<button class="chip" type="button" data-p="${x.id}" aria-pressed="${x.id === prov}">${x.label} <span class="mono" style="font-size:12px">${short(x.address)}</span><span class="mono cap" style="font-size:12px"></span></button>`).join("");
   $("prov-chips").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { prov = b.dataset.p; refresh(); }));
 }
+let frozen = false;
 async function refresh() {
   let s;
   try {
@@ -661,6 +673,15 @@ async function refresh() {
     return;
   }
   renderProviders(s.providers);
+  frozen = !!s.frozen;
+  $("freeze").classList.toggle("danger", !frozen);
+  $("freeze").querySelector("span").textContent = frozen ? "Unfreeze" : "Freeze Pepe";
+  $("freeze").querySelector("use").setAttribute("href", frozen ? "#i-check" : "#i-x");
+  $("unfreeze-agent").hidden = !frozen;
+  $("freeze-say").textContent = frozen
+    ? "Pepe is frozen: no provider is approved. Money already in an open channel stays spendable until you close it with Reclaim."
+    : "Think Pepe's key was stolen? The owner freezes it: no new channels and no new money into open ones. Pepe can still take its money back.";
+  $("prov-li").textContent = frozen ? "Frozen: no provider approved" : "Only approved providers";
   const mock = /^mock/.test(s.llm);
   $("model").textContent = mock ? "mock text (no Claude key)" : s.llm.replace(/^claude:/, "");
   $("model-pill").classList.toggle("warn", mock);
@@ -800,6 +821,25 @@ $("limit-form").addEventListener("submit", (e) => { e.preventDefault(); setLimit
 $("limit-agent").addEventListener("click", () => setLimit("agent"));
 $("limit-in").addEventListener("input", () => { $("limit-err").textContent = ""; $("limit-in").removeAttribute("aria-invalid"); });
 
+/* ---------- owner: emergency stop ---------- */
+async function setFrozen(on, as) {
+  const btns = [$("freeze"), $("unfreeze-agent")]; btns.forEach((b) => (b.disabled = true));
+  setStatus($("freeze-status"), `${icon("loader")}<span>Signing with ${as === "owner" ? "the owner's" : "Pepe's"} key and sending to testnet…</span>`);
+  try {
+    const r = await fetch(`/api/freeze?on=${on ? 1 : 0}&as=${as}`, { method: "POST" }).then((x) => x.json());
+    if (r.error) throw new Error(r.error);
+    if (!r.ok) setStatus($("freeze-status"), `${icon("shield")}<span>Blocked: ${r.by}. ${as === "agent" ? "Pepe cannot unfreeze itself." : "Try again."}</span>`, as === "owner");
+    else {
+      setStatus($("freeze-status"), `${icon("check")}<span>${on ? "Pepe is frozen" : "Pepe can pay again"}${r.hash ? " in " + link("tx", r.hash) : ""}.</span>`);
+      toast(on ? "Pepe is frozen." : "Pepe can pay again. The limits did not change.");
+    }
+  } catch (e) {
+    setStatus($("freeze-status"), `${icon("alert")}<span>${e.message}. Try again.</span>`, true);
+  } finally { await refresh(); btns.forEach((b) => (b.disabled = false)); }
+}
+$("freeze").addEventListener("click", () => setFrozen(!frozen, "owner"));
+$("unfreeze-agent").addEventListener("click", () => setFrozen(false, "agent"));
+
 /* ---------- reclaim: provider vanished ---------- */
 $("reclaim").addEventListener("click", () => {
   const b = $("reclaim"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
@@ -879,6 +919,7 @@ async function renderStatic() {
     $("s-ol-try").textContent = p.ownerLimit.agentTried.limitUsdc; $("s-ol-by").textContent = p.ownerLimit.agentTried.by;
     txList("s-ol-txs", p.ownerLimit.txs);
   }
+  if (p.freeze) { $("s-fz-by").textContent = p.freeze.openBlockedBy; txList("s-fz-txs", p.freeze.txs); }
   if (p.revoke) { $("s-rv-by").textContent = p.revoke.topUpBlockedBy; txList("s-rv-txs", p.revoke.txs); }
   if (p.providerLimit) {
     const pl = p.providerLimit;
