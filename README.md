@@ -6,15 +6,15 @@ Pepe is an AI agent that buys AI inference and pays for every token as it stream
 
 Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testnet today.
 
-**Demo video (2:18): [docs/demo.mp4](docs/demo.mp4)**, an uncut screen recording of the live demo on testnet.
+**Demo video (2:46): [docs/demo.mp4](docs/demo.mp4)**, an uncut screen recording of the live demo on testnet.
 
 **Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count with stellar.expert links, and the 8 attacks with the errors they really returned. A blocked attack never reaches the ledger, so it has no link. The live demo signs with testnet keys, so it runs on your machine with the command below.
 
-## Check it in 5 minutes
+## Check it in 6 minutes
 
 | Time | Do this | You see |
 |---|---|---|
-| 2 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
+| 3 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
 | 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 38 tests, including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
@@ -213,7 +213,7 @@ The tests add attacks that need no chain: a provider that claims more than it de
 
 It needs Node 22.12+ with pnpm. The first run also needs Stellar CLI 30+ and Rust with `wasm32v1-none`, because it deploys your own copy of every contract to testnet: friendbot funds the identities, USDC comes from a swap on the testnet DEX, Pepe's account gets 10 USDC, and the owner approves a second provider. Later runs only start the demo at http://localhost:8787. For real model output, run `ant auth login` or set `ANTHROPIC_API_KEY`. Without them the provider uses a mock LLM and labels it in every answer.
 
-We tested this from a clean clone on 2026-12-14. One command deployed a new account ([`CCPCGEZQ…`](https://stellar.expert/explorer/testnet/contract/CCPCGEZQSXP3X7QIB7U6LCTXJIGNLNJS4Q5BPOIH547MKULB7QDAA2CJ)), had the owner approve the second provider ([`e532f247…`](https://stellar.expert/explorer/testnet/tx/e532f2475ae70ef1614e999a9297430e19a7f2e5ea296fd62affaca7c05c7dba)), paid Provider B 40 tokens with 26 vouchers, and blocked attack 01 with `#4104`.
+We tested v4 from a clean clone on 2026-12-14. One command deployed a new account ([`CCXG67RO…`](https://stellar.expert/explorer/testnet/contract/CCXG67RO35WXYRK2VL42SKP52QTYBBU4BNBTRNZTYZEPNPVNCUHBMIUS)), had the owner approve the second provider ([`db7ad405…`](https://stellar.expert/explorer/testnet/tx/db7ad405ed4cbf301b9d00245c6bdc719078d3b0458e163a3074c556ab5ec309)), paid Provider B 40 tokens with 26 vouchers, and blocked attack 01 with `#4104`.
 
 **Fair close.** Each provider watches the channels it holds vouchers for. When Pepe starts a close, the provider cashes the last voucher during the 12-ledger window. The same call sends Pepe the rest, so nobody waits and nobody loses money.
 

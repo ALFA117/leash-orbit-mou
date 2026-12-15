@@ -1,20 +1,20 @@
 {
-  "recordedAt": "2026-12-15T03:55:47.392Z",
+  "recordedAt": "2026-12-15T04:23:30.912Z",
   "dep": {
     "network": "testnet",
     "rpcUrl": "https://soroban-testnet.stellar.org",
     "networkPassphrase": "Test SDF Network ; September 2015",
     "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     "channelWasmHash": "0fe19fcaa38ceeab17be98e61a676dfe62b71edfdec09fb2aa628b4fc8124f45",
-    "factory": "CCHO5XNHUTQNIFMS6JQP2BF77EFDKUKPJISM7WENDODEVP7J23SK3MFY",
-    "ed25519Verifier": "CA64COY5PRZRDGHSCDJGUGN5TD2QBISRRWM23MRG7QEY2RBY3YCV3GTW",
-    "channelGuard": "CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT",
-    "pepeAccount": "CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR",
+    "factory": "CA4J34YJJZSJMRPRE6YCDGTTZ73WENEEGFMIITYHRG6TIEZ3D5D24DEF",
+    "ed25519Verifier": "CABERC54V42NN56D42K6O3AU42PM5SVWNCCEAHFKDPICYXHISIZZCYZ4",
+    "channelGuard": "CB7XM6RBV7XFTNJU77RLPRVJOFST2MKDP2N74NADK2R2ELMKRIKP6K54",
+    "pepeAccount": "CDTPMHO3SDJA2V2A2GNVX4AJKA56Y4OUTQVSQF7MC5KM4HU2WRJA3RUH",
     "agentRuleId": 1,
     "ownerRuleId": 0,
     "provider": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
-    "ownerPublicKey": "6d49584106c724331839a7b38458e4caadb9577444dfea4364daac29d8904890",
-    "agentPublicKey": "1b44b834b2451eec5ebe42eaeeb63e9ba28119f4908f09d7bcd0938f03e02e37",
+    "ownerPublicKey": "ae73d8d2b66ae933ebe2d19706467d2b9c5ac4ca0df08b108d70ed0da8225871",
+    "agentPublicKey": "81d1395dac21e1c0d7217d861ee5db07e584b512d76cf05de56eb105900320a0",
     "dailyLimit": "50000000",
     "maxRefundWait": 120,
     "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
@@ -253,6 +253,33 @@
       }
     ]
   },
+  "hiddenCall": {
+    "date": "2026-12-14",
+    "usdc": "0.3",
+    "blockedBy": "channel-guard #4110 UnexpectedTransfer",
+    "txs": [
+      {
+        "label": "v3: Pepe's key signs a close with a hidden deposit",
+        "hash": "d6eabb87f2139d49888742f9e21fc26a39ffb84fda643246b70722b458042515"
+      },
+      {
+        "label": "v3: the owner freezes Pepe",
+        "hash": "796e3ee9d63363a3654ea3cd45ce2f50e1119dd727e4f2b2770209b01638aa6d"
+      },
+      {
+        "label": "v3: 0.3 USDC moves anyway",
+        "hash": "87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15"
+      },
+      {
+        "label": "v4: the same hidden deposit is signed",
+        "hash": "19de43ac0160b94d05294db08f10257dc85c3853804715a6e276fd5e6774366a"
+      },
+      {
+        "label": "v4: the owner freezes Pepe, and the 0.3 USDC is refused",
+        "hash": "9337ac6e44b71f753f7b2cd34978c42811b2b28e25251a89def7a128d999c487"
+      }
+    ]
+  },
   "attacks": [
     {
       "id": "unapproved-provider",
@@ -316,7 +343,7 @@
       "title": "Pepe keeps reading tokens but stops sending vouchers",
       "blocked": true,
       "by": "provider cut-off (credit window)",
-      "detail": "payment stopped: no voucher within 5 s; Pepe got 35 unpaid tokens"
+      "detail": "32 tokens are still unpaid on this channel; Pepe got 0 unpaid tokens"
     }
   ]
 }
