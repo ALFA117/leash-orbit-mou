@@ -229,6 +229,7 @@ States never rely on color alone: every state also has an SVG icon and text.
 ## FIX_NOTES
 
 - **Security: a removed provider could still receive money.** `top_up` checked that the channel was known, but not that its provider was still approved. After the owner removed a provider, Pepe's key could keep adding money to a channel opened earlier, up to the daily budget. v1 and v2 have this bug. v3 refuses with `#4104`, and Pepe can still close the channel and get its money back. Two contract tests and `pnpm prove-revoke` cover it.
+- At 320 px the "USDC paid" box made the page 5 px too wide. The three boxes now shrink on narrow phones. Earlier checks missed it because they compared against `innerWidth`, which grows with the page; `clientWidth` does not.
 - Some texts claimed too much: that every attack is a transaction, and that the contracts stop all eight. Attacks are refused in simulation, and the provider stops the eighth. Texts and video now say so.
 - Long labels in the proof lists pushed the transaction chip out of its card at 320 px. The label now wraps and the chip keeps its size.
 - When channel-guard refused an open (for example `#4112`), the demo page showed the raw host error. It now names the guard error, the same way the attack cards do.
