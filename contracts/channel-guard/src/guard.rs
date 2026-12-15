@@ -13,7 +13,8 @@
 //!    the factory is about to deploy is computed here, registered, and the
 //!    deposit is expected next.
 //! 2. `channel.__constructor(..)` only for the channel expected by step 1.
-//! 3. `channel.top_up(amount)` on a registered channel within today's budget.
+//! 3. `channel.top_up(amount)` on a registered channel within today's budget,
+//!    while its provider is still approved.
 //! 4. `token.transfer(account, channel, amount)` only into the channel and for
 //!    the exact amount expected by step 1 or 3, in the same transaction.
 //! 5. `channel.close_start()` / `channel.refund()` on a registered channel:
@@ -361,12 +362,13 @@ pub fn enforce(
 
     if *fn_name == Symbol::new(e, "top_up") {
         let amount: i128 = arg(e, args, 0);
-        let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
-        let provider: Address = e
-            .storage()
-            .persistent()
-            .get(&Key::Channel(account.clone(), contract.clone()))
+        let provider = channel_provider(e, account, contract)
             .unwrap_or_else(|| panic_with_error!(e, GuardError::UnknownChannel));
+        // The owner may have removed the provider after this channel was opened.
+        if !p.providers.contains(&provider) {
+            panic_with_error!(e, GuardError::ProviderNotApproved)
+        }
+        let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
         charge_provider(e, account, context_rule.id, &provider, amount);
         expect(e, account, contract, amount, true);
         TopUpApproved { smart_account: account.clone(), channel: contract.clone(), amount, spent_today: spent }

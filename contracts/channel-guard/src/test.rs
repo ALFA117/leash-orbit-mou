@@ -359,6 +359,46 @@ fn owner_removes_a_provider_limit_with_zero() {
 
 // ---------------------------------------------------------------- attacks
 
+impl T {
+    /// The owner (rule 0) replaces the allowlist with only `keep`.
+    fn owner_keeps_only(&self, keep: &Address) {
+        let e = &self.e;
+        let providers = vec![e, keep.clone()];
+        self.authorize(
+            &self.owner,
+            0,
+            call(&self.guard.address, "set_providers", &[sv(e, providers.clone()), sv(e, self.agent_rule), sv(e, self.account.clone())], &[]),
+        );
+        self.guard.set_providers(&providers, &self.agent_rule, &self.account);
+    }
+}
+
+/// A channel opened before the owner removed its provider takes no new money.
+#[test]
+#[should_panic(expected = "Error(Contract, #4104)")] // ProviderNotApproved
+fn attack_top_up_channel_of_removed_provider() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    t.owner_keeps_only(&t.mallory.clone());
+    t.top_up(&ch, USDC);
+}
+
+/// Removing a provider must not trap the money already in its channel.
+#[test]
+fn agent_recovers_funds_from_removed_provider() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    t.owner_keeps_only(&t.mallory.clone());
+    let before = t.balance(&t.account);
+    let c = channel::Client::new(&t.e, &ch);
+    t.authorize(&t.agent, t.agent_rule, call(&ch, "close_start", &[], &[]));
+    c.close_start();
+    t.e.ledger().set_sequence_number(t.e.ledger().sequence() + 11);
+    t.authorize(&t.agent, t.agent_rule, call(&ch, "refund", &[], &[]));
+    c.refund();
+    assert_eq!(t.balance(&t.account), before + USDC);
+}
+
 #[test]
 #[should_panic(expected = "Error(Contract, #4112)")] // ProviderBudgetExceeded
 fn attack_open_over_provider_limit() {
