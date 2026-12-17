@@ -145,7 +145,17 @@ const hiddenCall = {
     { "label": "v4: the owner freezes Pepe, and the 0.3 USDC is refused", "hash": "9337ac6e44b71f753f7b2cd34978c42811b2b28e25251a89def7a128d999c487" }
   ]
 };
+// An app written with the OpenAI SDK, paid by Pepe through `pnpm gateway` (2026-12-16).
+const gateway = {
+  date: "2026-12-16", tokens: 31, vouchers: 26, paidUsdc: "0.0031", blockedBy: "channel-guard #4104 ProviderNotApproved",
+  txs: [
+    { label: "The app asks, Pepe opens a 0.02 USDC channel", hash: "24c89d687f886b02aec437829a5a4a311ab81c92051e95d9ef01ab2e27e3d298" },
+    { label: "Little is left, so Pepe tops the channel up", hash: "c7683c600f21697354ca816527103aca61921ec656608565156f202f22af8eae" },
+    { label: "Provider settles with the last voucher", hash: "1ef18c39c38ffb09a3f2c736e5f56444952d49c4f0feef8c7edcf5d64f8cdf32" },
+    { label: "The owner freezes Pepe, and the app gets HTTP 402", hash: "a25abb173223e5b42651aab310e61abb038dd7798f91ef9f865913b99c2e11d8" },
+  ],
+};
 const depV1 = JSON.parse(readFileSync(new URL("../deployments/testnet.v1.json", import.meta.url)));
-const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, hiddenCall, attacks };
+const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, hiddenCall, gateway, attacks };
 writeFileSync(new URL("../web/proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
 console.log(`wrote web/proof.json (${attacks.filter((a) => a.blocked).length}/${attacks.length} blocked)`);

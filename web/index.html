@@ -449,6 +449,21 @@ cd leash-orbit-mou && ./scripts/run.sh</code>
       <ol id="feed"><li class="idle" data-live>Nothing yet. Ask a question and the vouchers show up here as Pepe signs them.</li><li class="idle" data-static>In the live demo each signed voucher scrolls past here, about 1 ms each. The recorded run signed <span id="r-vouchers-2">90</span>.</li></ol>
     </section>
 
+    <!-- Use it from an existing app -->
+    <section class="b c6" data-reveal aria-labelledby="t-gw">
+      <h2 id="t-gw">Use it in your own app</h2>
+      <p class="say">Already using the OpenAI SDK? Change one line. Pepe pays for each answer per token, and the limits stay on-chain.</p>
+      <code class="cmd"><span class="c">// after: pnpm demo, then pnpm gateway</span>
+const ai = new OpenAI({
+  baseURL: "http://127.0.0.1:8788/v1",
+  apiKey: "not-needed",
+});</code>
+      <div data-static>
+        <p class="say" style="margin:16px 0 8px">Recorded on testnet with the official SDK and curl: <span id="s-gw-tok">–</span> tokens for <span id="s-gw-paid">–</span> USDC. Once the owner froze Pepe, the app got a normal HTTP 402 error (<span id="s-gw-by" class="mono">–</span>).</p>
+        <ul class="list" id="s-gw-txs"><li><span class="sk"></span></li></ul>
+      </div>
+    </section>
+
     <!-- leash -->
     <section class="b c2" data-reveal aria-labelledby="t-leash">
       <h2 id="t-leash">The leash</h2>
@@ -922,6 +937,7 @@ async function renderStatic() {
     $("s-ol-try").textContent = p.ownerLimit.agentTried.limitUsdc; $("s-ol-by").textContent = p.ownerLimit.agentTried.by;
     txList("s-ol-txs", p.ownerLimit.txs);
   }
+  if (p.gateway) { const g = p.gateway; $("s-gw-tok").textContent = g.tokens; $("s-gw-paid").textContent = g.paidUsdc; $("s-gw-by").textContent = g.blockedBy; txList("s-gw-txs", g.txs); }
   if (p.hiddenCall) { $("s-hc-usdc").textContent = p.hiddenCall.usdc; $("s-hc-by").textContent = p.hiddenCall.blockedBy; txList("s-hc-txs", p.hiddenCall.txs); }
   if (p.freeze) { $("s-fz-by").textContent = p.freeze.openBlockedBy; txList("s-fz-txs", p.freeze.txs); }
   if (p.revoke) { $("s-rv-by").textContent = p.revoke.topUpBlockedBy; txList("s-rv-txs", p.revoke.txs); }

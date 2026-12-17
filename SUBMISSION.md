@@ -29,6 +29,7 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 - **An on-chain leash: channel-guard.** Pepe pays from an OpenZeppelin smart account. Our own Soroban policy, channel-guard, runs inside `__check_auth`. Even with Pepe's key, an attacker can only open a channel to a provider the owner approved, in USDC, within a daily budget, and with a short refund wait. Any other payment is refused by the contract.
 - **The owner stays in charge.** Only the owner's key can change the allowlist or the budget. During the submission period we added a second provider approved by the owner. Pepe pays both from one daily budget.
 - **No hostage money, and fair to both sides.** Pepe can close a channel alone. The provider gets 12 ledgers to cash Pepe's last voucher, and our provider watches for this and cashes it automatically. If the provider vanished, Pepe takes everything back after the wait.
+- **Works with apps that already exist.** `pnpm gateway` is an OpenAI-style API: an app using the OpenAI SDK changes its base URL, and Pepe pays per token inside the on-chain limits. The channel refills itself within the daily budget. If the leash refuses, the app gets HTTP 402 with the reason.
 - **The owner holds the leash.** From the demo page the owner's key changes the daily limit on-chain, or caps one provider's share of it. The same calls signed with Pepe's key are refused. One button freezes Pepe in an emergency.
 
 **What is new.** Stellar already has x402 and MPP for agent payments, and OpenZeppelin has spending policies. Those policies check transfers to addresses known in advance, and every payment channel is a new address. channel-guard is the missing piece: it lets an owner hand an agent a payment channel with approved providers, budgets and an emergency stop enforced on-chain.
@@ -41,7 +42,7 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 
 - The payments on the landing page link to their transactions on stellar.expert. Blocked attempts are refused before they reach the ledger, so they have none.
 - 8 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a forged voucher, a replayed voucher, and not paying. All 8 are stopped: 7 by the contracts, and the last one by the provider, which cuts the stream at 32 unpaid tokens.
-- Tests: 60 contract tests (32 for channel-guard, signed with real auth entries rather than `mock_all_auths`) and 41 TypeScript tests. CI runs them on every push.
+- Tests: 60 contract tests (32 for channel-guard, signed with real auth entries rather than `mock_all_auths`) and 49 TypeScript tests. CI runs them on every push.
 
 **Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Qwen2.5 as the LLM, an open model running locally with llama.cpp (labeled mock text when no model is running).
 
@@ -57,7 +58,8 @@ The work began on 2026-12-13, before the period opened. [CHANGELOG.md](CHANGELOG
 - channel-guard v3: we found and fixed a hole in our own policy. A provider removed by the owner could still receive top-ups in an open channel. Now it is refused (`#4104`), with 2 new contract tests and a testnet proof (`pnpm prove-revoke`);
 - channel-guard v4: we attacked our own policy and got past the freeze on testnet, with a deposit approval hidden in a signed call. v4 refuses it. Both runs are on-chain, with 4 new contract tests;
 - provider and agent rewritten to survive a hostile peer (garbage messages, fake channels, free credit, lost vouchers), and one secrets file per role;
-- 30 more TypeScript tests (41 in total);
+- an OpenAI-style API paid by Pepe, so existing apps can use it by changing one line, tested with the official OpenAI SDK and on testnet;
+- 38 more TypeScript tests (49 in total);
 - an open model that runs locally, free and with no account, in place of a paid API;
 - an emergency stop: the owner freezes Pepe with one button, Pepe cannot lift it, and it can still recover its money;
 - a guide to use channel-guard in any OpenZeppelin smart account (`docs/USE-CHANNEL-GUARD.md`);

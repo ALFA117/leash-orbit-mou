@@ -16,7 +16,7 @@ Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testne
 |---|---|---|
 | 3 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
-| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 41 tests, including hostile agents and hostile providers |
+| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 49 tests, including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
 
 To run everything yourself, with your own contracts on testnet:
@@ -24,6 +24,26 @@ To run everything yourself, with your own contracts on testnet:
 ```bash
 ./scripts/run.sh   # then open http://localhost:8787
 ```
+
+## Use it in your own app
+
+`pnpm gateway` gives you an OpenAI-style API on your machine. An app that already uses the OpenAI SDK changes one line, and Pepe pays for each answer per token, inside the limits its owner set on-chain:
+
+```ts
+const ai = new OpenAI({ baseURL: "http://127.0.0.1:8788/v1", apiKey: "not-needed" });
+```
+
+Try it with three terminals: `pnpm demo`, `pnpm gateway`, `pnpm example`. The last one is [a small app](examples/openai-app.ts) written with the official SDK.
+
+- **Streaming and full conversations work.** Each answer also says what it cost, in a `leash` field.
+- **The channel refills itself.** When too little is left for the next answer, Pepe tops the channel up, and channel-guard counts that in the same daily budget.
+- **If the leash refuses, the app gets a normal error:** HTTP 402 with the reason, for example `channel-guard #4104 ProviderNotApproved`.
+- **If the app hangs up, the spending stops.**
+- **Only this machine can use it.** Other web pages are refused. Set `LEASH_GATEWAY_KEY` to also require a key from local apps.
+
+On testnet (2026-12-16), three requests, two of them from the example app: Pepe opened a 0.02 USDC channel ([`24c89d68…`](https://stellar.expert/explorer/testnet/tx/24c89d687f886b02aec437829a5a4a311ab81c92051e95d9ef01ab2e27e3d298)), topped it up by itself ([`c7683c60…`](https://stellar.expert/explorer/testnet/tx/c7683c600f21697354ca816527103aca61921ec656608565156f202f22af8eae)), and the provider cashed 0.0031 USDC for 31 tokens ([`1ef18c39…`](https://stellar.expert/explorer/testnet/tx/1ef18c39c38ffb09a3f2c736e5f56444952d49c4f0feef8c7edcf5d64f8cdf32)). Then the owner froze Pepe ([`a25abb17…`](https://stellar.expert/explorer/testnet/tx/a25abb173223e5b42651aab310e61abb038dd7798f91ef9f865913b99c2e11d8)) and the next request got the 402.
+
+**Not supported yet, and refused with a clear error:** tools, images, JSON mode, `stop` and several answers per request. `temperature` and similar settings are ignored. `max_tokens` goes up to 2,048 and a conversation up to 20,000 characters. One channel serves one answer at a time, so simultaneous requests wait their turn.
 
 ## The problem
 
@@ -63,7 +83,8 @@ The first version was written on 13 December, the day before the period opened. 
 | Three new versions of channel-guard: limits per provider, removed providers, and the hidden-call fix. 16 new contract tests | `contracts/channel-guard` |
 | Pepe gets its money back alone, and the provider cashes in time | `src/agent/pepe.ts`, `src/provider/provider.ts` |
 | The owner's controls: daily limit, provider limits, second provider, freeze | `src/owner`, demo page |
-| Provider and Pepe rewritten to survive a hostile peer. 30 of the 41 TypeScript tests are new | `test/` |
+| Provider and Pepe rewritten to survive a hostile peer. 38 of the 49 TypeScript tests are new | `test/` |
+| An OpenAI-style API, so existing apps can pay per token by changing one line | `src/gateway`, `examples/` |
 | CI, a guide to reuse the policy, the video and the recorded proof | `.github`, `docs/` |
 
 [CHANGELOG.md](CHANGELOG.md) has the details and the commits.
@@ -228,7 +249,7 @@ We tested v4 from a clean clone on 2026-12-14. One command deployed a new accoun
 
 **Landing page.** `node scripts/record-proof.mjs` runs the 8 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
-More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (60, including 32 for channel-guard with real auth entries) and `pnpm test` (41).
+More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (60, including 32 for channel-guard with real auth entries) and `pnpm test` (49).
 
 ## Honest notes
 
@@ -321,6 +342,7 @@ States never rely on color alone: every state also has an SVG icon and text.
 - Some texts claimed too much: that every attack is a transaction, and that the contracts stop all eight. Attacks are refused in simulation, and the provider stops the eighth. Texts and video now say so.
 - Long labels in the proof lists pushed the transaction chip out of its card at 320 px. The label now wraps and the chip keeps its size.
 - When channel-guard refused an open (for example `#4112`), the demo page showed the raw host error. It now names the guard error, the same way the attack cards do.
+- **Cancelled answers could lock Pepe out of its channel.** When an app hung up, Pepe did not sign for the last tokens on their way, and the provider counted text it could no longer deliver. After enough cancels, the provider stopped serving the channel. Pepe now settles before it lets go, and undelivered text is not debt. A test cancels 40 answers in a row.
 - **Pepe paid about 40% too much with a real model.** Each piece of text was rounded up to a whole token, and models stream one short word at a time. The mock text had hidden it. Both sides now count the whole answer so far.
 - `run.sh` stopped with "missing: cargo" when rustup's `~/.cargo/bin` was not on PATH. Both scripts now add it, and only the first run, which deploys, asks for Rust and the Stellar CLI.
 - A fresh deployment now approves the second provider itself. It moves the old `data/` folder aside, because channels saved for an earlier deployment belong to another account.

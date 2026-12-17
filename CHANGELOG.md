@@ -4,6 +4,15 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 ## During the submission period
 
+### 2026-12-16
+
+- **An OpenAI-style API paid by Pepe** (`pnpm gateway`, `pnpm example`). Existing apps change their base URL and pay per token on Stellar, inside channel-guard's limits. Streaming, conversations, HTTP 402 when the leash refuses, local only. On testnet: open [`24c89d68…`](https://stellar.expert/explorer/testnet/tx/24c89d687f886b02aec437829a5a4a311ab81c92051e95d9ef01ab2e27e3d298), automatic top-up [`c7683c60…`](https://stellar.expert/explorer/testnet/tx/c7683c600f21697354ca816527103aca61921ec656608565156f202f22af8eae), close [`1ef18c39…`](https://stellar.expert/explorer/testnet/tx/1ef18c39c38ffb09a3f2c736e5f56444952d49c4f0feef8c7edcf5d64f8cdf32).
+- **Pepe tops up its channel** when too little is left for the next answer, within the same daily budget.
+- **Fix:** cancelled answers could leave small debts until the provider stopped serving the channel. Both sides are corrected.
+- The protocol carries whole conversations, and says when an answer was cut at its maximum.
+- 8 new TypeScript tests (49 in total), using the official OpenAI SDK.
+- The 8 attacks were run again on this version: 8 of 8 blocked.
+
 ### 2026-12-14
 
 - **Reclaim when the provider vanishes.** `Pepe.reclaim()` starts the close from Pepe's smart account, waits out the refund period (12 ledgers, about a minute) so the provider can still cash Pepe's last voucher, then takes the rest back. channel-guard lets both calls through only on channels it saw Pepe open. Available as `pnpm reclaim`, as `GET /api/reclaim` (server-sent events), and as a button in the leash block of the demo page. Run on testnet: close_start [`41bc8cdf…`](https://stellar.expert/explorer/testnet/tx/41bc8cdf7331807e7ee29df1e9a6f1021edf8f9d3f8c6d122e7bc93977e24279), refund [`2fa331ec…`](https://stellar.expert/explorer/testnet/tx/2fa331ec156a4171cd9a44c88868226e5e24bb71f18359c69db5f14be5536daa), 0.5 USDC back to Pepe.
