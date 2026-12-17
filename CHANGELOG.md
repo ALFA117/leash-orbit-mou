@@ -10,6 +10,7 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 - **Pepe tops up its channel** when too little is left for the next answer, within the same daily budget.
 - **Fix:** cancelled answers could leave small debts until the provider stopped serving the channel. Both sides are corrected.
 - The protocol carries whole conversations, and says when an answer was cut at its maximum.
+- Video re-recorded (2:58, uncut): an app written with the OpenAI SDK gets an answer and Pepe pays for it.
 - 8 new TypeScript tests (49 in total), using the official OpenAI SDK.
 - The 8 attacks were run again on this version: 8 of 8 blocked.
 
