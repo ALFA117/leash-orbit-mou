@@ -9,6 +9,8 @@
  *   LLM_API_KEY   only for hosted servers; sent only to LLM_BASE_URL
  *   LEASH_LLM=mock forces the mock
  */
+import type { Finish, Prompt } from "./protocol.ts";
+
 export interface Chunk {
   text: string;
 }
@@ -17,11 +19,12 @@ export interface LlmResult {
   /** Output tokens as reported by the model's server (estimated if it reports none). */
   outputTokens: number;
   model: string;
+  finish?: Finish;
 }
 
 export interface Llm {
   readonly name: string;
-  stream(prompt: string, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult>;
+  stream(prompt: Prompt, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult>;
 }
 
 /** Where llama.cpp (`llama-server`) and Ollama listen by default. */
@@ -36,7 +39,7 @@ const SYSTEM =
   "Answer clearly, correctly and briefly, in plain text without headings, in the user's language.";
 
 interface StreamEvent {
-  choices?: { delta?: { content?: string | null } }[];
+  choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
   usage?: { completion_tokens?: number } | null;
   error?: { message?: string };
 }
@@ -52,7 +55,7 @@ export class OpenModelLlm implements Llm {
     this.name = shortName(model);
   }
 
-  async stream(prompt: string, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult> {
+  async stream(prompt: Prompt, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult> {
     const res = await fetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
       headers: headers(this.apiKey),
@@ -62,10 +65,8 @@ export class OpenModelLlm implements Llm {
         temperature: 0.2,
         stream: true,
         stream_options: { include_usage: true },
-        messages: [
-          { role: "system", content: SYSTEM },
-          { role: "user", content: prompt },
-        ],
+        // A conversation brings its own instructions; a bare question gets ours.
+        messages: typeof prompt === "string" ? [{ role: "system", content: SYSTEM }, { role: "user", content: prompt }] : prompt,
       }),
       signal,
     });
@@ -73,6 +74,7 @@ export class OpenModelLlm implements Llm {
 
     let answer = "";
     let reported: number | undefined;
+    let finish: Finish = "stop";
     const decoder = new TextDecoder();
     let buffer = "";
     // Reading waits while `onChunk` waits for a payment, so an unpaid answer also stops here.
@@ -86,6 +88,7 @@ export class OpenModelLlm implements Llm {
         const ev = JSON.parse(data) as StreamEvent;
         if (ev.error) throw new Error(ev.error.message ?? "the model server failed");
         if (ev.usage?.completion_tokens) reported = ev.usage.completion_tokens;
+        if (ev.choices?.[0]?.finish_reason === "length") finish = "length";
         const text = ev.choices?.[0]?.delta?.content;
         if (text) {
           answer += text;
@@ -93,7 +96,7 @@ export class OpenModelLlm implements Llm {
         }
       }
     }
-    return { outputTokens: reported ?? estimateTokens(answer), model: this.name };
+    return { outputTokens: reported ?? estimateTokens(answer), model: this.name, finish };
   }
 }
 
@@ -101,7 +104,7 @@ export class OpenModelLlm implements Llm {
 export class MockLlm implements Llm {
   readonly name = "mock (no model running)";
 
-  async stream(prompt: string, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult> {
+  async stream(prompt: Prompt, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult> {
     const text =
       `[MOCK LLM: run \`pnpm llm\` for real model output] ` +
       `You asked: "${prompt.slice(0, 120)}". ` +

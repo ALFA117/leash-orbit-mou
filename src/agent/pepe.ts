@@ -8,10 +8,10 @@ import { join } from "node:path";
 import WebSocket from "ws";
 import { dataDir } from "../lib/config.ts";
 import type { AgentActors } from "../lib/actors.ts";
-import { CommitmentSigner, closeStart, openChannel, readChannel, refund } from "../lib/channel.ts";
+import { CommitmentSigner, closeStart, openChannel, readChannel, refund, topUp } from "../lib/channel.ts";
 import { Address } from "@stellar/stellar-sdk";
 import { estimateTokens } from "../lib/llm.ts";
-import { send, type ProviderMsg } from "../lib/protocol.ts";
+import { send, type Finish, type Prompt, type ProviderMsg } from "../lib/protocol.ts";
 import { readJson, writeJson } from "../lib/json-file.ts";
 
 interface SavedChannel {
@@ -24,6 +24,8 @@ interface SavedChannel {
 }
 
 export interface AskEvents {
+  /** Aborting ends the stream. Tokens already on their way are still signed for, so the channel stays usable. */
+  signal?: AbortSignal;
   onText?(text: string): void;
   onVoucher?(amount: bigint, tokens: number, signMs: number): void;
 }
@@ -35,6 +37,7 @@ export interface AskResult {
   paid: bigint;
   model: string;
   reportedOutputTokens?: number;
+  finish: Finish;
 }
 
 export interface ReclaimResult {
@@ -65,8 +68,12 @@ export class Pepe {
     return this.loadAll()[provider];
   }
 
-  /** Reuses the open channel to this provider if it still has balance, else opens a new one. */
-  async ensureChannel(deposit: bigint, provider = this.a.dep.provider, log: (s: string) => void = () => {}): Promise<SavedChannel> {
+  /**
+   * Reuses the open channel to this provider if it still has balance, else opens a new one.
+   * With `atLeast`, a channel with less than that left is topped up with `deposit` first, so a
+   * long answer is not cut. channel-guard counts top-ups in the same daily budget.
+   */
+  async ensureChannel(deposit: bigint, provider = this.a.dep.provider, log: (s: string) => void = () => {}, atLeast = 0n): Promise<SavedChannel> {
     const saved = this.current(provider);
     if (saved) {
       const st = await readChannel(this.a.sb, saved.channel).catch((e: unknown) => {
@@ -75,7 +82,21 @@ export class Pepe {
         if ((e as { code?: number }).code === 404) return undefined;
         throw new Error(`cannot read Pepe's channel right now: ${(e as Error).message}`);
       });
-      if (st && st.closeEffectiveAt === undefined && st.balance > 0n && st.deposited > BigInt(saved.signed)) return saved;
+      if (st && st.closeEffectiveAt === undefined && st.balance > 0n) {
+        const left = st.deposited - BigInt(saved.signed);
+        if (left > 0n && left >= atLeast) return saved;
+        if (atLeast > 0n) {
+          try {
+            const tx = await topUp(this.a.sb, this.a.agent, saved.channel, deposit);
+            log(`topped the channel up with ${Number(deposit) / 1e7} USDC (checked by channel-guard), tx ${tx.hash}`);
+          } catch (e) {
+            // Refused (budget spent, or frozen): what is already in the channel can still be used.
+            if (left <= 0n) throw e;
+            log(`no top-up (${(e as Error).message.split("\n")[0]}); ${Number(left) / 1e7} USDC left in the channel`);
+          }
+          return saved;
+        }
+      }
     }
     const commitment = CommitmentSigner.random();
     log(`opening a channel with ${provider.slice(0, 6)}… for ${Number(deposit) / 1e7} USDC (checked by channel-guard)`);
@@ -145,7 +166,7 @@ export class Pepe {
     if (c && unpaid > 0n) this.saveOne({ ...c, signed: (BigInt(c.signed) + unpaid).toString() });
   }
 
-  ask(url: string, c: SavedChannel, prompt: string, maxTokens: number, ev: AskEvents = {}): Promise<AskResult> {
+  ask(url: string, c: SavedChannel, prompt: Prompt, maxTokens: number, ev: AskEvents = {}): Promise<AskResult> {
     const signer = new CommitmentSigner(c.commitmentSecretHex);
     const passphrase = this.a.sb.passphrase;
     const capPerRequest = BigInt(maxTokens) * 2_000n; // never pay above 2x the list price for this request
@@ -161,22 +182,38 @@ export class Pepe {
 
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(url);
-      const finish = (reportedOutputTokens?: number) => {
+      const finish = (reportedOutputTokens?: number, why: Finish = "stop") => {
         ws.close();
-        resolve({ text, tokens: received, vouchers, paid: signed - start, model, reportedOutputTokens });
+        resolve({ text, tokens: received, vouchers, paid: signed - start, model, reportedOutputTokens, finish: why });
       };
+      let ended: string | undefined;
       const stop = (reason: string) => {
-        reject(new Error(reason));
+        ended ??= reason;
         ws.close();
+        // Rejects when the socket is really closed. A peer that never answers the close is cut off.
+        setTimeout(() => ws.terminate(), 1_000).unref();
       };
+      let cancelled = false;
+      const hangUp = () => {
+        cancelled = true;
+        stop("the request was cancelled");
+      };
+      if (ev.signal?.aborted) return hangUp();
+      ev.signal?.addEventListener("abort", hangUp, { once: true });
       ws.on("open", () => {
         const best = start > 0n ? signer.sign(c.channel, start, passphrase) : undefined;
         send(ws, { type: "open", channel: c.channel, prompt, maxTokens, resume: best && { amount: best.amount.toString(), sig: best.sig } });
       });
-      ws.on("error", reject);
+      ws.on("error", (e) => reject(ended === undefined ? e : new Error(ended)));
       // Without this, a provider that hangs up would leave Pepe waiting forever. No effect after "done".
-      ws.on("close", () => reject(new Error("the provider hung up before finishing")));
+      ws.on("close", () => {
+        ev.signal?.removeEventListener("abort", hangUp);
+        reject(new Error(ended ?? "the provider hung up before finishing"));
+      });
       ws.on("message", (raw) => {
+        // After a cancel, Pepe still signs for the tokens that were on their way. Otherwise each
+        // cancel would leave a small debt, until the provider stops serving the channel.
+        if (ended !== undefined && !cancelled) return;
         try {
           onMessage(JSON.parse(String(raw)) as ProviderMsg);
         } catch (e) {
@@ -218,7 +255,7 @@ export class Pepe {
             return;
           }
           case "done":
-            return finish(msg.outputTokens);
+            return finish(msg.outputTokens, msg.finish === "length" ? "length" : "stop");
           case "error":
             return stop(`provider: ${msg.reason}`);
         }

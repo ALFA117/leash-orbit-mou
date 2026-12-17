@@ -13,6 +13,8 @@
     "test": "node --import tsx --test test/*.test.ts",
     "provider": "tsx src/provider/server.ts",
     "agent": "tsx src/agent/cli.ts",
+    "gateway": "tsx src/gateway/cli.ts",
+    "example": "tsx examples/openai-app.ts",
     "demo": "tsx src/demo/server.ts",
     "llm": "llama-server -hf Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M --host 127.0.0.1 --port 8080 --ctx-size 4096",
     "attacks": "tsx src/demo/attacks-cli.ts",
@@ -31,6 +33,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
+    "openai": "^7.74.1",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },

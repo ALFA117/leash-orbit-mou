@@ -13,7 +13,7 @@
 import { Address, xdr } from "@stellar/stellar-sdk";
 import { CommitmentSigner, closeStart, openChannel, readChannel, refund, topUp } from "../lib/channel.ts";
 import { loadActors } from "../lib/actors.ts";
-import { explain } from "../demo/attacks.ts";
+import { explain } from "../lib/explain.ts";
 
 const a = loadActors();
 const target = a.dep.provider2;

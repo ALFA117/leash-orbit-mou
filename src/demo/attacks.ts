@@ -9,7 +9,8 @@ import { Keypair, xdr, Address } from "@stellar/stellar-sdk";
 import { randomBytes } from "node:crypto";
 import WebSocket from "ws";
 import type { Actors } from "../lib/actors.ts";
-import { Soroban, SorobanError } from "../lib/soroban.ts";
+import { Soroban } from "../lib/soroban.ts";
+import { explain } from "../lib/explain.ts";
 import { CommitmentSigner, directTransfer, openChannel, settleWith } from "../lib/channel.ts";
 import { send, type ProviderMsg } from "../lib/protocol.ts";
 
@@ -38,38 +39,6 @@ export interface AttackCtx {
   /** Pepe's commitment key for `channel` (hex seed). */
   commitmentSecretHex?: string;
   providerUrl?: string;
-}
-
-const GUARD_CODES: Record<number, string> = {
-  4102: "NotAllowed",
-  4104: "ProviderNotApproved",
-  4105: "BudgetExceeded",
-  4107: "WrongChannelTerms",
-  4108: "WaitTooLong",
-  4109: "UnknownChannel",
-  4110: "UnexpectedTransfer",
-  4111: "InvalidParams",
-  4112: "ProviderBudgetExceeded",
-  4113: "ChannelExists",
-};
-
-export function explain(e: unknown, guard: string): { by: string; detail: string } {
-  if (e instanceof SorobanError) {
-    const code = e.contractCode;
-    const top = firstLine(e.message);
-    if (code && e.contractId === guard && GUARD_CODES[code]) return { by: `channel-guard #${code} ${GUARD_CODES[code]}`, detail: top };
-    if (code) return { by: `contract ${e.contractId?.slice(0, 6) ?? "?"}… error #${code}`, detail: top };
-    const notes = e.notes.join("; ");
-    if (/re-entry/i.test(notes + e.message)) return { by: "Soroban host: contract re-entry refused", detail: `${top} (${notes})` };
-    if (/Error\(Crypto, InvalidInput\)/.test(e.message)) return { by: "channel contract: ed25519 voucher check failed", detail: top };
-    return { by: "Soroban host", detail: notes ? `${top} (${notes})` : top };
-  }
-  return { by: "client", detail: (e as Error).message };
-}
-
-function firstLine(s: string): string {
-  const m = s.match(/HostError: [^\n]*/);
-  return (m?.[0] ?? s.split("\n")[0] ?? s).slice(0, 220);
 }
 
 async function expectBlocked(a: Actors, def: Omit<AttackDef, "run">, attempt: () => Promise<unknown>): Promise<AttackResult> {

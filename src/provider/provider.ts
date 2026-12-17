@@ -12,11 +12,10 @@ import { dataDir, type Deployment } from "../lib/config.ts";
 import { Soroban, type TxResult } from "../lib/soroban.ts";
 import { readChannel, settleWith, verifyVoucher, type ChannelState, type Voucher } from "../lib/channel.ts";
 import { estimateTokens, type Llm } from "../lib/llm.ts";
-import { parseAgentMsg, send, type AgentMsg } from "../lib/protocol.ts";
+import { LIST_PRICE, parseAgentMsg, send, type AgentMsg, type Finish } from "../lib/protocol.ts";
 import { readJson, writeJson } from "../lib/json-file.ts";
 
-/** 0.0001 USDC per output token (USDC has 7 decimals). */
-export const PRICE_PER_TOKEN = 1_000n;
+export const PRICE_PER_TOKEN = LIST_PRICE;
 /** Tokens the provider will stream ahead of payment. Bounds its risk to 32 tokens. */
 export const CREDIT_TOKENS = 32;
 /** Ledgers the provider needs to see a close and cash its voucher (about 5 s each; the watcher polls every 5 s). */
@@ -219,7 +218,7 @@ export class Provider {
     let answer = "";
     let streamed = 0;
     let full = false;
-    const finish = (outputTokens: number) => send(ws, { type: "done", outputTokens, owed: s.owed.toString() });
+    const finish = (outputTokens: number, why: Finish = "stop") => send(ws, { type: "done", outputTokens, owed: s.owed.toString(), finish: why });
     try {
       const result = await this.llm.stream(
         msg.prompt,
@@ -242,6 +241,8 @@ export class Provider {
               return;
             }
           }
+          // Pepe is hanging up: this text would never arrive, so it must not count as debt.
+          if (ws.readyState !== ws.OPEN) return s.abort.abort();
           streamed += tokens;
           s.owed += cost;
           book.unpaid = s.carried + s.owed - s.paid;
@@ -249,10 +250,11 @@ export class Provider {
         },
         s.abort.signal,
       );
-      if (full || !s.abort.signal.aborted) finish(full ? streamed : result.outputTokens);
+      if (full) finish(streamed, "length");
+      else if (!s.abort.signal.aborted) finish(result.outputTokens, result.finish);
     } catch (e) {
       // Reaching the paid maximum aborts the model's stream, which some clients report as an error.
-      if (full) finish(streamed);
+      if (full) finish(streamed, "length");
       else if (!s.abort.signal.aborted) fail(`generation failed: ${(e as Error).message}`);
     } finally {
       this.save();

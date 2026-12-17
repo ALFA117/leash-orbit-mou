@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { ROOT, secretsFile } from "../src/lib/config.ts";
 import { sameSite } from "../src/lib/same-site.ts";
 import { shouldCash } from "../src/provider/provider.ts";
-import { explain } from "../src/demo/attacks.ts";
+import { explain } from "../src/lib/explain.ts";
 import { SorobanError } from "../src/lib/soroban.ts";
 
 test("the demo answers its own page and local tools", () => {

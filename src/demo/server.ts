@@ -13,7 +13,8 @@ import { loadActors } from "../lib/actors.ts";
 import { readChannel } from "../lib/channel.ts";
 import { Provider } from "../provider/provider.ts";
 import { Pepe } from "../agent/pepe.ts";
-import { ATTACKS, explain } from "./attacks.ts";
+import { ATTACKS } from "./attacks.ts";
+import { explain } from "../lib/explain.ts";
 import { freeze, unfreeze } from "../owner/freeze.ts";
 import { sameSite as isSameSite } from "../lib/same-site.ts";
 
