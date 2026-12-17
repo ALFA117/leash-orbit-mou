@@ -6,9 +6,9 @@
 <title>Leash Orbit Mou: pay-per-token AI agents on an on-chain leash</title>
 <meta name="description" content="An AI agent pays for every token through Stellar payment channels, from a smart account whose on-chain policy blocks it from overspending. Live testnet demo." />
 <meta name="robots" content="index, follow" />
-<meta name="theme-color" content="#FFFDF5" media="(prefers-color-scheme: light)" />
-<meta name="theme-color" content="#14161C" media="(prefers-color-scheme: dark)" />
-<meta property="og:title" content="Leash Orbit Mou: an AI agent on an on-chain leash" />
+<meta name="theme-color" content="#F5F8F6" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0D1512" media="(prefers-color-scheme: dark)" />
+<meta property="og:title" content="Let an AI agent pay. Keep it on a leash." />
 <meta property="og:description" content="Pepe pays per token with off-chain vouchers. Its smart account blocks it from paying anyone else or too much. Stellar testnet." />
 <meta property="og:type" content="website" />
 <meta property="og:image" content="/og.png" />
@@ -23,7 +23,7 @@
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <script>
   // Theme before first paint: saved choice, else the system setting.
   (function () {
@@ -33,550 +33,414 @@
   })();
 </script>
 <style>
-  /* ---------- tokens ---------- */
+  /* One accent (the leash green), one radius, one type family. Four text sizes do all the work:
+     display > title > heading > body. Nothing on the page is smaller than 14 px. */
   :root {
-    /* fixed meanings, same in both modes */
-    --accent-action: #FFD23F;  /* the one main action */
-    --accent-ok: #06D6A0;      /* paid / blocked safely */
-    --accent-error: #FF5C5C;   /* error / something leaked */
-    --accent-info: #7C9CFF;    /* information, the chain */
-    --on-accent: #111111;      /* text on any accent: 6.2:1 or better */
-    --hero-fg: #FFFDF5;
-    /* shape */
-    --bw: 3px; --radius: 8px;
-    --sh-sm: 3px 3px 0 0 var(--shadow-c); --sh: 6px 6px 0 0 var(--shadow-c); --sh-lg: 10px 10px 0 0 var(--shadow-c);
-    /* spacing, multiples of 4 and 8 */
-    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
-    --gap: var(--s5);
-    /* type */
-    --sans: "Archivo", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --mono: "Space Mono", ui-monospace, Menlo, Consolas, monospace;
-    --fs-label: 12px; --fs-small: 14px; --fs-body: 16px; --fs-lead: clamp(17px, 1.6vw, 21px);
-    --fs-h2: clamp(26px, 2.6vw, 34px); --fs-display: clamp(38px, 6.4vw, 92px); --fs-number: clamp(56px, 6.5vw, 92px);
-    --t: 140ms;
+    --sans: "Schibsted Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+    --fs-display: clamp(36px, 5.2vw, 64px); --fs-title: clamp(32px, 4vw, 50px); --fs-heading: 21px; --fs-body: 18px; --fs-small: 15px;
+    --r: 10px; --section: clamp(72px, 10vw, 136px);
   }
   [data-theme="light"] {
-    --paper: #FFFDF5; --card: #FFFFFF; --ink: #111111; --muted: #3D3D3D; --line-soft: #E9E4D2;
-    --shadow-c: #111111; --hero-bg: rgba(17, 17, 17, 0.95); --error-text: #B00020;
-    --amb-line: #7C9CFF; --amb-line-2: #06D6A0; --amb-alpha: 0.7; --obj-alpha: 0.9;
+    --bg: #F5F8F6; --surface: #FFFFFF; --tint: #E2EEE7; --ink: #11201A; --muted: #4A5B52; --line: #D3DDD7; --field: #75857C;
+    --accent: #0B5D3F; --accent-hover: #084A32; --on-accent: #FFFFFF; --error: #B3261E; --code-bg: #11201A; --code-ink: #EAF3EE; --code-hl: #86E0B4;
     color-scheme: light;
   }
   [data-theme="dark"] {
-    --paper: #14161C; --card: #1E2129; --ink: #F4F1E6; --muted: #C9C5B8; --line-soft: #2C303A;
-    --shadow-c: #000000; --hero-bg: rgba(8, 9, 12, 0.78); --error-text: #FF9A9A;
-    --amb-line: #7C9CFF; --amb-line-2: #06D6A0; --amb-alpha: 0.85; --obj-alpha: 0.7;
+    --bg: #0D1512; --surface: #15201B; --tint: #1A2C23; --ink: #ECF4EF; --muted: #A8B8AF; --line: #2A3932; --field: #71857A;
+    --accent: #66DBA3; --accent-hover: #8AE8BB; --on-accent: #08150E; --error: #FF9C94; --code-bg: #15201B; --code-ink: #EAF3EE; --code-hl: #86E0B4;
     color-scheme: dark;
   }
-
   * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body { margin: 0; background: var(--paper); color: var(--ink); font: 500 var(--fs-body)/1.5 var(--sans); min-height: 100dvh; isolation: isolate; transition: background-color .2s, color .2s; }
-  a { color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
-  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-  .hero :focus-visible, .ticker :focus-visible { outline-color: var(--accent-action); }
-  .skip { position: absolute; left: 8px; top: -80px; background: var(--accent-action); color: var(--on-accent); border: var(--bw) solid var(--ink); padding: 10px 14px; font-weight: 800; z-index: 10; }
-  .skip:focus { top: 8px; }
-  .wrap { max-width: 1280px; margin: 0 auto; padding: 0 22px calc(56px + env(safe-area-inset-bottom)); }
-  .mono { font-family: var(--mono); }
-  svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; stroke-width: 2.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-
-  /* ---------- text utilities ---------- */
-  .t-eyebrow, .kicker { display: flex; align-items: center; gap: var(--s2); font: 700 13px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 14px; }
-  .t-display, h1 { font: 900 var(--fs-display)/0.9 var(--sans); letter-spacing: -0.045em; margin: 0; text-transform: uppercase; }
-  .t-title, h2 { font: 900 var(--fs-h2)/1 var(--sans); letter-spacing: -0.03em; margin: 0 0 var(--s2); text-transform: uppercase; }
-  .t-label, label.f { display: block; font: 700 13px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; margin-bottom: var(--s2); }
-  .say { margin: 0 0 var(--s4); color: var(--muted); font-size: var(--fs-body); }
-
-  /* ---------- ambient background ---------- */
-  #amb { position: fixed; inset: 0; z-index: -10; pointer-events: none; overflow: hidden; }
-  #amb canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .amb-near { position: absolute; inset: -40px; perspective: 900px; will-change: transform; }
-  .amb-obj { position: absolute; transform-style: preserve-3d; opacity: var(--obj-alpha); }
-  .amb-obj > div { width: 100%; height: 100%; border: 3px solid var(--ink); }
-  .coin > div { border-radius: 50%; background: var(--accent-action); display: grid; place-items: center; font: 700 22px/1 var(--mono); color: var(--on-accent); box-shadow: inset 0 0 0 7px var(--accent-action), inset 0 0 0 10px var(--on-accent); }
-  .voucher > div { border-radius: 6px; background: var(--accent-ok); border-style: dashed solid; }
-  .lock > div { border-radius: 6px; background: var(--accent-error); }
-  @media (prefers-reduced-motion: no-preference) {
-    .amb-obj { animation: float var(--d, 14s) ease-in-out infinite alternate; }
-    @keyframes float {
-      from { transform: translate3d(0, 0, 0) rotateX(18deg) rotateY(-24deg) rotateZ(-6deg); }
-      to   { transform: translate3d(0, -26px, 40px) rotateX(-12deg) rotateY(28deg) rotateZ(8deg); }
-    }
-  }
-
-  /* ---------- top bar ---------- */
-  .top { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 18px 0; flex-wrap: wrap; }
-  .brand { display: flex; align-items: center; gap: 10px; font: 900 20px/1 var(--sans); letter-spacing: -0.02em; text-transform: uppercase; }
-  .brand svg { width: 34px; height: 34px; }
-  .pills { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; border: 2px solid var(--ink); border-radius: 999px; padding: 5px 12px; font: 700 13px/1.2 var(--mono); background: var(--card); }
-  .pill .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent-ok); border: 2px solid var(--ink); }
-  .pill.warn { background: var(--accent-action); color: var(--on-accent); border-color: var(--on-accent); }
-  .icon-btn { width: 44px; height: 44px; display: grid; place-items: center; border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--card); color: var(--ink); cursor: pointer; box-shadow: var(--sh-sm); transition: box-shadow var(--t); }
-
-  /* ---------- bento ---------- */
-  .bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--gap); }
-  .b { position: relative; background: var(--card); border: var(--bw) solid var(--ink); border-radius: var(--radius); box-shadow: var(--sh); padding: var(--s5); min-width: 0; }
-  .b.lg { box-shadow: var(--sh-lg); }
-  .c2 { grid-column: span 2; } .c3 { grid-column: span 3; } .c4 { grid-column: span 4; } .c6 { grid-column: span 6; } .r2 { grid-row: span 2; }
-  .ok { background: var(--accent-ok); color: var(--on-accent); } .info { background: var(--accent-info); color: var(--on-accent); }
-
-  /* ---------- hero ---------- */
-  .hero { display: grid; grid-template-columns: 1.35fr 1fr; gap: var(--s5); align-items: center; overflow: hidden; padding: var(--s6); background: var(--hero-bg); color: var(--hero-fg); }
-  [data-theme="dark"] .hero { border-color: var(--hero-fg); }
-  h1 .line { display: block; }
-  h1 mark { background: var(--accent-action); color: var(--on-accent); padding: 0 .08em; border: var(--bw) solid var(--hero-fg); box-shadow: 6px 6px 0 0 var(--accent-ok); display: inline-block; transform: rotate(-2deg); margin: 6px 0; }
-  .hero .lead { font: 500 var(--fs-lead)/1.45 var(--sans); margin: 22px 0 0; max-width: 40ch; color: #E9E6DA; }
-  .art-wrap { position: relative; aspect-ratio: 1; max-width: 360px; width: 100%; justify-self: center;
-    background-image: radial-gradient(#3a3a3a 1.6px, transparent 1.6px); background-size: 18px 18px; border: var(--bw) solid var(--hero-fg); border-radius: var(--radius); background-color: #111; }
-  .art-wrap svg { width: 100%; height: 100%; display: block; }
-  .orbit { transform-origin: 160px 160px; }
-  .stickers { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: var(--s2); }
-  .sticker { display: flex; gap: var(--s3); align-items: flex-start; background: #FFFDF5; color: #111; border: var(--bw) solid var(--hero-fg); border-radius: var(--radius); padding: 14px; box-shadow: 5px 5px 0 0 var(--accent-info); }
-  .sticker:nth-child(2) { box-shadow: 5px 5px 0 0 var(--accent-ok); } .sticker:nth-child(3) { box-shadow: 5px 5px 0 0 var(--accent-action); }
-  .sticker .num { font: 700 28px/1 var(--mono); }
-  .sticker b { display: block; font: 900 17px/1.1 var(--sans); text-transform: uppercase; }
-  .sticker span { font-size: 15px; }
-
-  /* ---------- buttons, inputs ---------- */
-  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 18px; border: var(--bw) solid var(--ink);
-    border-radius: var(--radius); background: var(--card); color: var(--ink); font: 800 16px/1 var(--sans); cursor: pointer; box-shadow: var(--sh-sm);
-    transition: box-shadow var(--t) ease-out, background-color var(--t); text-decoration: none; text-transform: uppercase; letter-spacing: .01em; }
-  .btn.primary { background: var(--accent-action); color: var(--on-accent); border-color: var(--on-accent); min-height: 64px; padding: 0 28px; font-size: 20px; box-shadow: var(--sh); }
-  .btn[hidden] { display: none; }
-  .btn.danger { background: var(--accent-error); color: var(--on-accent); border-color: var(--on-accent); }
-  .btn:hover:not(:disabled), .icon-btn:hover { box-shadow: 6px 6px 0 0 var(--shadow-c); }
-  .btn.primary:hover:not(:disabled) { box-shadow: 9px 9px 0 0 var(--shadow-c); }
-  .btn:disabled { cursor: progress; opacity: .8; }
-  .btn[aria-busy="true"] > svg.i:first-child { animation: spin .8s linear infinite; }
-  .chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
-  .chip { min-height: 44px; padding: 8px 14px; border: 2px solid var(--ink); border-radius: 999px; background: var(--paper); color: var(--ink); font: 700 14px/1.2 var(--sans); cursor: pointer;
-    transition: box-shadow var(--t), background-color var(--t); }
-  .chip:hover { box-shadow: 3px 3px 0 0 var(--shadow-c); }
-  .chip[aria-pressed="true"] { background: var(--accent-info); color: var(--on-accent); border-color: var(--on-accent); }
-  textarea { width: 100%; min-height: 84px; resize: vertical; padding: 14px var(--s4); border: var(--bw) solid var(--ink); border-radius: var(--radius);
-    background: var(--paper); color: var(--ink); font: 600 18px/1.4 var(--sans); }
-  textarea[aria-invalid="true"], input[aria-invalid="true"] { border-color: var(--accent-error); }
-  input[type="number"] { width: 100%; min-height: 48px; padding: 10px var(--s4); border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: 600 16px/1.3 var(--mono); }
-  input[type="number"]:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-  .field-err { margin: 6px 0 0; color: var(--error-text); font: 700 14px/1.4 var(--mono); }
-  .field-err:empty { display: none; }
-  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
-
-  /* ---------- ask ---------- */
-  #out { margin-top: 18px; min-height: 200px; max-height: 380px; overflow: auto; border: var(--bw) solid var(--ink); border-radius: var(--radius); padding: var(--s4);
-    background: var(--paper); white-space: pre-wrap; font-size: 17px; }
-  #out .tk { background: linear-gradient(transparent 60%, rgba(6,214,160,.55) 60%); }
-  .empty { display: grid; place-items: center; text-align: center; gap: 10px; min-height: 166px; color: var(--muted); white-space: normal; }
-  .empty svg { width: 80px; height: 52px; color: var(--ink); }
-  .live { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s3); margin-top: var(--s4); }
-  .live div { border: var(--bw) solid var(--ink); border-radius: var(--radius); padding: 10px var(--s3); background: var(--paper); }
-  .live b { display: block; font: 700 26px/1 var(--mono); }
-  .live span { font: 700 12px/1.2 var(--mono); text-transform: uppercase; }
-  .status { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s3); font: 14px/1.4 var(--mono); min-height: 20px; }
-  .status.err { color: var(--error-text); font-weight: 700; }
-
-  /* ---------- the trick ---------- */
-  .trick { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-  .trick > div { padding: 22px var(--s5); }
-  .trick .half { flex: 1; border-bottom: var(--bw) solid var(--on-accent); }
-  .big { font: 700 var(--fs-number)/0.9 var(--mono); letter-spacing: -0.06em; display: inline-block; }
-  .trick .cap { font: 800 17px/1.2 var(--sans); text-transform: uppercase; margin-top: var(--s2); }
-  .trick .foot { background: #111; color: #FFFDF5; font: 700 14px/1.4 var(--mono); padding: 14px var(--s5); }
-
-  /* ---------- ticker ---------- */
-  .ticker { padding: 0; overflow: hidden; display: flex; align-items: stretch; background: #111; color: #FFFDF5; }
-  .ticker .lbl { flex: none; display: flex; align-items: center; gap: var(--s2); padding: 0 18px; background: var(--accent-ok); color: var(--on-accent); font: 700 13px/1 var(--mono); text-transform: uppercase; border-right: var(--bw) solid var(--ink); }
-  .ticker ol { display: flex; margin: 0; padding: 0; list-style: none; overflow: hidden; white-space: nowrap; min-height: 54px; align-items: center; }
-  .ticker li { padding: 0 18px; border-right: 2px dashed #555; font: 14px/54px var(--mono); }
-  .ticker li b { color: var(--accent-ok); }
-  .ticker li.idle { color: #CFCBBE; border: 0; }
-
-  /* ---------- leash ---------- */
-  .rules { list-style: none; padding: 0; margin: 0 0 18px; display: grid; gap: var(--s2); }
-  .rules li { display: flex; gap: 10px; align-items: center; font-weight: 700; border: 2px solid var(--ink); border-radius: var(--radius); padding: 8px var(--s3); background: var(--paper); }
-  .gauge { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); flex-wrap: wrap; }
-  .gauge b { font: 700 30px/1 var(--mono); letter-spacing: -0.04em; }
-  .meter { height: 28px; border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--paper); overflow: hidden; margin: 10px 0 var(--s1);
-    background-image: repeating-linear-gradient(90deg, transparent 0 calc(20% - 2px), var(--line-soft) calc(20% - 2px) 20%); }
-  .meter > div { height: 100%; width: 100%; background: var(--accent-ok); border-right: var(--bw) solid var(--ink); transform-origin: left; transform: scaleX(0); transition: transform .5s ease-out; }
-  dl.kv { display: grid; grid-template-columns: auto 1fr; gap: 9px 14px; margin: var(--s4) 0 0; font-size: 15px; }
-  dl.kv dt { font-weight: 700; } dl.kv dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; text-align: right; }
-  dl.kv dd a { display: inline-flex; align-items: center; min-height: 44px; }
-  dl.kv dt { align-self: center; }
-  .sk { display: inline-block; height: 1em; width: 9ch; background: var(--line-soft); border-radius: 3px; vertical-align: middle; }
-  @media (prefers-reduced-motion: no-preference) { .sk { animation: pulse 1.2s ease-in-out infinite alternate; } @keyframes pulse { to { opacity: .45; } } }
-
-  /* ---------- attacks ---------- */
-  .atk-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s4); flex-wrap: wrap; }
-  .score { font: 700 40px/1 var(--mono); letter-spacing: -0.04em; display: inline-block; }
-  .attacks { list-style: none; padding: 0; margin: 18px 0 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
-  .atk { position: relative; width: 100%; height: 100%; text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 14px var(--s4) var(--s4); min-height: 120px;
-    border: var(--bw) solid var(--ink); border-radius: var(--radius); background: var(--card); color: var(--ink); font: 700 16px/1.3 var(--sans);
-    cursor: pointer; box-shadow: var(--sh-sm); transition: box-shadow var(--t) ease-out, background-color var(--t); overflow: hidden; }
-  .atk:hover:not(:disabled) { box-shadow: 6px 6px 0 0 var(--shadow-c); }
-  .atk .top-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
-  .atk .n { font: 700 22px/1 var(--mono); }
-  .atk .who { font: 700 12px/1 var(--mono); text-transform: uppercase; border: 2px solid currentColor; border-radius: 999px; padding: 4px 8px; background: var(--paper); color: var(--ink); }
-  .atk .who.prov { background: var(--accent-info); color: var(--on-accent); }
-  .atk .res { display: flex; gap: 6px; align-items: flex-start; font: 13px/1.35 var(--mono); margin-top: auto; padding-top: 6px; overflow-wrap: anywhere; }
-  .atk .stamp { display: none; font: 900 17px/1 var(--sans); letter-spacing: .04em; border: var(--bw) solid var(--on-accent); padding: 4px 8px; background: #FFFDF5; color: #111; transform: rotate(-4deg); }
-  .atk.blocked, .atk.leaked, .atk.running { color: var(--on-accent); border-color: var(--on-accent); }
-  .atk.blocked { background: var(--accent-ok); } .atk.leaked { background: var(--accent-error); } .atk.running { background: var(--accent-action); }
-  .atk.blocked .stamp, .atk.leaked .stamp { display: block; }
-  .atk.blocked .who, .atk.leaked .who { display: none; }
-  .atk.running .res svg { animation: spin 0.8s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-
-  /* ---------- record ---------- */
-  ul.list { list-style: none; padding: 0; margin: var(--s3) 0 0; }
-  ul.list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: var(--s3) 0; border-top: 2px solid var(--ink); font-weight: 600; }
-  ul.list li:first-child { border-top: 0; }
-  ul.list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-  ul.list a { flex-shrink: 0; }
-  ul.list a { font-family: var(--mono); white-space: nowrap; background: var(--accent-info); color: var(--on-accent); border: 2px solid var(--on-accent); border-radius: 6px; padding: 0 10px; min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
-  ul.list a:hover { background: var(--accent-action); }
-  footer { margin-top: 30px; display: flex; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; font: 14px/1.4 var(--mono); }
-
-  /* ---------- static landing (Vercel) vs live demo ---------- */
+  html { -webkit-text-size-adjust: 100%; scroll-padding-top: 24px; }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 var(--fs-body)/1.6 var(--sans); min-height: 100dvh; }
+  h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; } ul, ol { list-style: none; }
+  h1 { font: 700 var(--fs-display)/1.02 var(--sans); letter-spacing: -0.035em; text-wrap: balance; }
+  h2 { font: 700 var(--fs-title)/1.08 var(--sans); letter-spacing: -0.028em; text-wrap: balance; }
+  h3 { font: 600 var(--fs-heading)/1.3 var(--sans); letter-spacing: -0.01em; }
+  .sub { color: var(--muted); max-width: 60ch; margin-top: 16px; text-wrap: pretty; }
+  .small { font-size: var(--fs-small); line-height: 1.5; color: var(--muted); }
+  .mono { font-family: var(--mono); font-size: .9em; overflow-wrap: anywhere; }
+  a { color: var(--accent); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  .skip { position: absolute; left: 16px; top: -80px; background: var(--accent); color: var(--on-accent); padding: 12px 18px; border-radius: var(--r); z-index: 10; }
+  .skip:focus { top: 12px; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
+  svg.i { width: 20px; height: 20px; flex: none; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  [hidden] { display: none !important; }
   [data-mode="static"] [data-live], html:not([data-mode="static"]) [data-static] { display: none !important; }
-  .notice { display: flex; gap: var(--s3); align-items: flex-start; margin: 0 0 var(--gap); padding: var(--s3) var(--s4); border: var(--bw) solid var(--on-accent); border-radius: var(--radius); background: var(--accent-info); color: var(--on-accent); font: 600 15px/1.45 var(--sans); box-shadow: var(--sh-sm); }
-  .notice code, .cmd { font-family: var(--mono); }
-  .cmd { display: block; margin: var(--s4) 0 0; padding: 14px var(--s4); border: var(--bw) solid var(--ink); border-radius: var(--radius); background: #111; color: #FFFDF5; font-size: 15px; overflow-x: auto; white-space: pre; }
-  .cmd .c { color: #9FE8D2; }
-  .atk.static { cursor: default; }
-  .text-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 800; }
 
-  /* ---------- toast ---------- */
-  .toasts { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: grid; gap: var(--s2); z-index: 20; max-width: min(380px, calc(100vw - 32px)); }
-  .toast { display: flex; gap: 10px; align-items: flex-start; padding: var(--s3) 14px; border: var(--bw) solid var(--on-accent); border-radius: var(--radius); box-shadow: var(--sh); font: 700 15px/1.35 var(--sans); color: var(--on-accent); background: var(--accent-ok); }
-  .toast.err { background: var(--accent-error); }
+  /* header */
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 76px; }
+  .brand { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; font: 700 20px/1 var(--sans); letter-spacing: -0.02em; color: var(--ink); text-decoration: none; white-space: nowrap; }
+  .brand svg { width: 38px; height: 38px; color: var(--accent); }
+  .nav { display: flex; align-items: center; gap: 4px; }
+  .nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 16px; font-weight: 500; color: var(--muted); text-decoration: none; border-radius: var(--r); }
+  .nav a:hover { color: var(--ink); background: var(--tint); }
+  .icon-btn { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r); background: transparent; color: var(--muted); cursor: pointer; }
+  .icon-btn:hover { background: var(--tint); color: var(--ink); }
 
+  /* buttons: filled = the one main action, outlined = everything else, text link = reference */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 20px; border: 1.5px solid var(--field); border-radius: var(--r); background: transparent; color: var(--ink);
+    font: 600 16px/1.2 var(--sans); text-decoration: none; cursor: pointer; transition: background-color .15s, border-color .15s, transform .1s; }
+  .btn:hover:not(:disabled) { border-color: var(--ink); background: var(--tint); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn.primary { min-height: 56px; padding: 0 28px; font-size: 18px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn.big { min-height: 56px; padding: 0 24px; font-size: 18px; }
+  .btn.danger { border-color: var(--error); color: var(--error); }
+  .btn:disabled { opacity: .6; cursor: progress; }
+  .btn[aria-busy="true"] > svg.i:first-child, .running .res svg, .spin { animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 20px; }
+
+  /* hero */
+  h1 .l { display: block; }
+  .hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 48px; align-items: center; padding: clamp(32px, 5vw, 64px) 0 0; }
+  .hero .sub { font-size: clamp(19px, 1.7vw, 22px); line-height: 1.5; max-width: 34ch; margin-top: 24px; }
+  .hero .row { margin-top: 36px; }
+  .hero-art { width: 100%; max-width: 460px; justify-self: end; color: var(--accent); overflow: visible; }
+  .hero-art text { font: 600 17px var(--sans); fill: var(--ink); } .hero-art .t2 { font-weight: 400; font-size: 15px; fill: var(--muted); }
   @media (prefers-reduced-motion: no-preference) {
-    .orbit { animation: orbit 18s linear infinite; }
-    .orbit2 { animation-duration: 30s; animation-direction: reverse; }
-    @keyframes orbit { to { transform: rotate(360deg); } }
+    .eyes { animation: blink 5s infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+    .coin { offset-path: path("M345.6 323.2 A155 155 0 1 1 263.2 119"); animation: ride 6s linear infinite; }
+    .coin:nth-of-type(2) { animation-delay: -2s; } .coin:nth-of-type(3) { animation-delay: -4s; }
+    @keyframes ride { from { offset-distance: 100%; } to { offset-distance: 0%; } }
   }
+  @media (prefers-reduced-motion: reduce) { .coin { display: none; } }
 
-  @media (max-width: 1060px) {
-    .bento { grid-template-columns: repeat(2, 1fr); }
-    .c2, .c3, .c4, .c6 { grid-column: span 2; } .r2 { grid-row: auto; }
-    .hero { grid-template-columns: 1fr 260px; }
+  section { margin-top: var(--section); }
+  video { width: 100%; height: auto; aspect-ratio: 16/9; border-radius: var(--r); background: #0D1512; display: block; }
+  #video { margin-top: clamp(48px, 7vw, 88px); } #video .small { margin-top: 14px; max-width: 80ch; }
+
+  /* one answer, start to end */
+  .flow { display: grid; grid-template-columns: 1fr 2.1fr 1fr; gap: 40px; margin-top: 48px; }
+  .flow li { display: flex; flex-direction: column; gap: 6px; }
+  .flow .pic { height: 92px; display: flex; align-items: center; margin-bottom: 14px; position: relative; }
+  .flow .tx { width: 56px; height: 56px; border-radius: var(--r); background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+  .flow .tx svg { width: 26px; height: 26px; }
+  .ticks { display: flex; flex-wrap: wrap; gap: 6px; align-content: center; } .ticks i { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+  .flow .small { font-size: 17px; }
+  .tx-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; font-weight: 500; }
+
+  /* the rules */
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 72px; align-items: start; }
+  .rules { display: grid; gap: 30px; } .rules li { display: grid; grid-template-columns: 28px 1fr; gap: 16px; }
+  .rules svg { width: 26px; height: 26px; color: var(--accent); margin-top: 1px; } .rules p { color: var(--muted); margin-top: 2px; }
+
+  /* attacks */
+  .attacks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 40px; }
+  .attacks li { display: flex; }
+  .atk { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 6px 20px; align-content: start; text-align: left; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); font: 400 17px/1.4 var(--sans); }
+  button.atk { cursor: pointer; } button.atk:hover:not(:disabled) { border-color: var(--accent); }
+  .atk b { font-weight: 600; text-wrap: pretty; } .atk .stamp { font: 600 15px/1.6 var(--sans); color: var(--accent); display: inline-flex; gap: 6px; align-items: center; height: 24px; }
+  .atk .stamp svg { width: 18px; height: 18px; } .atk.leaked .stamp { color: var(--error); }
+  .atk .res { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; font-size: var(--fs-small); color: var(--muted); overflow-wrap: anywhere; min-width: 0; } .atk .res span { min-width: 0; } .atk .res svg { width: 16px; height: 16px; }
+
+  /* what happens when */
+  .cases { margin-top: 36px; border-bottom: 1px solid var(--line); } .cases details { border-top: 1px solid var(--line); }
+  .cases summary { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 24px; gap: 24px; align-items: center; min-height: 76px; padding: 14px 0; cursor: pointer; list-style: none; }
+  .cases summary::-webkit-details-marker { display: none; } .cases summary h3 { transition: color .15s; } .cases summary:hover h3 { color: var(--accent); }
+  .cases summary span { color: var(--muted); font-size: 17px; line-height: 1.4; } .cases summary svg { transition: transform .2s; color: var(--muted); } .cases details[open] summary svg { transform: rotate(180deg); }
+  .case { padding: 4px 48px 28px 0; } .case > p { max-width: 68ch; }
+
+  /* lists of transactions */
+  .list { margin-top: 16px; } .list li { display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 48px; font-size: 16px; line-height: 1.4; }
+  .list li > span:first-child { min-width: 0; overflow-wrap: anywhere; color: var(--muted); } .list a { flex: none; display: inline-flex; align-items: center; min-height: 44px; font: 500 15px/1 var(--mono); }
+
+  /* code */
+  .code { background: var(--code-bg); color: var(--code-ink); border-radius: var(--r); padding: 26px 28px; font: 400 16px/1.75 var(--mono); overflow-x: auto; white-space: pre; margin: 0; } .code mark { background: none; color: var(--code-hl); font-weight: 500; }
+  .panel { background: var(--tint); border-radius: var(--r); padding: clamp(24px, 5vw, 64px); }
+  .panel .split { align-items: center; gap: 56px; }
+  .end h2 { max-width: 18ch; } .end .code { margin-top: 32px; max-width: 760px; }
+  footer { margin-top: var(--section); padding: 28px 0 calc(40px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+
+  /* live demo */
+  .desk { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 12px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 28px; min-width: 0; } .card + .card { margin-top: 24px; }
+  .desk h1 { font-size: clamp(32px, 3.6vw, 46px); } .card h2 { font-size: 26px; letter-spacing: -0.02em; } .card .sub { margin-top: 8px; font-size: 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; } .field { margin-top: 22px; } label.f, .f { display: block; font: 600 16px/1.3 var(--sans); margin-bottom: 8px; }
+  .chip { min-height: 44px; padding: 8px 16px; border: 1.5px solid var(--line); border-radius: var(--r); background: transparent; color: var(--ink); font: 500 16px/1.2 var(--sans); cursor: pointer; } .chip:hover { border-color: var(--field); }
+  .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--tint); font-weight: 600; }
+  textarea, input[type="number"] { width: 100%; padding: 14px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: var(--bg); color: var(--ink); font: 400 18px/1.45 var(--sans); } textarea { min-height: 84px; resize: vertical; } input[type="number"] { min-height: 52px; }
+  [aria-invalid="true"] { border-color: var(--error) !important; } .field-err { margin-top: 8px; color: var(--error); font-size: var(--fs-small); font-weight: 500; } .field-err:empty { display: none; }
+  .stats { display: flex; gap: 40px; flex-wrap: wrap; margin-top: 24px; } .stats b { display: block; font: 700 32px/1.1 var(--sans); letter-spacing: -0.02em; } .stats span { font-size: var(--fs-small); color: var(--muted); }
+  #out { margin-top: 20px; min-height: 180px; max-height: 360px; overflow: auto; border-top: 1px solid var(--line); padding-top: 20px; white-space: pre-wrap; line-height: 1.65; } #out .tk { background: var(--tint); } #out .empty { color: var(--muted); white-space: normal; }
+  .status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 14px; font-size: 16px; color: var(--muted); } .status > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .status:empty { display: none; } .status.err { color: var(--error); font-weight: 500; }
+  .versus { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .versus b { display: block; font: 700 clamp(44px, 4.6vw, 64px)/1 var(--sans); letter-spacing: -0.04em; } .versus div:first-child b { color: var(--accent); }
+  #feed { margin-top: 18px; height: 112px; overflow: hidden; } #feed li { font: 400 14px/28px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #feed li.idle { white-space: normal; font: 400 15px/1.5 var(--sans); } #feed b { color: var(--accent); font-weight: 500; }
+  .meter { height: 12px; border-radius: 6px; background: var(--tint); overflow: hidden; margin: 10px 0 18px; } .meter > div { height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); transition: transform .5s ease-out; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; font-size: 16px; } .kv dt { color: var(--muted); } .kv dd { text-align: right; font-weight: 600; overflow-wrap: anywhere; } .kv dd a { display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0; }
+  .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 36px; } .tools .card { margin: 0; } .tools .sub { margin-top: 6px; }
+  .env { font-size: 16px; color: var(--muted); } .env.warn { color: var(--error); font-weight: 600; }
+  .sk { display: inline-block; height: .9em; width: 8ch; background: var(--line); border-radius: 4px; vertical-align: middle; }
+  .toasts { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: grid; gap: 8px; z-index: 20; max-width: min(400px, calc(100vw - 32px)); }
+  .toast { display: flex; gap: 10px; align-items: center; padding: 14px 18px; border-radius: var(--r); font: 500 16px/1.4 var(--sans); background: var(--ink); color: var(--bg); } .toast.err { background: var(--error); }
+
+  @media (max-width: 900px) {
+    .hero, .split, .desk, .tools, .attacks { grid-template-columns: minmax(0, 1fr); } .split { gap: 36px; } .hero { gap: 32px; }
+    .hero-art { justify-self: center; max-width: 340px; } .nav .sec { display: none; }
+    .flow { grid-template-columns: 1fr; gap: 36px; } .flow .pic { height: auto; }
   }
-  @media (max-width: 720px) {
-    :root { --gap: var(--s4); --sh: 4px 4px 0 0 var(--shadow-c); --sh-lg: 5px 5px 0 0 var(--shadow-c); --sh-sm: 3px 3px 0 0 var(--shadow-c); }
-    .wrap { padding: 0 14px calc(36px + env(safe-area-inset-bottom)); }
-    .bento { grid-template-columns: 1fr; }
-    .c2, .c3, .c4, .c6 { grid-column: auto; }
-    .b { padding: 18px; } .hero { padding: 20px; grid-template-columns: 1fr; }
-    .art-wrap { display: none; }
-    .sticker { padding: 10px var(--s3); }
-    .stickers { grid-template-columns: 1fr; }
-    .attacks { grid-template-columns: 1fr; }
-    .btn.primary { width: 100%; }
-    .live b { font-size: 20px; }
-  @media (max-width: 360px) { .live { gap: 6px; } .live > div { min-width: 0; padding-left: 8px; padding-right: 8px; } .live b { font-size: 16px; } }
-    textarea { min-height: 112px; font-size: 17px; }
-    .brand { font-size: 17px; }
-    .model-pill .lbl-txt { display: none; }
+  @media (max-width: 620px) {
+    :root { --fs-body: 17px; } .wrap { padding: 0 20px; } .top { min-height: 68px; gap: 8px; } .brand { font-size: 18px; gap: 10px; } .brand svg { width: 34px; height: 34px; } .nav a { padding: 0 8px; }
+    html:not([data-mode="static"]) .nav { display: contents; } html:not([data-mode="static"]) .top { flex-wrap: wrap; padding: 8px 0 12px; } .env { order: 3; width: 100%; }
+    .hero .btn, .end .btn, #send { width: 100%; } .code { font-size: 14px; padding: 20px; } .card { padding: 20px; } .panel { margin-left: -20px; margin-right: -20px; border-radius: 0; padding: 44px 20px; }
+    .cases summary { grid-template-columns: 1fr 24px; gap: 4px 16px; } .cases summary span { grid-row: 2; grid-column: 1; } .cases summary svg { grid-row: 1 / 3; grid-column: 2; } .case { padding-right: 0; }
+    .list li { align-items: flex-start; gap: 16px; padding: 6px 0; } .list li > span:first-child { padding-top: 10px; } .stats { gap: 24px; }
+    .atk { padding: 18px; gap: 6px 12px; }
   }
+  @media (max-width: 350px) { .nav a { display: none; } .stats b { font-size: 26px; } }
 </style>
 </head>
 <body>
-<a class="skip" href="#ask">Skip to the demo</a>
-
-<!-- AmbientBackground: mounted once, behind everything -->
-<div id="amb" aria-hidden="true">
-  <canvas></canvas>
-  <div class="amb-near">
-    <div class="amb-obj coin" style="right:0.5%;top:52%;width:64px;height:64px;--d:13s"><div>$</div></div>
-    <div class="amb-obj voucher" style="right:5%;top:30%;width:86px;height:46px;--d:16s"><div></div></div>
-    <div class="amb-obj lock" style="left:2%;top:58%;width:46px;height:40px;--d:18s"><div></div></div>
-    <div class="amb-obj coin" style="left:0.5%;top:20%;width:46px;height:46px;--d:12s"><div>$</div></div>
-    <div class="amb-obj voucher" style="left:47%;top:94%;width:70px;height:38px;--d:15s"><div></div></div>
-  </div>
-</div>
-
+<a class="skip" href="#main">Skip to content</a>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="2 2 60 60"><path d="M47.5 43A21 21 0 1 1 33 14.7" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><circle cx="28.1" cy="35.2" r="5.5" fill="currentColor"/><path fill="currentColor" fill-rule="evenodd" d="M33 18a14 14 0 1 1 28 0a14 14 0 1 1-28 0zM39 17a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0zM48.6 17a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0z"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
   <symbol id="i-loader" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></symbol>
-  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
-  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
   <symbol id="i-coins" viewBox="0 0 24 24"><circle cx="8" cy="8" r="6"/><path d="M18.1 10.4A6 6 0 1 1 10.3 18"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 4 14 8-14 8z"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
-  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
-  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
   <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/></symbol>
-  <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
 </svg>
 
 <div class="wrap">
   <header class="top">
-    <div class="brand">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="5" fill="#FFD23F" stroke="#111" stroke-width="3"/><circle cx="16" cy="16" r="6" fill="#fff" stroke="#111" stroke-width="3"/><circle cx="25" cy="9" r="2.5" fill="#06D6A0" stroke="#111" stroke-width="2"/></svg>
-      Leash Orbit Mou
-    </div>
-    <div class="pills">
-      <span class="pill"><span class="dot" aria-hidden="true"></span>Stellar testnet</span>
-      <span class="pill model-pill" id="model-pill"><span class="lbl-txt">model:</span> <span id="model"><span class="sk"></span></span></span>
-      <a class="icon-btn" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener" aria-label="Source code on GitHub"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg></a>
+    <a class="brand" href="/" aria-label="Leash Orbit Mou, home"><svg aria-hidden="true"><use href="#logo"/></svg>Leash Orbit Mou</a>
+    <nav class="nav" aria-label="Main">
+      <a class="sec" data-static href="#how">How it works</a>
+      <a class="sec" data-static href="#attacks-s">Attacks</a>
+      <a class="sec" data-static href="#use">Use it</a>
+      <a data-static href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">GitHub</a>
+      <span class="env" id="model-pill" data-live>Stellar testnet, model: <span id="model"><span class="sk"></span></span></span>
       <button class="icon-btn" id="theme" type="button" aria-label="Switch to dark mode"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg></button>
-    </div>
+    </nav>
   </header>
 
-  <p class="notice" data-static role="note"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>This page shows a <b>recorded run on Stellar testnet</b>: the payments link to their real transactions. Blocked attempts never reach the ledger, so they have no link. The live demo signs with testnet keys, so it runs on your machine: <code>./scripts/run.sh</code>.</span></p>
-  <main id="main" class="bento">
-    <!-- hero -->
-    <section class="b lg c6 hero" aria-labelledby="t-hero">
+  <main id="main">
+    <!-- ============ landing ============ -->
+    <div class="hero" data-static>
       <div>
-        <p class="kicker" data-hero><svg class="i" aria-hidden="true"><use href="#i-zap"/></svg>Pay-per-token AI on Stellar</p>
-        <h1 id="t-hero"><span class="line" data-hero>An AI agent</span><span class="line" data-hero>on an on&#8209;chain</span><span class="line" data-hero><mark>leash</mark></span></h1>
-        <p class="lead" data-hero>Pepe pays for every single token it reads. Its own smart account stops it from paying anyone else, or paying too much.</p>
+        <h1><span class="l">Let an AI agent pay.</span> <span class="l">Keep it on a leash.</span></h1>
+        <p class="sub">Pepe pays for AI answers token by token on Stellar. Its smart account blocks every payment you did not allow.</p>
+        <div class="row">
+          <a class="btn primary" href="#video"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Watch the demo</a>
+          <a class="btn big" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">View on GitHub</a>
+        </div>
       </div>
-      <div class="art-wrap" data-hero>
-        <svg viewBox="0 0 320 320" role="img" aria-labelledby="art-t">
-          <title id="art-t">A coin with tokens in orbit, held by a leash tied to a padlock</title>
-          <circle cx="160" cy="160" r="124" fill="none" stroke="#FFFDF5" stroke-width="3" stroke-dasharray="8 10" />
-          <circle cx="160" cy="160" r="84" fill="none" stroke="#7C9CFF" stroke-width="3" stroke-dasharray="4 8" />
-          <g class="orbit">
-            <rect x="268" y="146" width="28" height="28" rx="4" fill="#06D6A0" stroke="#FFFDF5" stroke-width="3" />
-            <rect x="40" y="134" width="24" height="24" rx="4" fill="#06D6A0" stroke="#FFFDF5" stroke-width="3" />
-            <rect x="150" y="22" width="22" height="22" rx="4" fill="#FFD23F" stroke="#FFFDF5" stroke-width="3" />
-          </g>
-          <g class="orbit orbit2">
-            <rect x="96" y="94" width="20" height="20" rx="4" fill="#7C9CFF" stroke="#FFFDF5" stroke-width="3" />
-            <rect x="214" y="214" width="20" height="20" rx="4" fill="#FF5C5C" stroke="#FFFDF5" stroke-width="3" />
-          </g>
-          <circle cx="160" cy="160" r="52" fill="#FFD23F" stroke="#FFFDF5" stroke-width="4" />
-          <circle cx="160" cy="160" r="38" fill="none" stroke="#111" stroke-width="3" />
-          <text x="160" y="176" text-anchor="middle" font-family="Space Mono, monospace" font-weight="700" font-size="46" fill="#111">$</text>
-          <path d="M124 200 C 100 240, 70 262, 52 270" fill="none" stroke="#FFFDF5" stroke-width="5" stroke-linecap="round" />
-          <rect x="24" y="262" width="48" height="40" rx="5" fill="#FF5C5C" stroke="#FFFDF5" stroke-width="3" />
-          <path d="M34 262 v-10 a14 14 0 0 1 28 0 v10" fill="none" stroke="#FFFDF5" stroke-width="4" />
-          <circle cx="48" cy="281" r="4" fill="#111" />
-        </svg>
-      </div>
-      <div class="stickers">
-        <div class="sticker" data-hero><span class="num">01</span><div><b>Lock once</b><span>Pepe puts USDC in a payment channel. One transaction.</span></div></div>
-        <div class="sticker" data-hero><span class="num">02</span><div><b>Pay per token</b><span>A signed voucher per batch, in about 1 ms. Zero transactions.</span></div></div>
-        <div class="sticker" data-hero><span class="num">03</span><div><b>Settle once</b><span>The provider cashes the last voucher. One transaction.</span></div></div>
-      </div>
-    </section>
+      <svg class="hero-art" viewBox="20 0 440 440" role="img" aria-labelledby="art-t">
+        <title id="art-t">Pepe, a round character with two eyes, held on a leash that circles its owner</title>
+        <path d="M345.6 323.2A155 155 0 1 1 263.2 119" fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round"/>
+        <circle class="coin" r="8" fill="var(--bg)"/><circle class="coin" r="8" fill="var(--bg)"/><circle class="coin" r="8" fill="var(--bg)"/>
+        <circle cx="205" cy="263" r="34" fill="currentColor"/>
+        <circle cx="344" cy="128" r="100" fill="currentColor"/>
+        <g class="eyes" fill="var(--bg)"><circle cx="309" cy="120" r="23"/><circle cx="379" cy="120" r="23"/></g>
+        <text x="205" y="328" text-anchor="middle">You</text>
+      </svg>
+    </div>
 
-    <!-- main action -->
-    <section class="b lg c6" data-static aria-labelledby="t-video">
-      <h2 id="t-video" style="margin:0 0 4px">Watch it run (2:58)</h2>
-      <p class="say" style="margin:0 0 12px">Screen recording of the live demo on Stellar testnet, uncut: paying per token, 8 attacks blocked, Pepe refused when it tries to raise its own limit, the owner raising it, a second provider on the same budget, a fair close, and a payment blocked by the owner's limit for one provider.</p>
-      <video controls preload="none" playsinline poster="/demo-poster.jpg" style="width:100%;height:auto;aspect-ratio:16/9;border:3px solid var(--ink);border-radius:var(--radius);background:#111;display:block">
+    <section id="video" data-static aria-label="Demo video">
+      <video controls preload="none" playsinline poster="/demo-poster.jpg">
         <source src="/demo.mp4" type="video/mp4">
         <a href="/demo.mp4">Download the demo video (MP4)</a>
       </video>
-    </section>
-    <section class="b lg c4 r2" data-reveal id="ask" aria-labelledby="t-ask">
-      <h2 id="t-ask">Ask Pepe. Watch it pay.</h2>
-      <div data-static>
-        <p class="say">In the live demo you ask a question and watch Pepe pay for the answer, voucher by voucher. This is the full cycle we recorded on testnet on <span id="r-date">14 Dec 2026</span>, with real answers from <span id="r-model">an open model</span>.</p>
-        <div class="live" aria-label="Recorded run">
-          <div><b id="r-tokens">–</b><span>tokens</span></div>
-          <div><b id="r-vouchers">–</b><span>vouchers</span></div>
-          <div><b id="r-paid">–</b><span>USDC paid</span></div>
-        </div>
-        <ul class="list" id="r-steps"></ul>
-        <code class="cmd"><span class="c"># run the live demo (Node 22+, pnpm, Rust, stellar CLI)</span>
-git clone https://github.com/ALFA117/leash-orbit-mou
-cd leash-orbit-mou && ./scripts/run.sh</code>
-        <div class="row"><a class="btn primary" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-code"/></svg><span>Get the code</span></a></div>
-      </div>
-      <div data-live>
-      <p class="say">Pick a question or write one, then press the yellow button.</p>
-      <div class="pick" id="prov-pick" hidden>
-        <p class="say" style="margin:0 0 8px;font-size:14px">Pay which provider? The owner approved both. One daily budget covers them together.</p>
-        <div class="chips" role="group" aria-label="Provider to pay" id="prov-chips"></div>
-      </div>
-      <div class="chips" role="group" aria-label="Example questions" id="q-chips">
-        <button class="chip" type="button" aria-pressed="true">Why pay per token?</button>
-        <button class="chip" type="button" aria-pressed="false">What is a payment channel?</button>
-        <button class="chip" type="button" aria-pressed="false">Explain Stellar in one paragraph</button>
-      </div>
-      <form id="ask-form" novalidate>
-        <label class="f" for="prompt">Your question</label>
-        <textarea id="prompt" name="prompt" maxlength="500" aria-describedby="prompt-err">Explain in four sentences why an AI agent should pay per token.</textarea>
-        <p class="field-err" id="prompt-err" role="alert"></p>
-        <div class="row"><button class="btn primary" id="send" type="submit"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg><span>Ask and pay</span></button></div>
-      </form>
-      <div class="live" aria-label="This answer">
-        <div><b id="l-tokens">0</b><span>tokens</span></div>
-        <div><b id="l-vouchers">0</b><span>vouchers</span></div>
-        <div><b id="l-paid">0</b><span>USDC paid</span></div>
-      </div>
-      <div id="out" aria-live="polite">
-        <div class="empty">
-          <svg viewBox="0 0 80 52" aria-hidden="true"><rect x="2" y="12" width="20" height="20" rx="3" fill="#06D6A0" stroke="currentColor" stroke-width="3"/><rect x="30" y="12" width="20" height="20" rx="3" fill="#06D6A0" stroke="currentColor" stroke-width="3"/><rect x="58" y="12" width="20" height="20" rx="3" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="4 3"/><path d="M12 42h56" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
-          <span>The answer streams here. Every highlighted chunk is already paid for.</span>
-        </div>
-      </div>
-      <div class="status" id="status" role="status"></div>
-      </div>
+      <p class="small">The live demo on Stellar testnet, uncut, in 2:57. It runs on your own machine, because it signs with keys.</p>
     </section>
 
-    <!-- the trick -->
-    <section class="b lg c2 r2 trick" data-reveal aria-labelledby="t-trick">
-      <div class="half ok">
-        <p class="kicker" id="t-trick"><svg class="i" aria-hidden="true"><use href="#i-zap"/></svg>Off-chain</p>
-        <div class="big" id="c-vouchers">0</div>
-        <div class="cap">vouchers signed</div>
-        <div class="mono" style="margin-top:6px;font-size:14px">avg <span id="c-ms">–</span> each</div>
-      </div>
-      <div class="half info">
-        <p class="kicker"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg>On-chain</p>
-        <div class="big" id="c-txs">0</div>
-        <div class="cap">transactions</div>
-        <div class="mono" style="margin-top:6px;font-size:14px">for <span id="c-paid">0</span> paid tokens</div>
-      </div>
-      <div class="foot" id="c-ratio">Counted by the demo server this session.</div>
+    <section id="how" data-static aria-labelledby="t-how">
+      <h2 id="t-how"><span id="r-vouchers">143</span> payments. Only <span id="r-txs">2</span> transactions.</h2>
+      <p class="sub">One real answer from an open AI model, recorded on Stellar testnet on <span id="r-date">14 Dec 2026</span>.</p>
+      <ol class="flow">
+        <li><div class="pic"><span class="tx"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></span></div><h3>Lock the money</h3><p class="small">Pepe puts <span id="r-dep">0.5</span> USDC in a payment channel.</p><span id="r-open"><span class="sk"></span></span></li>
+        <li><div class="pic"><div class="ticks" id="r-ticks" aria-hidden="true"></div></div><h3>Pay while it reads</h3><p class="small">Each dot is a signed payment, made off-chain in about <span id="r-ms">0.88</span> ms. Together they paid <span id="r-tokens">176</span> tokens for <span id="r-paid">0.0176</span> USDC.</p></li>
+        <li><div class="pic"><span class="tx"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></div><h3>Settle once</h3><p class="small">The provider cashes the last payment. The rest goes back to Pepe.</p><span id="r-close"><span class="sk"></span></span></li>
+      </ol>
     </section>
 
-    <!-- ticker -->
-    <section class="b c6 ticker" data-reveal aria-label="Live voucher feed">
-      <div class="lbl"><svg class="i" aria-hidden="true"><use href="#i-zap"/></svg>Live vouchers</div>
-      <ol id="feed"><li class="idle" data-live>Nothing yet. Ask a question and the vouchers show up here as Pepe signs them.</li><li class="idle" data-static>In the live demo each signed voucher scrolls past here, about 1 ms each. The recorded run signed <span id="r-vouchers-2">90</span>.</li></ol>
-    </section>
-
-    <!-- Use it from an existing app -->
-    <section class="b c6" data-reveal aria-labelledby="t-gw">
-      <h2 id="t-gw">Use it in your own app</h2>
-      <p class="say">Already using the OpenAI SDK? Change one line. Pepe pays for each answer per token, and the limits stay on-chain.</p>
-      <code class="cmd"><span class="c">// after: pnpm demo, then pnpm gateway</span>
-const ai = new OpenAI({
-  baseURL: "http://127.0.0.1:8788/v1",
-  apiKey: "not-needed",
-});</code>
-      <div data-static>
-        <p class="say" style="margin:16px 0 8px">Recorded on testnet with the official SDK and curl: <span id="s-gw-tok">–</span> tokens for <span id="s-gw-paid">–</span> USDC. Once the owner froze Pepe, the app got a normal HTTP 402 error (<span id="s-gw-by" class="mono">–</span>).</p>
-        <ul class="list" id="s-gw-txs"><li><span class="sk"></span></li></ul>
+    <section class="split" data-static aria-labelledby="t-rules">
+      <div>
+        <h2 id="t-rules">Four rules Pepe cannot break</h2>
+        <p class="sub">They live in Pepe's smart account. Stellar checks them before any money moves, and only the owner can change them.</p>
       </div>
-    </section>
-
-    <!-- leash -->
-    <section class="b c2" data-reveal aria-labelledby="t-leash">
-      <h2 id="t-leash">The leash</h2>
-      <p class="say">Rules in Pepe's account, checked on-chain by channel-guard.</p>
       <ul class="rules">
-        <li><svg class="i" aria-hidden="true"><use href="#i-user"/></svg><span id="prov-li">Only approved providers</span></li>
-        <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><span><span id="limit-li">5</span> USDC a day, max</span></li>
-        <li><svg class="i" aria-hidden="true"><use href="#i-route"/></svg>Money only into channels</li>
-        <li><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Refund wait ≤ 10 minutes</li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-user"/></svg><div><h3>Only approved providers</h3><p>The owner keeps the list.</p></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><div><h3><span id="s-limit">5</span> USDC a day at most</h3><p>One budget for all providers together.</p></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><div><h3>Money only into channels</h3><p>No direct transfers, not even to an approved provider.</p></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><div><h3>Refunds within 10 minutes</h3><p>Nobody can lock Pepe's money for longer.</p></div></li>
       </ul>
-      <dl class="kv" data-static>
-        <dt>Pepe's account</dt><dd id="s-acct"><span class="sk"></span></dd>
-        <dt>Policy</dt><dd id="s-guard"><span class="sk"></span></dd>
-        <dt>Daily limit</dt><dd id="s-limit">–</dd>
-        <dt>Max refund wait</dt><dd id="s-wait">–</dd>
-      </dl>
-      <div data-static>
-        <h3 style="margin:20px 0 4px;font-size:18px">Provider vanished? Pepe gets it back</h3>
-        <p class="say" style="margin:0 0 8px;font-size:14px">Pepe closes alone, the provider gets <span id="s-rc-wait">12</span> ledgers to cash the last voucher, then the rest goes back. Recorded on <span id="s-rc-date">–</span>: <b id="s-rc-back">–</b> USDC back to Pepe.</p>
-        <ul class="list" id="s-rc-txs"><li><span class="sk"></span></li></ul>
-        <p class="say" style="margin:12px 0 8px;font-size:14px">And when the provider is still online, it is paid fairly: its watcher sees the close and cashes the last voucher in time. Recorded: <b id="s-fc-cash">–</b> USDC to the provider for <span id="s-fc-tok">–</span> tokens, <b id="s-fc-back">–</b> USDC back to Pepe.</p>
-        <ul class="list" id="s-fc-txs"><li><span class="sk"></span></li></ul>
-        <h3 style="margin:20px 0 4px;font-size:18px">The owner adds a provider</h3>
-        <p class="say" style="margin:0 0 8px;font-size:14px">Only the owner's key can change the allowlist (attack 05 shows Pepe trying). Pepe then paid Provider B <b id="s-pb-tokens">–</b> tokens from the same budget: spent today went from <span id="s-pb-before">–</span> to <span id="s-pb-after">–</span> of 5 USDC.</p>
-        <ul class="list" id="s-pb-txs"><li><span class="sk"></span></li></ul>
-        <h3 style="margin:20px 0 4px;font-size:18px">Who holds the leash?</h3>
-        <p class="say" style="margin:0 0 8px;font-size:14px">Pepe's key tried to raise its own limit to <span id="s-ol-try">–</span> USDC: blocked (<span id="s-ol-by" class="mono">–</span>). The owner's key moved it and put it back:</p>
-        <ul class="list" id="s-ol-txs"><li><span class="sk"></span></li></ul>
-        <h3 style="margin:20px 0 4px;font-size:18px">A limit for each provider</h3>
-        <p class="say" style="margin:0 0 8px;font-size:14px">The owner can also cap one provider's share of the day. With Provider B capped at <span id="s-pl-cap">–</span> USDC, Pepe's <span id="s-pl-dep">–</span> USDC channel to it was blocked (<span id="s-pl-by" class="mono">–</span>), while Provider A still got paid. Pepe's key tried to lift the cap to <span id="s-pl-try">–</span> USDC: blocked too.</p>
-        <ul class="list" id="s-pl-txs"><li><span class="sk"></span></li></ul>
-        <h3 style="margin:20px 0 4px;font-size:18px">Removing a provider stops the money</h3>
-        <p class="say" style="margin:0 0 8px;font-size:14px">Pepe had an open channel with Provider B when the owner removed it. Pepe's key then tried to add money to that channel: blocked (<span id="s-rv-by" class="mono">–</span>). Pepe could still take its own money back.</p>
-        <ul class="list" id="s-rv-txs"><li><span class="sk"></span></li></ul>
-        <h3 style="margin:20px 0 4px;font-size:18px">Emergency stop</h3>
-        <p class="say" style="margin:0 0 8px;font-size:14px">The owner froze Pepe. A new channel was blocked (<span id="s-fz-by" class="mono">–</span>), and Pepe's key could not lift the freeze. Pepe still got its money back. What was already in the open channel stayed spendable until it closed.</p>
-        <ul class="list" id="s-fz-txs"><li><span class="sk"></span></li></ul>
-        <h3 style="margin:20px 0 4px;font-size:18px">We broke our own leash, then fixed it</h3>
-        <p class="say" style="margin:0 0 8px;font-size:14px">A smart account also sees calls that were signed but never made. On version 3 we hid a deposit that way and moved <span id="s-hc-usdc">–</span> USDC while Pepe was frozen. Version 4 refuses the same attack (<span id="s-hc-by" class="mono">–</span>).</p>
-        <ul class="list" id="s-hc-txs"><li><span class="sk"></span></li></ul>
-      </div>
-      <div data-live>
-      <div class="gauge"><span style="font-weight:800">Spent today</span><b id="spent"><span class="sk"></span></b></div>
-      <div class="meter" role="img" id="meter-wrap" aria-label="Daily budget used"><div id="meter"></div></div>
-      <dl class="kv">
-        <dt>Balance</dt><dd id="bal"><span class="sk"></span></dd>
-        <dt>Channel</dt><dd id="chan"><span class="sk"></span></dd>
-        <dt>Provider holds</dt><dd id="held">–</dd>
-      </dl>
-      <div class="row"><button class="btn" id="close" type="button"><svg class="i" aria-hidden="true"><use href="#i-coins"/></svg><span>Provider cashes out</span></button></div>
-      <div class="status" id="close-status" role="status"></div>
-      <div class="row"><button class="btn" id="reclaim" type="button"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>Provider vanished? Reclaim</span></button></div>
-      <p class="say" style="margin:8px 0 0;font-size:14px">Pepe closes alone. The provider gets 12 ledgers (about 1 min) to cash the last voucher, then the rest goes back to Pepe.</p>
-      <div class="status" id="reclaim-status" role="status"></div>
-      <h3 style="margin:20px 0 4px;font-size:18px">Who holds the leash?</h3>
-      <p class="say" style="margin:0 0 8px;font-size:14px">Only the owner's key can change the limits: the whole day, or one provider's share of it. Try the same change with Pepe's key.</p>
-      <form id="limit-form" novalidate>
-        <div class="chips" id="scope-chips" role="group" aria-label="Which limit to change" style="margin:0 0 12px">
-          <button class="chip" type="button" data-s="" aria-pressed="true">Whole day</button>
-          <button class="chip" type="button" data-s="a" aria-pressed="false">Provider A</button>
-          <button class="chip" type="button" data-s="b" aria-pressed="false">Provider B</button>
+    </section>
+
+    <!-- ============ live demo ============ -->
+    <div class="desk" data-live>
+      <section class="card" id="ask" style="margin-top:0" aria-labelledby="t-ask">
+        <h1 id="t-ask">Ask Pepe. Watch it pay.</h1>
+        <div class="field" id="prov-pick" hidden><p class="f">Provider to pay</p><div class="chips" role="group" aria-label="Provider to pay" id="prov-chips"></div></div>
+        <form id="ask-form" novalidate>
+          <div class="field">
+            <label class="f" for="prompt">Your question</label>
+            <div class="chips" role="group" aria-label="Example questions" id="q-chips" style="margin-bottom:10px">
+              <button class="chip" type="button" aria-pressed="true">Why is the sky blue?</button>
+              <button class="chip" type="button" aria-pressed="false">How do rainbows form?</button>
+              <button class="chip" type="button" aria-pressed="false">Explain Stellar</button>
+            </div>
+            <textarea id="prompt" name="prompt" maxlength="500" aria-describedby="prompt-err">Why is the sky blue? Answer in three sentences.</textarea>
+            <p class="field-err" id="prompt-err" role="alert"></p>
+          </div>
+          <div class="row"><button class="btn primary" id="send" type="submit"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg><span>Ask and pay</span></button></div>
+        </form>
+        <div class="status" id="status" role="status"></div>
+        <div class="stats" aria-label="This answer">
+          <div><b id="l-tokens">0</b><span>tokens</span></div>
+          <div><b id="l-vouchers">0</b><span>payments</span></div>
+          <div><b id="l-paid">0</b><span>USDC paid</span></div>
         </div>
-        <label class="f" for="limit-in" id="limit-label">New daily limit (USDC)</label>
-        <input id="limit-in" class="mono" type="number" inputmode="decimal" min="0.5" max="100" step="0.1" value="5" aria-describedby="limit-err">
-        <p class="field-err" id="limit-err" role="alert"></p>
-        <div class="row">
-          <button class="btn" id="limit-owner" type="submit" data-as="owner"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>Set as owner</span></button>
-          <button class="btn" id="limit-agent" type="button" data-as="agent"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>Try as Pepe</span></button>
-        </div>
-      </form>
-      <div class="status" id="limit-status" role="status"></div>
-      <h3 style="margin:20px 0 4px;font-size:18px">Emergency stop</h3>
-      <p class="say" style="margin:0 0 8px;font-size:14px" id="freeze-say">Think Pepe's key was stolen? The owner freezes it: no new channels and no new money into open ones. Pepe can still take its money back.</p>
-      <div class="row">
-        <button class="btn danger" id="freeze" type="button"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg><span>Freeze Pepe</span></button>
-        <button class="btn" id="unfreeze-agent" type="button" hidden><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>Try as Pepe</span></button>
+        <div id="out" aria-live="polite"><p class="empty">The answer appears here. Highlighted text is already paid for.</p></div>
+      </section>
+
+      <div>
+        <section class="card" style="margin-top:0" aria-label="This session">
+          <div class="versus">
+            <div><b id="c-vouchers">0</b>payments</div>
+            <div><b id="c-txs">0</b>transactions</div>
+          </div>
+          <p class="small" style="margin-top:14px"><span id="c-paid">0</span> tokens paid this session. Each payment takes <span id="c-ms">about 1 ms</span> to sign.</p>
+          <ol id="feed" aria-label="Latest payments"><li class="idle">Payments show up here as Pepe signs them.</li></ol>
+        </section>
+        <section class="card" aria-labelledby="t-leash">
+          <h2 id="t-leash">The leash</h2>
+          <dl class="kv" style="margin-top:16px"><dt>Spent today</dt><dd id="spent"><span class="sk"></span></dd></dl>
+          <div class="meter" role="img" id="meter-wrap" aria-label="Daily budget used"><div id="meter"></div></div>
+          <dl class="kv">
+            <dt>Providers</dt><dd id="prov-li">Approved only</dd>
+            <dt>Balance</dt><dd id="bal"><span class="sk"></span></dd>
+            <dt>Channel</dt><dd id="chan"><span class="sk"></span></dd>
+            <dt>Provider holds</dt><dd id="held">0 USDC</dd>
+          </dl>
+          <div class="row"><button class="btn" id="close" type="button"><svg class="i" aria-hidden="true"><use href="#i-coins"/></svg><span>Provider cashes out</span></button></div>
+          <div class="status" id="close-status" role="status"></div>
+          <div class="row" style="margin-top:12px"><button class="btn" id="reclaim" type="button"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>Provider vanished: reclaim</span></button></div>
+          <p class="small" style="margin-top:10px">The provider gets about 1 minute to cash its last payment. The rest goes back to Pepe.</p>
+          <div class="status" id="reclaim-status" role="status"></div>
+        </section>
       </div>
-      <div class="status" id="freeze-status" role="status"></div>
+    </div>
+
+    <section data-live aria-labelledby="t-owner" style="margin-top:72px">
+      <h2 id="t-owner">You hold the leash</h2>
+      <p class="sub">Only the owner's key can change these. Try the same with Pepe's key.</p>
+      <div class="tools">
+        <div class="card">
+          <h3>Change a daily limit</h3>
+          <form id="limit-form" novalidate style="margin-top:16px">
+            <div class="chips" id="scope-chips" role="group" aria-label="Which limit to change">
+              <button class="chip" type="button" data-s="" aria-pressed="true">Whole day</button>
+              <button class="chip" type="button" data-s="a" aria-pressed="false">Provider A</button>
+              <button class="chip" type="button" data-s="b" aria-pressed="false">Provider B</button>
+            </div>
+            <div class="field">
+              <label class="f" for="limit-in" id="limit-label">New daily limit (USDC)</label>
+              <input id="limit-in" type="number" inputmode="decimal" min="0.5" max="100" step="0.1" value="5" aria-describedby="limit-err">
+              <p class="field-err" id="limit-err" role="alert"></p>
+            </div>
+            <div class="row">
+              <button class="btn" id="limit-owner" type="submit" data-as="owner"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>Set as owner</span></button>
+              <button class="btn" id="limit-agent" type="button" data-as="agent"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>Try as Pepe</span></button>
+            </div>
+          </form>
+          <div class="status" id="limit-status" role="status"></div>
+        </div>
+        <div class="card">
+          <h3>Emergency stop</h3>
+          <p class="sub" id="freeze-say">Think Pepe's key was stolen? Freeze it: no new channels and no new money into open ones. Pepe can still take its money back.</p>
+          <div class="row">
+            <button class="btn danger" id="freeze" type="button"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg><span>Freeze Pepe</span></button>
+            <button class="btn" id="unfreeze-agent" type="button" hidden><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span>Try as Pepe</span></button>
+          </div>
+          <div class="status" id="freeze-status" role="status"></div>
+        </div>
       </div>
     </section>
 
-    <!-- attacks -->
-    <section class="b c4" data-reveal aria-labelledby="t-atk">
-      <div class="atk-head">
-        <div>
-          <h2 id="t-atk">Try to break it</h2>
-          <p class="say" style="margin:0">Eight attacks signed with real keys. The testnet contracts refuse seven; the provider cuts off the eighth.</p>
-        </div>
-        <div style="text-align:right"><div class="score" id="score">–</div><div class="mono" style="font-size:13px" id="score-l">none run yet</div></div>
-      </div>
-      <p class="say" data-static style="margin:12px 0 0">Recorded with <code class="mono">scripts/record-proof.mjs</code> on <span id="r-atk-date">–</span>. Hover a card for the raw host error.</p>
-      <div class="row" data-live><button class="btn" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all 8 attacks</span></button><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
+    <!-- ============ both ============ -->
+    <section id="attacks-s" aria-labelledby="t-atk">
+      <h2 id="t-atk"><span data-static>8 attacks. <span id="score-s">8</span> blocked.</span><span data-live>Try to break it</span></h2>
+      <p class="sub">Each one is signed with real keys. The testnet contracts refuse seven, and the provider cuts off the eighth.</p>
+      <div class="row" data-live><button class="btn big" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all 8 attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
       <ul class="attacks" id="attacks"></ul>
     </section>
 
-    <!-- record -->
-    <section class="b c3" data-reveal aria-labelledby="t-tx">
-      <h2 id="t-tx">Transactions</h2>
-      <p class="say" style="margin:0" data-live>Made by this demo session, on testnet.</p><p class="say" style="margin:0" data-static>Recorded on testnet. Open each one on stellar.expert.</p>
-      <ul class="list" id="txs"><li>None yet. Your first question opens a channel.</li></ul>
+    <section data-static aria-labelledby="t-cases">
+      <h2 id="t-cases">What if something goes wrong?</h2>
+      <p class="sub">We ran each case on testnet. Open one to see its transactions.</p>
+      <div class="cases">
+        <details><summary><h3>The provider disappears</h3><span>Pepe gets its money back</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
+          <p>Pepe closes the channel alone. The provider has <span id="s-rc-wait">12</span> ledgers to cash its last payment, then the rest goes back. Pepe recovered <b id="s-rc-back">0.5</b> USDC.</p><ul class="list" id="s-rc-txs"></ul></div></details>
+        <details><summary><h3>Pepe closes early</h3><span>The provider still gets paid</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
+          <p>The provider's watcher sees the close and cashes the last payment in time: <b id="s-fc-cash">0.012</b> USDC for <span id="s-fc-tok">120</span> tokens. Pepe got the other <b id="s-fc-back">0.488</b> USDC back.</p><ul class="list" id="s-fc-txs"></ul></div></details>
+        <details><summary><h3>Pepe's key is stolen</h3><span>The owner freezes it</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
+          <p>With Pepe frozen, a new channel was blocked (<span id="s-fz-by" class="mono"></span>) and Pepe's key could not undo it. Pepe still got its money back. Money already in an open channel stays spendable until it closes.</p><ul class="list" id="s-fz-txs"></ul></div></details>
+        <details><summary><h3>Pepe tries to raise its own limit</h3><span>Blocked, only the owner can</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
+          <p>Pepe's key asked for <span id="s-ol-try">50</span> USDC a day and was refused (<span id="s-ol-by" class="mono"></span>). The owner's key changed the limit and put it back.</p><ul class="list" id="s-ol-txs"></ul></div></details>
+        <details><summary><h3>The owner removes a provider</h3><span>No more money reaches it</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
+          <p>Pepe still had an open channel with Provider B. Adding money to it was blocked (<span id="s-rv-by" class="mono"></span>), and Pepe could take its own money back.</p><ul class="list" id="s-rv-txs"></ul></div></details>
+        <details><summary><h3>One provider needs a smaller limit</h3><span>The owner caps its share</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
+          <p>With Provider B capped at <span id="s-pl-cap">0.4</span> USDC a day, a <span id="s-pl-dep">0.5</span> USDC channel to it was blocked (<span id="s-pl-by" class="mono"></span>) while Provider A still got paid. Pepe's key tried to lift the cap to <span id="s-pl-try">100</span> USDC: blocked too.</p><ul class="list" id="s-pl-txs"></ul></div></details>
+        <details><summary><h3>The owner adds a provider</h3><span>Same daily budget for both</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
+          <p>Pepe paid Provider B for <b id="s-pb-tokens">162</b> tokens from the same budget: the day's spending went from <span id="s-pb-before">2</span> to <span id="s-pb-after">2.5</span> of 5 USDC.</p><ul class="list" id="s-pb-txs"></ul></div></details>
+        <details><summary><h3>A payment hides inside another call</h3><span>We broke version 3, then fixed it</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
+          <p>A smart account also sees calls that were signed but never made. On version 3 we hid a deposit that way and moved <span id="s-hc-usdc">0.3</span> USDC while Pepe was frozen. Version 4 refuses the same attack (<span id="s-hc-by" class="mono"></span>).</p><ul class="list" id="s-hc-txs"></ul></div></details>
+      </div>
     </section>
-    <section class="b c3" data-reveal aria-labelledby="t-ct">
-      <h2 id="t-ct">Contracts</h2>
-      <p class="say" style="margin:0">Deployed on testnet. Open them on stellar.expert.</p>
-      <ul class="list" id="contracts"><li><span class="sk"></span></li></ul>
+
+    <section class="panel" id="use" aria-labelledby="t-gw">
+      <div class="split">
+        <div>
+          <h2 id="t-gw">Use it in your app</h2>
+          <p class="sub">Already using the OpenAI SDK? Point it at Pepe. Your app gets its answer and Pepe pays for it, within the limits you set.</p>
+          <p class="small" style="margin-top:16px" data-static>Tested on testnet with the official SDK: <span id="s-gw-tok">31</span> tokens for <span id="s-gw-paid">0.0031</span> USDC. With Pepe frozen, the app gets a normal HTTP 402 error.</p>
+        </div>
+        <pre class="code" tabindex="0" aria-label="Code example">const ai = new OpenAI({
+  <mark>baseURL: "http://127.0.0.1:8788/v1"</mark>,
+  apiKey: "not-needed",
+});</pre>
+      </div>
+    </section>
+
+    <section class="end" data-static aria-labelledby="t-run">
+      <h2 id="t-run">Run it on your machine</h2>
+      <p class="sub">You need Node 22, pnpm, Rust and the Stellar CLI. The script creates its own testnet accounts.</p>
+      <pre class="code" tabindex="0" aria-label="Commands to run the demo">git clone https://github.com/ALFA117/leash-orbit-mou
+cd leash-orbit-mou
+./scripts/run.sh</pre>
+    </section>
+
+    <section aria-labelledby="t-tx">
+      <h2 id="t-tx" style="font-size:30px">On the public record</h2>
+      <div class="cases" style="margin-top:20px">
+        <details><summary><h3>Contracts</h3><span>Deployed on Stellar testnet</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="contracts" style="margin-top:0"><li><span class="sk"></span></li></ul></div></details>
+        <details id="tx-d"><summary><h3>Transactions</h3><span><span data-live>Made in this session</span><span data-static>From the recorded runs</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="txs" style="margin-top:0"><li><span>None yet. Your first question opens a channel.</span></li></ul><ul class="list" id="s-gw-txs" style="margin-top:0" data-static></ul></div></details>
+      </div>
     </section>
   </main>
-  <footer><span>Leash Orbit Mou · Stellar Hacks: Full Orbit</span><span>Tests and contract code in the README</span></footer>
+  <footer><span class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Leash Orbit Mou</span><span class="small">Built for Stellar Hacks: Full Orbit. Testnet only, no real money.</span></footer>
 </div>
 <div class="toasts" id="toasts"></div>
 
 <script src="/vendor/motion.js"></script>
-<script src="/ambient.js"></script>
 <script>
 const STATIC = document.documentElement.dataset.mode === "static";
 const M = window.Motion || null;
@@ -619,37 +483,10 @@ $("theme").addEventListener("click", () => {
 });
 paintThemeBtn();
 
-/* ---------- hero entrance and reveals ---------- */
-if (M && !REDUCE) {
-  // eyebrow -> title lines -> lead -> art -> stickers; everything is already visible without JS
-  M.animate("[data-hero]", { opacity: [0.25, 1], y: [22, 0] }, { duration: 0.32, ease: [0.2, 0.8, 0.2, 1], delay: M.stagger(0.05) });
-  // blocks below the fold rise in once; transform only, so nothing can stay hidden
-  document.querySelectorAll("[data-reveal]").forEach((el) => {
-    if (el.getBoundingClientRect().top < innerHeight) return;
-    el.style.transform = "translateY(28px)";
-    M.inView(el, () => { M.animate(el, { y: [28, 0] }, { duration: 0.3, ease: "easeOut" }); }, { amount: 0.1 });
-  });
-}
-
-/* ---------- micro-interactions: spring hover and press ---------- */
-function wireTactile(el) {
-  if (!M || REDUCE || el.dataset.tactile) return;
-  el.dataset.tactile = "1";
-  M.hover(el, () => {
-    if (!el.disabled) M.animate(el, { x: -2, y: -2, scale: 1.02 }, SPRING);
-    return () => M.animate(el, { x: 0, y: 0, scale: 1 }, SPRING);
-  });
-  M.press(el, () => {
-    if (!el.disabled) M.animate(el, { x: 3, y: 3, scale: 0.97 }, SPRING);
-    return () => M.animate(el, { x: 0, y: 0, scale: 1 }, SPRING);
-  });
-}
-const wireAll = () => document.querySelectorAll(".btn, .chip, .atk, .icon-btn, ul.list a").forEach(wireTactile);
-
 /* ---------- example questions ---------- */
 const PROMPTS = [
-  "Explain in four sentences why an AI agent should pay per token.",
-  "What is a one-way payment channel? Answer in three sentences.",
+  "Why is the sky blue? Answer in three sentences.",
+  "How do rainbows form? Answer in three sentences.",
   "Explain Stellar to a developer in one short paragraph.",
 ];
 const clearErr = () => { $("prompt-err").textContent = ""; $("prompt").removeAttribute("aria-invalid"); };
@@ -675,7 +512,7 @@ function renderProviders(list) {
     return;
   }
   $("prov-chips").innerHTML = list.map((x) =>
-    `<button class="chip" type="button" data-p="${x.id}" aria-pressed="${x.id === prov}">${x.label} <span class="mono" style="font-size:12px">${short(x.address)}</span><span class="mono cap" style="font-size:12px"></span></button>`).join("");
+    `<button class="chip" type="button" data-p="${x.id}" aria-pressed="${x.id === prov}">${x.label} <span class="mono" style="font-size:14px">${short(x.address)}</span><span class="mono cap" style="font-size:14px"></span></button>`).join("");
   $("prov-chips").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { prov = b.dataset.p; refresh(); }));
 }
 let frozen = false;
@@ -687,7 +524,7 @@ async function refresh() {
     s = await r.json();
   } catch (e) {
     setStatus($("close-status"), `${icon("alert")}<span>Could not read the chain (${e.message}). Check that the demo server is running.</span> <button class="btn" type="button" onclick="refresh()">Retry</button>`, true);
-    wireAll();
+
     return;
   }
   renderProviders(s.providers);
@@ -699,13 +536,12 @@ async function refresh() {
   $("freeze-say").textContent = frozen
     ? "Pepe is frozen: no provider is approved. Money already in an open channel stays spendable until you close it with Reclaim."
     : "Think Pepe's key was stolen? The owner freezes it: no new channels and no new money into open ones. Pepe can still take its money back.";
-  $("prov-li").textContent = frozen ? "Frozen: no provider approved" : "Only approved providers";
+  $("prov-li").textContent = frozen ? "None, frozen" : "Approved only";
   const mock = /^mock/.test(s.llm);
   $("model").textContent = mock ? "mock text (no model running)" : s.llm;
   $("model-pill").classList.toggle("warn", mock);
   $("bal").textContent = usdc(s.pepeBalance);
   const limit = Number(s.dailyLimit ?? s.dep.dailyLimit);
-  $("limit-li").textContent = fmt(limit);
   $("spent").textContent = `${fmt(s.spentToday)} / ${fmt(limit)}`;
   const pct = Math.min(100, (Number(s.spentToday) / limit) * 100);
   $("meter").style.transform = `scaleX(${pct / 100})`;
@@ -721,17 +557,14 @@ async function refresh() {
   lastTxs = s.txs.length;
   $("c-txs").textContent = s.txs.length;
   $("c-paid").textContent = s.stats.tokensPaid;
-  $("c-ms").textContent = s.stats.vouchersSigned ? (s.stats.signMsTotal / s.stats.vouchersSigned).toFixed(2) + " ms" : "–";
-  $("c-ratio").textContent = s.stats.vouchersSigned && s.txs.length
-    ? `${s.stats.vouchersSigned} payments, ${s.txs.length} transactions. Counted by the demo server this session.`
-    : "Counted by the demo server this session.";
+  $("c-ms").textContent = s.stats.vouchersSigned ? (s.stats.signMsTotal / s.stats.vouchersSigned).toFixed(2) + " ms" : "about 1 ms";
   $("txs").innerHTML = s.txs.length
     ? s.txs.map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("")
-    : "<li>None yet. Your first question opens a channel.</li>";
+    : "<li><span>None yet. Your first question opens a channel.</span></li>";
   const d = s.dep;
   $("contracts").innerHTML = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]]
     .map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
-  wireAll();
+
 }
 
 function feed(text) {
@@ -884,8 +717,7 @@ $("reclaim").addEventListener("click", () => {
 let attacks = [], results = {};
 function score() {
   const done = Object.values(results);
-  $("score").textContent = done.length ? `${done.filter((r) => r.blocked).length}/${done.length}` : "–";
-  $("score-l").textContent = done.length ? `blocked of ${done.length} run` : "none run yet";
+  $("score").textContent = done.length ? `${done.filter((r) => r.blocked).length} of ${done.length} blocked` : "";
   if (done.length) bump($("score"));
 }
 async function runAttack(a) {
@@ -898,35 +730,34 @@ async function runAttack(a) {
   el.classList.remove("running");
   const res = el.querySelector(".res"), stamp = el.querySelector(".stamp");
   if (r.error) {
-    el.classList.add("leaked"); stamp.textContent = "ERROR";
+    el.classList.add("leaked"); stamp.textContent = "Error";
     res.innerHTML = `${icon("alert")}<span></span>`; res.querySelector("span").textContent = r.error + " (tap to retry)";
   } else {
-    el.classList.add(r.blocked ? "blocked" : "leaked"); stamp.textContent = r.blocked ? "BLOCKED" : "LEAKED";
-    res.innerHTML = `${icon(r.blocked ? "check" : "x")}<span></span>`; res.querySelector("span").textContent = r.by;
+    el.classList.add(r.blocked ? "blocked" : "leaked"); stamp.innerHTML = r.blocked ? `${icon("check")}Blocked` : `${icon("x")}Got through`;
+    res.innerHTML = "<span></span>"; res.querySelector("span").textContent = r.by;
     el.title = r.detail; results[a.id] = r;
   }
-  go(stamp, { scale: [1.8, 1], rotate: [-18, -4], opacity: [0, 1] }, { type: "spring", stiffness: 600, damping: 18 });
+  go(stamp, { scale: [1.3, 1], opacity: [0, 1] }, { duration: 0.25, ease: "easeOut" });
   el.disabled = false; score();
   return r;
 }
-function atkCard(a, i, tag) {
-  return `<li><${tag} class="atk${tag === "div" ? " static" : ""}${a.blocked === undefined ? "" : a.blocked ? " blocked" : " leaked"}" id="atk-${a.id}" ${tag === "button" ? 'type="button"' : ""}>
-    <span class="top-row"><span class="n">${String(i + 1).padStart(2, "0")}</span><span class="who ${a.who === "agent" ? "" : "prov"}">${a.who === "agent" ? "rogue agent" : "rogue provider"}</span><span class="stamp" aria-hidden="true">${a.blocked === undefined ? "" : a.blocked ? "BLOCKED" : "LEAKED"}</span></span>
-    <span>${a.title}</span>
-    <span class="res">${icon(a.blocked === undefined ? "shield" : a.blocked ? "check" : "x")}<span>${a.by ?? "Tap to try"}</span></span></${tag}></li>`;
+function atkCard(a, tag) {
+  const ran = a.blocked !== undefined;
+  return `<li><${tag} class="atk${ran ? (a.blocked ? " blocked" : " leaked") : ""}" id="atk-${a.id}" ${tag === "button" ? 'type="button"' : ""}>
+    <b>${a.title}</b><span class="stamp">${ran ? (a.blocked ? `${icon("check")}Blocked` : `${icon("x")}Got through`) : "Try it"}</span>
+    <span class="res"><span>${a.by ?? (a.who === "agent" ? "Signed by a rogue agent" : "Signed by a rogue provider")}</span></span></${tag}></li>`;
 }
 
 async function renderStatic() {
   let p;
   try { p = await fetch("/proof.json").then((r) => { if (!r.ok) throw new Error(`answered ${r.status}`); return r.json(); }); }
   catch (e) {
-    $("r-steps").innerHTML = `<li>${icon("alert")}<span>Could not load the recorded run (${e.message}).</span> <button class="btn" type="button" onclick="renderStatic()">Retry</button></li>`;
-    wireAll(); return;
+    $("attacks").innerHTML = `<li class="status err" role="alert">${icon("alert")}<span>Could not load the recorded run (${e.message}).</span> <button class="btn" type="button" onclick="renderStatic()">Retry</button></li>`;
+    return;
   }
   const d = p.dep, r = p.run;
-  $("model").textContent = "recorded run";
   const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  $("r-date").textContent = day(r.date + "T12:00:00Z"); if (r.model) $("r-model").textContent = r.model; $("r-atk-date").textContent = day(p.recordedAt);
+  $("r-date").textContent = day(r.date + "T12:00:00Z");
   const txList = (id, txs) => ($(id).innerHTML = txs.map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join(""));
   if (p.fairClose) {
     const f = p.fairClose;
@@ -937,7 +768,7 @@ async function renderStatic() {
     $("s-ol-try").textContent = p.ownerLimit.agentTried.limitUsdc; $("s-ol-by").textContent = p.ownerLimit.agentTried.by;
     txList("s-ol-txs", p.ownerLimit.txs);
   }
-  if (p.gateway) { const g = p.gateway; $("s-gw-tok").textContent = g.tokens; $("s-gw-paid").textContent = g.paidUsdc; $("s-gw-by").textContent = g.blockedBy; txList("s-gw-txs", g.txs); }
+  if (p.gateway) { const g = p.gateway; $("s-gw-tok").textContent = g.tokens; $("s-gw-paid").textContent = g.paidUsdc; txList("s-gw-txs", g.txs); }
   if (p.hiddenCall) { $("s-hc-usdc").textContent = p.hiddenCall.usdc; $("s-hc-by").textContent = p.hiddenCall.blockedBy; txList("s-hc-txs", p.hiddenCall.txs); }
   if (p.freeze) { $("s-fz-by").textContent = p.freeze.openBlockedBy; txList("s-fz-txs", p.freeze.txs); }
   if (p.revoke) { $("s-rv-by").textContent = p.revoke.topUpBlockedBy; txList("s-rv-txs", p.revoke.txs); }
@@ -954,22 +785,17 @@ async function renderStatic() {
   }
   if (p.reclaim) {
     const rc = p.reclaim;
-    $("s-rc-wait").textContent = rc.waitLedgers; $("s-rc-date").textContent = day(rc.date + "T12:00:00Z"); $("s-rc-back").textContent = rc.refundedUsdc;
+    $("s-rc-wait").textContent = rc.waitLedgers; $("s-rc-back").textContent = rc.refundedUsdc;
     $("s-rc-txs").innerHTML = rc.txs.map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
   }
-  $("r-tokens").textContent = r.tokens; $("r-vouchers").textContent = r.vouchers; $("r-paid").textContent = r.paidUsdc; $("r-vouchers-2").textContent = r.vouchers;
-  $("r-steps").innerHTML = [
-    `<li><span>1. Lock ${r.depositUsdc} USDC in a channel</span>${link("tx", r.txs[0].hash)}</li>`,
-    `<li><span>2. ${r.tokens} tokens, ${r.vouchers} vouchers</span><span class="mono">off-chain</span></li>`,
-    `<li><span>3. Settle with the last voucher</span>${link("tx", r.txs[1].hash)}</li>`].join("");
-  $("c-vouchers").textContent = r.vouchers; $("c-ms").textContent = r.avgSignMs.toFixed(2) + " ms";
-  $("c-txs").textContent = r.txs.length; $("c-paid").textContent = r.tokens;
-  $("c-ratio").textContent = `${r.vouchers} payments, ${r.txs.length} transactions. Recorded on testnet, ${day(r.date + "T12:00:00Z")}.`;
-  $("s-acct").innerHTML = link("contract", d.pepeAccount); $("s-guard").innerHTML = link("contract", d.channelGuard, "channel-guard");
-  $("s-limit").textContent = usdc(d.dailyLimit); $("s-wait").textContent = `${d.maxRefundWait} ledgers (~10 min)`;
+  $("r-tokens").textContent = r.tokens; $("r-vouchers").textContent = r.vouchers; $("r-paid").textContent = r.paidUsdc; $("r-txs").textContent = r.txs.length;
+  $("r-dep").textContent = r.depositUsdc; $("r-ms").textContent = r.avgSignMs.toFixed(2); $("r-ticks").innerHTML = "<i></i>".repeat(r.vouchers);
+  const see = (h) => `<a class="tx-link" href="${X}/tx/${h}" target="_blank" rel="noopener">See transaction</a>`;
+  $("r-open").innerHTML = see(r.txs[0].hash); $("r-close").innerHTML = see(r.txs[1].hash);
+  $("s-limit").textContent = fmt(d.dailyLimit);
   const held = p.attacks.filter((a) => a.blocked).length;
-  $("score").textContent = `${held}/${p.attacks.length}`; $("score-l").textContent = "blocked in the recorded run";
-  $("attacks").innerHTML = p.attacks.map((a, i) => atkCard(a, i, "div")).join("");
+  $("score-s").textContent = held;
+  $("attacks").innerHTML = p.attacks.map((a) => atkCard(a, "div")).join("");
   p.attacks.forEach((a) => ($("atk-" + a.id).title = a.detail));
   $("txs").innerHTML = [...r.txs, ...r.more].map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
   const rows = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]];
@@ -977,14 +803,14 @@ async function renderStatic() {
   if (p.depV2) rows.push(["channel-guard v2 (provider limit run)", p.depV2.channelGuard], ["Pepe's v2 account (provider limit run)", p.depV2.pepeAccount]);
   if (p.depV1) rows.push(["channel-guard v1 (first runs)", p.depV1.channelGuard], ["Pepe's v1 account (first runs)", p.depV1.pepeAccount]);
   $("contracts").innerHTML = rows.map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
-  wireAll();
+
 }
 
 if (!STATIC) fetch("/api/attacks").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then((list) => {
   attacks = list;
-  $("attacks").innerHTML = list.map((a, i) => atkCard(a, i, "button")).join("");
+  $("attacks").innerHTML = list.map((a) => atkCard(a, "button")).join("");
   list.forEach((a) => $("atk-" + a.id).addEventListener("click", () => runAttack(a)));
-  score(); wireAll();
+  score();
 }).catch(() => setStatus($("atk-summary"), `${icon("alert")}<span>Could not load the attacks.</span> <button class="btn" type="button" onclick="location.reload()">Reload</button>`, true));
 
 $("run-all").addEventListener("click", async () => {
@@ -996,7 +822,7 @@ $("run-all").addEventListener("click", async () => {
   b.disabled = false; b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-play");
 });
 
-wireAll();
+
 if (STATIC) renderStatic(); else refresh();
 </script>
 </body>

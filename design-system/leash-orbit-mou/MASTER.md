@@ -1,3 +1,5 @@
+> **In force since 2026-12-16:** the tokens at the top of `web/index.html` and DESIGN_NOTES in the README. One accent (leash green), Schibsted Grotesk, three button levels, 10 px radius. The generated suggestions below are kept only as a record.
+
 # Design System Master File
 
 > **LOGIC:** When building a specific page, first check `design-system/pages/[page-name].md`.

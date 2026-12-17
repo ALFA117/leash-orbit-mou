@@ -1,3 +1,5 @@
+<img src="web/logo.svg" alt="Leash Orbit Mou logo: Pepe at the end of a leash that circles its owner" width="96">
+
 # Leash Orbit Mou
 
 **Pay-per-token AI agents on an on-chain leash.**
@@ -6,7 +8,7 @@ Pepe is an AI agent that buys AI inference and pays for every token as it stream
 
 Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testnet today.
 
-**Demo video (2:58): [docs/demo.mp4](docs/demo.mp4)**, an uncut screen recording of the live demo on testnet.
+**Demo video (2:57): [docs/demo.mp4](docs/demo.mp4)**, an uncut screen recording of the live demo on testnet.
 
 **Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count with stellar.expert links, and the 8 attacks with the errors they really returned. A blocked attack never reaches the ledger, so it has no link. The live demo signs with testnet keys, so it runs on your machine with the command below.
 
@@ -265,61 +267,27 @@ More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGE
 ## DESIGN_NOTES
 
 <details>
-<summary>Style, design system, motion and the shorter flow</summary>
+<summary>Logo, type, color and page structure</summary>
 
-The demo page (`web/index.html`) uses a bento grid with a brutalist style: thick black borders, hard offset shadows with no blur, flat colors and no gradients.
+Redesigned on 2026-12-16. The first version was hard to read: black capitals, the same thick border on everything, five accent colors, floating coins, and eight explanations squeezed into one narrow column.
 
 | Before | After (light) | After (dark) |
 |---|---|---|
-| ![before](docs/design/before-v3-desktop.jpg) | ![after, light](docs/design/v3-desktop-light.png) | ![after, dark](docs/design/v3-desktop-dark.png) |
-| ![before, 380 px](docs/design/after-380.jpg) | ![after, 380 px](docs/design/v3-380-light.jpg) | ![attacks](docs/design/v3-desktop-attacks.jpg) |
+| ![before](docs/design/v3-desktop-dark.png) | ![after, light](docs/design/v4-desktop-light.png) | ![after, dark](docs/design/v4-desktop-dark.png) |
 
-**Design system.** Generated with UI/UX Pro Max (`--design-system`, motion dial 6) and saved in `design-system/leash-orbit-mou/MASTER.md`. What we kept from it: the "trust and authority" pattern (hero, proof, clear path to the one action), a dark mode, short 150–300 ms hovers, staggered entrances and its "avoid" list (no purple or pink AI gradients, no unclear fees). What we changed and why: its palette (amber plus purple) and fonts (Orbitron and Exo 2) read as generic crypto. We kept the project's own four colors, each with one meaning, and Archivo plus Space Mono, which carry the bento-brutalist look the demo already had.
+**Logo.** `web/logo.svg`. The dot in the center is the owner, the ring is the leash and also the orbit, and the round head with two eyes is Pepe. One color, so it works at 16 px, on light and on dark. The landing uses the same drawing large, with payments moving along the leash.
 
-**Light and dark.** Tokens for both modes live at the top of `web/index.html` (`[data-theme="light"]` and `[data-theme="dark"]`). The page follows the system setting until you press the sun or moon button, and then remembers your choice. Accents keep the same meaning in both modes, and text on any accent is always near-black (6.2:1 or better).
+**Type.** Schibsted Grotesk for everything, JetBrains Mono only for code and transaction ids. Four sizes: display, title, heading and body (18 px, 17 px on phones). Nothing is smaller than 14 px, and no text is in capitals.
 
-**Animated background (recipe 2, wave terrain, picked by a die roll).** `web/ambient.js`, mounted once behind everything (`position: fixed; z-index: -10; pointer-events: none`). We adapted it to payments:
-- The far layer is a canvas mesh of rolling rows: blue rows, with every fourth row in green, a "settled" row.
-- The near layer has CSS 3D coins, vouchers and a padlock floating at the page edges.
-- The two layers move by different amounts with the pointer and with scroll (Motion `scroll()`), which gives real depth.
-- The scene is full over the hero and dims to a calm version once you scroll down to the working blocks.
-- On phones there are half the objects and thinner lines. The device pixel ratio is capped at 2, and the loop stops when the tab is hidden.
-- With reduced motion the scene is drawn once and stays still.
+**Buttons.** Three levels. Filled green is the one main action (*Watch the demo* on the landing, *Ask and pay* in the demo). Outlined is everything else. A text link is a reference, such as a transaction. Red outline is only for *Freeze Pepe*.
 
-**Motion.** Motion 13.4.6 (vanilla build, served by the demo server at `/vendor/motion.js`, since the page is plain HTML without React):
-- The hero enters in a stagger: eyebrow, title lines, lead, art, stickers.
-- Blocks below the fold rise in once, and only move, so nothing can stay hidden.
-- Buttons, chips, attack cards and links get a spring hover (lift) and press (sink).
-- The BLOCKED stamp lands with a spring, and counters bump when they change.
-- The voucher feed slides in, and toasts confirm the cash-out and the attack run.
-- All of it is skipped under reduced motion.
+**Color.** One accent, the leash green: `#0B5D3F` on light, `#66DBA3` on dark. Red means an error or a danger. States also carry an icon and a word.
 
-**Palette. Each color has one meaning and is never used as decoration.**
+**Structure.** The landing gives one idea to each section: what it is, the video, what one answer costs, the four rules, the attacks, what happens when something goes wrong, how to use it. The details of each recorded case open on demand, with their transactions. The live demo puts the question on the left, and the counters and the leash on the right.
 
-| Token | Color | Meaning | Contrast of black text on it |
-|---|---|---|---|
-| `--paper` / `--ink` | `#FFFDF5` / `#111111` | page and text, borders, shadows | 18.5:1 |
-| `--accent-action` | `#FFD23F` yellow | the one main action (Ask and pay) | 13.1:1 |
-| `--accent-ok` | `#06D6A0` green | paid off-chain, attack blocked | 10.0:1 |
-| `--accent-error` | `#FF5C5C` red | error, or an attack that was not blocked | 6.2:1 |
-| `--accent-info` | `#7C9CFF` blue (brand) | on-chain information, step numbers | 7.2:1 |
+**Motion.** Payments ride along the leash, Pepe blinks, and a result fades in. All of it stops with reduced motion. The animated background and the hover springs are gone.
 
-States never rely on color alone: every state also has an SVG icon and text.
-
-**Type.** Archivo 900 for headlines (uppercase, tight tracking), Space Mono for numbers, amounts and ids.
-
-**Bento grid.** Six columns on desktop, two on tablet, one on mobile. Mobile shows the blocks in order of importance.
-- A black hero (6 columns): the headline with a yellow "leash" highlight, a slowly orbiting SVG illustration, and three numbered stickers (lock once, pay per token, settle once).
-- The main block, Ask Pepe (4×2): three example questions, the big yellow button, a live counter for this answer, and the answer itself.
-- Next to it, a split block (2×2): vouchers signed off-chain (green) against on-chain transactions (blue).
-- A full-width black strip with the live feed of vouchers as Pepe signs them.
-- The leash (2): its four rules, the daily budget meter and the cash-out button.
-- The attacks (4): eight numbered cards that take a BLOCKED stamp, plus a blocked-of-run score.
-- Transactions and contracts (3 each).
-
-**Flow before → after.**
-- Before, 11 actions to see everything: ask (1 click), scroll down, then 8 separate attack clicks, then scroll back up to close.
-- After, 3 actions: *Ask and pay*, *Run all 8 attacks*, *Provider cashes out*. The example questions save typing, and each attack can still be run alone by tapping it.
+**Light and dark.** The page follows the system setting until you press the sun or moon button, and then remembers your choice.
 
 </details>
 
@@ -328,6 +296,7 @@ States never rely on color alone: every state also has an SVG icon and text.
 <details>
 <summary>What we fixed and why</summary>
 
+- **The page was hard to read and had no real logo.** See DESIGN_NOTES.
 - **Security: an approval could be saved and used after a freeze** (v1 to v3). See [the hole we found](#the-hole-we-found-in-our-own-policy).
 - **One bad message stopped the provider.** A voucher with an amount that was not a number ended the whole process. Every message is now checked on both sides.
 - **Free tokens.** The 32-token credit was counted for each request, so an agent could ask again and again and never pay. A refused second connection also unlocked the channel for a third, so one payment could cover several answers. Credit and the lock now belong to the channel.
@@ -353,22 +322,21 @@ States never rely on color alone: every state also has an SVG icon and text.
 - The entrance animation only moves the blocks and never hides them: when the browser pauses animations in a background tab, the content stays visible.
 - The attack labels went from 11 px to 12 px, the minimum.
 - The data blocks show skeletons while loading. A failed state request shows the cause and a Retry button. The answer area explains what will appear before the first question.
-- The mock LLM is named in a yellow pill at the top, not only inside the answer text.
+- The mock LLM is named in red at the top, not only inside the answer text.
 - The attack score counts blocked attacks out of the ones that have run, not out of eight, so one run never looks like seven leaks.
-- The illustration is hidden on phones so the main action stays near the top.
 - Light and dark mode. Before, a dark system setting still showed the light page.
 - Added the missing share metadata: a 1200×630 share image (`web/og.png`), an Apple touch icon, a manifest, `robots.txt` (keeps `/api/` out of crawlers) and an SVG icon. These are served from a fixed list in the demo server, so no request path ever reaches the disk.
 - An empty question now shows its error under the field (`role="alert"`) instead of in the status line.
 - The transaction and contract links, and the channel link, were 30 px tall. They are now 44 px tap targets.
 - The budget meter animates with `transform` instead of `width`.
-- The static landing page on Vercel has a canonical URL, absolute share-image URLs, a sitemap and `robots.txt`. It shows a notice that the data is a recorded testnet run, and links each number to its transaction.
+- The static landing page on Vercel has a canonical URL, absolute share-image URLs, a sitemap and `robots.txt`. It says that the data is a recorded testnet run, and links each number to its transaction.
 
 </details>
 
 **Two-minute phone check.** Start the demo with `HOST=0.0.0.0 pnpm demo` on a network you trust, because it signs with the testnet keys. Then open `http://<your-mac-ip>:8787` on the phone.
 1. There is no sideways scroll.
-2. *Ask and pay* fills the screen width and the green squares appear while the answer streams.
-3. *Run all 8 attacks* turns all eight green.
+2. *Ask and pay* fills the screen width and the answer appears highlighted as it is paid.
+3. *Run all 8 attacks* marks all eight as *Blocked*.
 4. *Provider cashes out* shows a transaction link that opens stellar.expert.
 5. Every button is easy to hit with a thumb.
 6. The sun and moon button switches light and dark, and the choice stays after a reload.

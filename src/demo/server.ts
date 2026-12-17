@@ -108,7 +108,6 @@ let busy = false;
 /** Static files the page needs. A fixed list, so no path from the request ever reaches the disk. */
 const STATIC: Record<string, [string, string]> = {
   "/vendor/motion.js": ["node_modules/motion/dist/motion.js", "text/javascript; charset=utf-8"],
-  "/ambient.js": ["web/ambient.js", "text/javascript; charset=utf-8"],
   "/icon.svg": ["web/icon.svg", "image/svg+xml"],
   "/apple-icon.png": ["web/apple-icon.png", "image/png"],
   "/og.png": ["web/og.png", "image/png"],
