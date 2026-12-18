@@ -230,7 +230,7 @@
     <!-- ============ landing ============ -->
     <div class="hero" data-static>
       <h1><span class="l">Your agent pays.</span> <span class="l"><span class="hl">You set the limit.</span></span></h1>
-      <p class="sub">Pepe pays for AI answers token by token on Stellar, from an account it cannot overspend.</p>
+      <p class="sub">Pepe is an AI agent. It pays for every token it reads on Stellar, from an account it cannot overspend.</p>
       <div class="row">
         <a class="btn primary" href="#video"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Watch the demo</a>
         <a class="btn big" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">View on GitHub</a>
@@ -395,7 +395,7 @@
         <div>
           <h2 id="t-gw">Use it in your app</h2>
           <p class="sub">Already using the OpenAI SDK? Point it at Pepe. Your app gets its answer and Pepe pays for it, within the limits you set.</p>
-          <p class="small" style="margin-top:16px" data-static>Tested on testnet with the official SDK: <span id="s-gw-tok">31</span> tokens for <span id="s-gw-paid">0.0031</span> USDC. With Pepe frozen, the app gets a normal HTTP 402 error.</p>
+          <p class="small" style="margin-top:16px" data-static>Tested on testnet with the official SDK: <span id="s-gw-tok">31</span> tokens for <span id="s-gw-paid">0.0031</span> USDC. When the leash refuses a new channel or a top-up, the app gets a normal HTTP 402 error.</p>
         </div>
         <pre class="code" tabindex="0" aria-label="Code example">const ai = new OpenAI({
   <mark>baseURL: "http://127.0.0.1:8788/v1"</mark>,
