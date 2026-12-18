@@ -19,6 +19,10 @@ DAILY_LIMIT=${DAILY_LIMIT:-50000000}     # 5 USDC (7 decimals)
 MAX_WAIT=${MAX_WAIT:-120}                # ledgers (~10 min)
 FUND_USDC=${FUND_USDC:-100000000}        # 10 USDC into Pepe's smart account
 
+# A failed step says which one, and shows the CLI's own error instead of hiding it.
+trap 'echo "deploy stopped at line $LINENO: $BASH_COMMAND" >&2; echo "Fix the error above and run it again: nothing was written to .env.testnet yet." >&2' ERR
+# quiet <cmd...>: keeps the CLI's progress messages out of the way, but prints them if the command fails.
+quiet() { local log; log=$(mktemp); if "$@" 2>"$log"; then rm -f "$log"; else local rc=$?; cat "$log" >&2; rm -f "$log"; return $rc; fi; }
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 key() { stellar keys address "$1" 2>/dev/null || { stellar keys generate "$1" --network $NET --fund >/dev/null; stellar keys address "$1"; }; }
 
@@ -40,18 +44,18 @@ stellar contract build --locked >/dev/null
 W=target/wasm32v1-none/release
 
 say "Upload channel wasm, deploy factory, verifier, channel-guard"
-CHANNEL_HASH=$(stellar contract upload --wasm $W/channel.wasm --source lom-deployer --network $NET 2>/dev/null)
-FACTORY=$(stellar contract deploy --wasm $W/channel_factory.wasm --source lom-deployer --network $NET 2>/dev/null -- \
+CHANNEL_HASH=$(quiet stellar contract upload --wasm $W/channel.wasm --source lom-deployer --network $NET)
+FACTORY=$(quiet stellar contract deploy --wasm $W/channel_factory.wasm --source lom-deployer --network $NET -- \
   --admin "$DEPLOYER" --wasm_hash "$CHANNEL_HASH")
-VERIFIER=$(stellar contract deploy --wasm $W/ed25519_verifier.wasm --source lom-deployer --network $NET 2>/dev/null)
-GUARD=$(stellar contract deploy --wasm $W/channel_guard.wasm --source lom-deployer --network $NET 2>/dev/null)
+VERIFIER=$(quiet stellar contract deploy --wasm $W/ed25519_verifier.wasm --source lom-deployer --network $NET)
+GUARD=$(quiet stellar contract deploy --wasm $W/channel_guard.wasm --source lom-deployer --network $NET)
 echo "channel wasm $CHANNEL_HASH"; echo "factory $FACTORY"; echo "verifier $VERIFIER"; echo "guard $GUARD"
 
 say "Owner and agent ed25519 keys (External signers)"
 read -r OWNER_SK OWNER_PK AGENT_SK AGENT_PK < <(node scripts/gen-keys.mjs)
 
 say "Deploy Pepe's smart account, born with the owner rule and the leashed agent rule"
-ACCOUNT=$(stellar contract deploy --wasm $W/pepe_account.wasm --source lom-deployer --network $NET 2>/dev/null -- \
+ACCOUNT=$(quiet stellar contract deploy --wasm $W/pepe_account.wasm --source lom-deployer --network $NET -- \
   --owners "[{\"External\":[\"$VERIFIER\",\"$OWNER_PK\"]}]" \
   --agent "{\"External\":[\"$VERIFIER\",\"$AGENT_PK\"]}" \
   --guard "$GUARD" \
@@ -102,6 +106,7 @@ EOF
 # Channels and vouchers saved for an earlier deployment belong to other accounts now.
 if [ -d data ]; then mv data "data.prev-$(date +%Y%m%d-%H%M%S)"; fi
 
+trap 'echo "deploy stopped at line $LINENO: $BASH_COMMAND" >&2; echo "The contracts are deployed. To finish, run: pnpm approve-provider" >&2' ERR
 say "The owner approves a second provider (same daily budget for both)"
 pnpm -s approve-provider
 
