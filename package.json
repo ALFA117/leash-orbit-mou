@@ -23,7 +23,8 @@
     "freeze": "tsx src/owner/freeze-cli.ts on",
     "unfreeze": "tsx src/owner/freeze-cli.ts off",
     "prove-hidden-call": "tsx src/owner/prove-hidden-call.ts",
-    "prove-revoke": "tsx src/owner/prove-revoke.ts"
+    "prove-revoke": "tsx src/owner/prove-revoke.ts",
+    "verify-live": "tsx scripts/verify-live.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.4.0",
