@@ -1,4 +1,4 @@
-<img src="web/logo.svg" alt="Leash Orbit Mou logo: Pepe at the end of a leash that circles its owner" width="96">
+<img src="web/logo.svg" alt="Leash Orbit Mou logo: a planet with a ring and a small moon on a yellow square" width="96">
 
 # Leash Orbit Mou
 
@@ -8,7 +8,7 @@ Pepe is an AI agent that buys AI inference and pays for every token as it stream
 
 Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testnet today.
 
-**Demo video (2:57): [docs/demo.mp4](docs/demo.mp4)**, an uncut screen recording of the live demo on testnet.
+**Demo video (2:56): [docs/demo.mp4](docs/demo.mp4)**, an uncut screen recording of the live demo on testnet.
 
 **Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count with stellar.expert links, and the 8 attacks with the errors they really returned. A blocked attack never reaches the ledger, so it has no link. The live demo signs with testnet keys, so it runs on your machine with the command below.
 
@@ -269,23 +269,23 @@ More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGE
 <details>
 <summary>Logo, type, color and page structure</summary>
 
-Redesigned on 2026-12-16. The first version was hard to read: black capitals, the same thick border on everything, five accent colors, floating coins, and eight explanations squeezed into one narrow column.
+Redesigned on 2026-12-16 and again on 2026-12-17. The first version was hard to read: black capitals, the same thick border on everything, five accent colors and floating coins. The green version fixed the reading but still looked generic and had a weak logo, so three directions were drawn side by side and the black and yellow one was chosen.
 
 | Before | After (light) | After (dark) |
 |---|---|---|
-| ![before](docs/design/v3-desktop-dark.png) | ![after, light](docs/design/v4-desktop-light.png) | ![after, dark](docs/design/v4-desktop-dark.png) |
+| ![before](docs/design/v3-desktop-dark.png) | ![after, light](docs/design/v5-desktop-light.png) | ![after, dark](docs/design/v5-desktop-dark.png) |
 
-**Logo.** `web/logo.svg`. The dot in the center is the owner, the ring is the leash and also the orbit, and the round head with two eyes is Pepe. One color, so it works at 16 px, on light and on dark. The landing uses the same drawing large, with payments moving along the leash.
+**Logo.** `web/logo.svg`. A planet with a ring and a small moon on a yellow square. The planet is the owner, the ring is the leash and the orbit, and the moon is Pepe going around inside it. It keeps its own colors on light and on dark, and reads at 16 px.
 
-**Type.** Schibsted Grotesk for everything, JetBrains Mono only for code and transaction ids. Four sizes: display, title, heading and body (18 px, 17 px on phones). Nothing is smaller than 14 px, and no text is in capitals.
+**Type.** Figtree for everything, extra bold for the main headline, JetBrains Mono only for code and transaction ids. Four sizes: display, title, heading and body (18 px, 17 px on phones). Nothing is smaller than 14 px, and no text is in capitals.
 
-**Buttons.** Three levels. Filled green is the one main action (*Watch the demo* on the landing, *Ask and pay* in the demo). Outlined is everything else. A text link is a reference, such as a transaction. Red outline is only for *Freeze Pepe*.
+**Color.** Ink black and one yellow. Black does the work: text and the main button. Yellow is the brand: the logo, the highlight under "You set the limit", the step icons, the budget bar and the code highlights. On dark, the main button and the data turn yellow. Red means an error or a danger. States also carry an icon and a word.
 
-**Color.** One accent, the leash green: `#0B5D3F` on light, `#66DBA3` on dark. Red means an error or a danger. States also carry an icon and a word.
+**Buttons.** Three levels. Filled is the one main action (*Watch the demo* on the landing, *Ask and pay* in the demo). Outlined is everything else. A text link, underlined in yellow, is a reference such as a transaction. Red outline is only for *Freeze Pepe*.
 
-**Structure.** The landing gives one idea to each section: what it is, the video, what one answer costs, the four rules, the attacks, what happens when something goes wrong, how to use it. The details of each recorded case open on demand, with their transactions. The live demo puts the question on the left, and the counters and the leash on the right.
+**Structure.** The landing opens with the message and the demo video right under it, so the product is the first picture. Then one idea per section: what one answer costs, the four rules, the attacks, what happens when something goes wrong, how to use it. The live demo puts the question on the left, and the counters and the leash on the right.
 
-**Motion.** Payments ride along the leash, Pepe blinks, and a result fades in. All of it stops with reduced motion. The animated background and the hover springs are gone.
+**Motion.** Only what carries meaning: a result fades in and a payment counter moves. All of it stops with reduced motion.
 
 **Light and dark.** The page follows the system setting until you press the sun or moon button, and then remembers your choice.
 
@@ -296,7 +296,7 @@ Redesigned on 2026-12-16. The first version was hard to read: black capitals, th
 <details>
 <summary>What we fixed and why</summary>
 
-- **The page was hard to read and had no real logo.** See DESIGN_NOTES.
+- **The page was hard to read, looked generic and had no real logo.** See DESIGN_NOTES.
 - **Security: an approval could be saved and used after a freeze** (v1 to v3). See [the hole we found](#the-hole-we-found-in-our-own-policy).
 - **One bad message stopped the provider.** A voucher with an amount that was not a number ended the whole process. Every message is now checked on both sides.
 - **Free tokens.** The 32-token credit was counted for each request, so an agent could ask again and again and never pay. A refused second connection also unlocked the channel for a third, so one payment could cover several answers. Credit and the lock now belong to the channel.

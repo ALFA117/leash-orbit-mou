@@ -4,6 +4,12 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 ## During the submission period
 
+### 2026-12-17
+
+- **New look, chosen from three drawn options:** black and yellow, the Figtree type family, and a new logo (a planet with a ring and a moon: the owner, the leash and Pepe). The landing opens with the message and the demo video right under it. Same data, same transactions.
+- New share image and icons.
+- Video re-recorded on testnet with the new design (2:56, uncut). The example questions now ask for two short sentences, so the small model has less room to get facts wrong.
+
 ### 2026-12-16
 
 - **New logo and a full redesign** of the landing and the demo page: one type family, one accent color, one main button per screen, and one idea per section. Same data, same transactions.
