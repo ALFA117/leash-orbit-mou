@@ -8,6 +8,7 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 - **New look, chosen from three drawn options:** black and yellow, the Figtree type family, and a new logo (a planet with a ring and a moon: the owner, the leash and Pepe). The landing opens with the message and the demo video right under it. Same data, same transactions.
 - New share image and icons.
+- `pnpm verify-live` checks that the landing, the video and every transaction and contract linked in the docs exist on testnet; GitHub Actions runs it every hour. `docs/AI-USE.md` says how AI was used. SECURITY, CONTRIBUTING and a code of conduct.
 - Video re-recorded on testnet with the new design (2:56, uncut). The example questions now ask for two short sentences, so the small model has less room to get facts wrong.
 
 ### 2026-12-16

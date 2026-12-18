@@ -74,3 +74,5 @@ The work began on 2026-12-13, before the period opened. [CHANGELOG.md](CHANGELOG
 - Testnet only, with Circle's testnet USDC.
 - With no model running, the provider streams mock text and says so in every answer. The payments are real either way.
 - The live demo signs with testnet keys, so it runs on your machine. The landing page shows a recorded run instead of a live one.
+- Built by one person with an AI coding assistant (Claude, from Anthropic, through Claude Code); every commit says so. The product itself runs an open model locally. Details: https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/AI-USE.md
+- Every transaction and contract we link to is checked every hour on GitHub Actions (`pnpm verify-live`).

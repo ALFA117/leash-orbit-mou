@@ -1,0 +1,34 @@
+# How AI was used to build Leash Orbit Mou
+
+Leash Orbit Mou was built by one person with heavy help from an AI coding assistant. We say it plainly because anyone can see it in the history: all 51 commits up to 17 December 2026 carry the line `Co-Authored-By: Claude`, the assistant from Anthropic, used through Claude Code. New commits keep that line.
+
+Two different things use AI here, and they are not the same:
+
+- **Building the project** used Claude (Anthropic) as a coding assistant.
+- **The product itself** runs an open model on your own machine: Qwen2.5-1.5B-Instruct through llama.cpp. Pepe pays a provider for the tokens of that model. No hosted AI service is called at run time.
+
+## What the AI did, by area
+
+| Area | What the AI produced | What the author did |
+|---|---|---|
+| Soroban contracts (`contracts/channel-guard`, the account constructor) | Most of the Rust code and its tests | Defined the four rules, chose to reuse the OpenZeppelin smart account and the one-way channel, reviewed each rule against the attacks |
+| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 49 tests | Set the scope, ran every flow on testnet, decided what ships |
+| Security review | Adversarial reviews of the policy and the client; the holes in [the README](../README.md#the-hole-we-found-in-our-own-policy) were found during the build | Decided each fix and had the 8 attacks run again on testnet after each change |
+| Docs (README, SUBMISSION, CHANGELOG, this file) | First drafts | Decides what is published; every number comes from a run on testnet |
+| Design (landing, demo page, logo, icons) | Three directions drawn side by side, then the chosen one built | Picked the direction (black and yellow, planet and orbit) and rejected earlier versions that were hard to read |
+| Demo video | A Playwright script that drives the live demo on testnet and adds captions | Approved each take. Takes where the small model said something false on screen were thrown away and recorded again |
+
+## How the claims are checked
+
+| Claim | How to check it |
+|---|---|
+| Every transaction and contract linked in the docs exists on testnet | `pnpm verify-live`, also run every hour by `.github/workflows/watch.yml` |
+| The tests pass | `pnpm test` and `cargo test --workspace`, run by CI on every push |
+| The 8 attacks are blocked | `pnpm attacks` against testnet; the last recorded run is in `web/proof.json` |
+| Anything simulated or recorded says so | The landing labels recorded runs with their date; everything is testnet only |
+
+## Limits we know about
+
+- **AI review is not an audit.** No one outside the project has audited the contracts. Do not put real money in them.
+- **AI can be wrong.** Facts that come from outside the code (SDK versions, protocol behavior) are stated with the version they were checked against.
+- **The small model can be wrong too.** It answers the example questions in the demo; it is there to be paid for, not to be trusted.
