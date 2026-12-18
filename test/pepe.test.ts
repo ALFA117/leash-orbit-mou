@@ -61,6 +61,27 @@ test("Pepe refuses to pay a provider that claims more than it delivered", async 
   assert.equal(p.got.filter((m) => m.type === "voucher").length, 0);
 });
 
+test("Pepe refuses a provider that raises its price, before paying for a single token", async () => {
+  const s = CommitmentSigner.random();
+  const p = provider((send) => {
+    send({ type: "ready", pricePerToken: "2000", creditTokens: 32, model: "test", paid: "0" });
+    for (let i = 1; i <= 5; i++) send({ type: "tokens", text: "abcde", tokens: 1, owed: String(i * 2000) });
+  });
+  await assert.rejects(new Pepe(fakeActors).ask(p.url, saved(s), "hi", 50), /asks 2000 per token, more than the 1000 Pepe accepts/);
+  await new Promise((r) => setTimeout(r, 100));
+  p.close();
+  assert.equal(p.got.filter((m) => m.type === "voucher").length, 0);
+  // An owner who agreed to a higher price can say so.
+  const q = provider((send) => {
+    send({ type: "ready", pricePerToken: "2000", creditTokens: 32, model: "test", paid: "0" });
+    send({ type: "tokens", text: "abcde", tokens: 1, owed: "2000" });
+    send({ type: "done", outputTokens: 1, owed: "2000" });
+  });
+  const r = await new Pepe(fakeActors, 2000n).ask(q.url, saved(CommitmentSigner.random()), "hi", 50);
+  q.close();
+  assert.equal(r.paid, 2000n);
+});
+
 test("Pepe stops at its per-request cap even if the provider keeps streaming", async () => {
   const s = CommitmentSigner.random();
   const p = provider((send) => {

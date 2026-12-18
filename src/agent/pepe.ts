@@ -11,7 +11,7 @@ import type { AgentActors } from "../lib/actors.ts";
 import { CommitmentSigner, closeStart, openChannel, readChannel, refund, topUp } from "../lib/channel.ts";
 import { Address } from "@stellar/stellar-sdk";
 import { estimateTokens } from "../lib/llm.ts";
-import { send, type Finish, type Prompt, type ProviderMsg } from "../lib/protocol.ts";
+import { send, type Finish, type Prompt, type ProviderMsg, LIST_PRICE } from "../lib/protocol.ts";
 import { readJson, writeJson } from "../lib/json-file.ts";
 
 interface SavedChannel {
@@ -62,7 +62,11 @@ export interface ReclaimResult {
 export class Pepe {
   private readonly file = join(dataDir(), "pepe-channels.json");
 
-  constructor(readonly a: AgentActors) {}
+  /** The most Pepe pays per token (in stroops of USDC). A provider asking more is refused before any token. */
+  constructor(
+    readonly a: AgentActors,
+    readonly maxPricePerToken = LIST_PRICE,
+  ) {}
 
   private loadAll(): Record<string, SavedChannel> {
     return readJson<Record<string, SavedChannel>>(this.file) ?? {};
@@ -177,7 +181,8 @@ export class Pepe {
   ask(url: string, c: SavedChannel, prompt: Prompt, maxTokens: number, ev: AskEvents = {}): Promise<AskResult> {
     const signer = new CommitmentSigner(c.commitmentSecretHex);
     const passphrase = this.a.sb.passphrase;
-    const capPerRequest = BigInt(maxTokens) * 2_000n; // never pay above 2x the list price for this request
+    // Twice maxTokens at the accepted price: Pepe counts tokens from the text, which can run above the model's count.
+    const capPerRequest = 2n * BigInt(maxTokens) * this.maxPricePerToken;
     let price = 0n;
     // The file may be newer than `c` if another request finished in between.
     const latest = this.current(c.provider);
@@ -235,6 +240,7 @@ export class Pepe {
             price = BigInt(msg.pricePerToken);
             model = msg.model;
             if (price <= 0n) return stop("the provider sent an invalid price");
+            if (price > this.maxPricePerToken) return stop(`the provider asks ${price} per token, more than the ${this.maxPricePerToken} Pepe accepts`);
             if (BigInt(msg.paid) !== start) return stop(`the provider says ${msg.paid} is paid, but Pepe signed ${start}`);
             return;
           case "tokens": {
