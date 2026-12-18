@@ -40,6 +40,14 @@ export interface AskResult {
   finish: Finish;
 }
 
+/** A cancelled answer still paid for the tokens that arrived; `paid` says how much. */
+export class CancelledError extends Error {
+  constructor(readonly partial: AskResult) {
+    super("the request was cancelled");
+    this.name = "CancelledError";
+  }
+}
+
 export interface ReclaimResult {
   channel: string;
   closeTx?: string;
@@ -208,7 +216,8 @@ export class Pepe {
       // Without this, a provider that hangs up would leave Pepe waiting forever. No effect after "done".
       ws.on("close", () => {
         ev.signal?.removeEventListener("abort", hangUp);
-        reject(new Error(ended ?? "the provider hung up before finishing"));
+        if (cancelled) reject(new CancelledError({ text, tokens: received, vouchers, paid: signed - start, model, finish: "stop" }));
+        else reject(new Error(ended ?? "the provider hung up before finishing"));
       });
       ws.on("message", (raw) => {
         // After a cancel, Pepe still signs for the tokens that were on their way. Otherwise each

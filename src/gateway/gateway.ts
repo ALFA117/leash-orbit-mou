@@ -14,7 +14,7 @@
 import { randomUUID, createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { AskResult } from "../agent/pepe.ts";
+import { CancelledError, type AskResult } from "../agent/pepe.ts";
 import { MAX_PROMPT_CHARS, type ChatMessage } from "../lib/protocol.ts";
 import { sameSite } from "../lib/same-site.ts";
 
@@ -141,6 +141,13 @@ export function createGateway(o: GatewayOptions): Server {
       chunk({ content: text }, null);
     };
 
+    const count = (r: AskResult) => {
+      total.answers++;
+      total.tokens += r.tokens;
+      total.vouchers += r.vouchers;
+      total.paid += r.paid;
+      o.onPaid?.(r);
+    };
     waiting++;
     let r: AskResult;
     try {
@@ -148,14 +155,14 @@ export function createGateway(o: GatewayOptions): Server {
         if (gone.signal.aborted) throw new Error("the app hung up while waiting");
         return o.pay(q.messages, q.maxTokens, onText, gone.signal);
       });
+    } catch (e) {
+      // The app hung up mid-answer: what already arrived was paid for, so it still counts.
+      if (e instanceof CancelledError) count(e.partial);
+      throw e;
     } finally {
       waiting--;
     }
-    total.answers++;
-    total.tokens += r.tokens;
-    total.vouchers += r.vouchers;
-    total.paid += r.paid;
-    o.onPaid?.(r);
+    count(r);
 
     // Only output is paid for, so the input counts as 0.
     const usage = { prompt_tokens: 0, completion_tokens: r.tokens, total_tokens: r.tokens };

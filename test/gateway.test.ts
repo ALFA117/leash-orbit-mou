@@ -101,9 +101,9 @@ test("streaming works through the SDK, and simultaneous requests take turns on o
   });
 });
 
-test("an app that hangs up stops the spending, and the channel still works afterwards", async () => {
+test("an app that hangs up stops the spending, the paid part still counts, and the channel still works afterwards", async () => {
   await paidSetup(async (pay, see) => {
-    await serve({ pay }, async (_base, ai) => {
+    await serve({ pay }, async (base, ai) => {
       // More hang-ups than the 32-token credit would survive if each one left debt behind.
       for (let i = 0; i < 40; i++) {
         const s = await ai.chat.completions.create({ model: "leash", messages: hi, stream: true });
@@ -113,6 +113,10 @@ test("an app that hangs up stops the spending, and the channel still works after
       assert.ok(before < 40n * 50_000n, `stopped early, paid ${before}`);
       const r = await ai.chat.completions.create({ model: "leash", messages: hi, max_tokens: 10 });
       assert.equal(r.usage?.completion_tokens, 10);
+      // Every voucher the provider holds shows up in the gateway's totals, cancelled answers included.
+      const total = (await (await fetch(`${base}/leash`)).json()) as { answers: number; paid_usdc: number };
+      assert.equal(total.answers, 41);
+      assert.equal(Math.round(total.paid_usdc * 1e7), Number(see.provider.bestVoucher(see.channel)!.amount));
     });
   });
 });
