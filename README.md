@@ -4,7 +4,7 @@
 
 **Pay-per-token AI agents on an on-chain leash.**
 
-Pepe is an AI agent that buys AI inference and pays for every token as it streams in. It pays through Stellar one-way payment channels, so a thousand tokens cost two transactions instead of a thousand. It pays from a smart account whose rules are enforced by our own Soroban policy, **channel-guard**. Even if someone takes over Pepe's key through prompt injection, they cannot pay anyone the owner did not approve, spend more than the daily budget, or move money outside a channel.
+Pepe is an AI agent that buys AI inference and pays for every token as it streams in. It pays through Stellar one-way payment channels, so a thousand tokens cost two transactions instead of a thousand (plus one per top-up, when a channel runs low). It pays from a smart account whose rules are enforced by our own Soroban policy, **channel-guard**. Even if someone takes over Pepe's key through prompt injection, they cannot pay anyone the owner did not approve, spend more than the daily budget, or move money outside a channel.
 
 Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testnet today.
 
@@ -39,11 +39,11 @@ Try it with three terminals: `pnpm demo`, `pnpm gateway`, `pnpm example`. The la
 
 - **Streaming and full conversations work.** Each answer also says what it cost, in a `leash` field.
 - **The channel refills itself.** When too little is left for the next answer, Pepe tops the channel up, and channel-guard counts that in the same daily budget.
-- **If the leash refuses, the app gets a normal error:** HTTP 402 with the reason, for example `channel-guard #4104 ProviderNotApproved`.
+- **If the leash refuses, the app gets a normal error:** HTTP 402 with the reason, for example `channel-guard #4104 ProviderNotApproved`. The leash acts on-chain, so it refuses when Pepe needs a new channel or a top-up. Money already in an open channel can still pay that approved provider, up to the deposit.
 - **If the app hangs up, the spending stops.**
 - **Only this machine can use it.** Other web pages are refused. Set `LEASH_GATEWAY_KEY` to also require a key from local apps.
 
-On testnet (2026-12-16), three requests, two of them from the example app: Pepe opened a 0.02 USDC channel ([`24c89d68…`](https://stellar.expert/explorer/testnet/tx/24c89d687f886b02aec437829a5a4a311ab81c92051e95d9ef01ab2e27e3d298)), topped it up by itself ([`c7683c60…`](https://stellar.expert/explorer/testnet/tx/c7683c600f21697354ca816527103aca61921ec656608565156f202f22af8eae)), and the provider cashed 0.0031 USDC for 31 tokens ([`1ef18c39…`](https://stellar.expert/explorer/testnet/tx/1ef18c39c38ffb09a3f2c736e5f56444952d49c4f0feef8c7edcf5d64f8cdf32)). Then the owner froze Pepe ([`a25abb17…`](https://stellar.expert/explorer/testnet/tx/a25abb173223e5b42651aab310e61abb038dd7798f91ef9f865913b99c2e11d8)) and the next request got the 402.
+On testnet (2026-12-16), three requests, two of them from the example app: Pepe opened a 0.02 USDC channel ([`24c89d68…`](https://stellar.expert/explorer/testnet/tx/24c89d687f886b02aec437829a5a4a311ab81c92051e95d9ef01ab2e27e3d298)), topped it up by itself ([`c7683c60…`](https://stellar.expert/explorer/testnet/tx/c7683c600f21697354ca816527103aca61921ec656608565156f202f22af8eae)), and the provider cashed 0.0031 USDC for 31 tokens ([`1ef18c39…`](https://stellar.expert/explorer/testnet/tx/1ef18c39c38ffb09a3f2c736e5f56444952d49c4f0feef8c7edcf5d64f8cdf32)). Then the owner froze Pepe ([`a25abb17…`](https://stellar.expert/explorer/testnet/tx/a25abb173223e5b42651aab310e61abb038dd7798f91ef9f865913b99c2e11d8)) and the next request, which needed a top-up, got the 402.
 
 **Not supported yet, and refused with a clear error:** tools, images, JSON mode, `stop` and several answers per request. `temperature` and similar settings are ignored. `max_tokens` goes up to 2,048 and a conversation up to 20,000 characters. One channel serves one answer at a time, so simultaneous requests wait their turn.
 
@@ -120,7 +120,7 @@ sequenceDiagram
     Acct->>Chan: deposit 0.5 USDC (1 transaction)
     loop every batch of tokens, off-chain
         Prov-->>Pepe: tokens over WebSocket
-        Pepe->>Prov: signed voucher for exactly what arrived (~1.3 ms)
+        Pepe->>Prov: signed voucher for exactly what arrived (about 1 ms)
     end
     Prov->>Chan: close with the last voucher (1 transaction)
     Chan-->>Prov: what Pepe owes
@@ -149,7 +149,7 @@ In v4 an approval is only valid in the ledger that wrote it, the transfer checks
 
 - **A policy that authorizes contracts that don't exist yet.** channel-guard recomputes the factory's deployment salt (`sha256(DeploymentSaltPreimage(from, salt))`). It asks the host for the address `with_address(factory, salt).deployed_address()` will produce, then pins the inner `__constructor` and `transfer` contexts to it. The order matters: the guard sees `open` → `__constructor` → `transfer` and must refuse any transfer it did not arm itself.
 - **Signing smart-account auth from JavaScript with stellar-sdk 17.** The OZ account wants an `AuthPayload` with one context rule id per authorization context, and a digest over `AuthDigestPreimage{account, signature_payload, context_rule_ids}`. `src/lib/soroban.ts` builds both and plugs them into `authorizeEntry` as a custom signature.
-- **Paying per token at network speed.** The official MPP SDK prepares each commitment with an RPC simulation (~400 ms per payment in our test). We build the commitment bytes locally (an XDR `ScVal` map, keys sorted, domain `chancmmt`, network hash) and sign them in **1.2–1.4 ms**. The channel contract accepts these signatures.
+- **Paying per token at network speed.** The official MPP SDK prepares each commitment with an RPC simulation (~400 ms per payment in our test). We build the commitment bytes locally (an XDR `ScVal` map, keys sorted, domain `chancmmt`, network hash) and sign them in **about 1 ms** (0.88 ms on average in the recorded run on the landing). The channel contract accepts these signatures.
 - **Errors that hide.** A policy failure inside `__check_auth` surfaces only as `Error(Auth, InvalidAction)`. We read the diagnostic events to recover the guard's own error code, so the demo can say *why* each attack failed.
 
 ## Proof on testnet
@@ -251,7 +251,7 @@ We tested v4 from a clean clone on 2026-12-14. One command deployed a new accoun
 
 **Landing page.** `node scripts/record-proof.mjs` runs the 8 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
-More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (60, including 32 for channel-guard with real auth entries) and `pnpm test` (49).
+More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (60, including 32 for channel-guard that build real authorization trees; in those tests a stand-in verifier accepts the signatures, and the real Ed25519 verifier is exercised on testnet) and `pnpm test` (49).
 
 ## Honest notes
 
@@ -260,6 +260,7 @@ More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGE
 - **Built with an AI assistant.** Most of the code and docs were drafted with Claude (Anthropic) through Claude Code, and every commit says so. The product itself runs an open model locally. What the AI did and how each claim is checked: [docs/AI-USE.md](docs/AI-USE.md).
 - **Every link is checked.** `pnpm verify-live` confirms that the landing, the video and each of the transactions and contracts linked here exist on testnet. It runs every hour on GitHub Actions.
 - **Not audited.** We found two holes in our own policy while building it. Do not put real money in it yet.
+- **What a stolen key can still do.** channel-guard does not check which voucher key a channel is opened with. A thief with Pepe's key could open a channel to an approved provider with their own voucher key and spend up to the daily budget on answers for themselves. They still cannot pay anyone else, go over the budget, or keep the money. After a freeze, money already inside an open channel can still pay that provider, up to the deposit; Pepe or the owner can close it.
 - **Timing.** Development started on 13 December 2026, the day before the submission period opened on 14 December, 10:00 (UTC-6). The commit history shows exactly what was written when. The rules score only work done during the submission period; every commit dated 13 December is pre-period work.
 - **Reused code.** The payment channel and factory come from [stellar-experimental/one-way-channel](https://github.com/stellar-experimental/one-way-channel) @25dea1b (Apache-2.0, license kept). The smart account and Ed25519 verifier come from [OpenZeppelin stellar-contracts](https://github.com/OpenZeppelin/stellar-contracts) @a6e0042 (MIT). Our changes: soroban-sdk 28 for the channels, and a new constructor for the account. **channel-guard, the TypeScript client, the provider, Pepe and the demo are ours.**
 - **Attacks are rejected in simulation.** A transaction that fails auth cannot be assembled for submission, so blocked attacks leave no transaction hash. That is the point: they cost nothing and never reach the ledger.
@@ -342,7 +343,7 @@ Redesigned on 2026-12-16 and again on 2026-12-17. The first version was hard to 
 4. *Provider cashes out* shows a transaction link that opens stellar.expert.
 5. Every button is easy to hit with a thumb.
 6. The sun and moon button switches light and dark, and the choice stays after a reload.
-7. The waves and coins move a little when you scroll, and stay still if the phone has *Reduce motion* turned on.
+7. With *Reduce motion* turned on, nothing on the page moves.
 
 ## License
 

@@ -25,24 +25,24 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 
 **What we built.** Pepe is an AI agent that buys LLM tokens and pays for each one as it streams in.
 
-- **Pay per token at network speed.** Pepe locks USDC once in a one-way payment channel. For every batch of tokens it signs a voucher for exactly what it received, off-chain, in about 1.3 ms. The provider cashes the last voucher once. In the recorded run, with a real open model, 176 tokens took 143 vouchers and two transactions.
+- **Pay per token at network speed.** Pepe locks USDC once in a one-way payment channel. For every batch of tokens it signs a voucher for exactly what it received, off-chain, in about 1 ms. The provider cashes the last voucher once. In the recorded run, with a real open model, 176 tokens took 143 vouchers and two transactions.
 - **An on-chain leash: channel-guard.** Pepe pays from an OpenZeppelin smart account. Our own Soroban policy, channel-guard, runs inside `__check_auth`. Even with Pepe's key, an attacker can only open a channel to a provider the owner approved, in USDC, within a daily budget, and with a short refund wait. Any other payment is refused by the contract.
 - **The owner stays in charge.** Only the owner's key can change the allowlist or the budget. During the submission period we added a second provider approved by the owner. Pepe pays both from one daily budget.
 - **No hostage money, and fair to both sides.** Pepe can close a channel alone. The provider gets 12 ledgers to cash Pepe's last voucher, and our provider watches for this and cashes it automatically. If the provider vanished, Pepe takes everything back after the wait.
-- **Works with apps that already exist.** `pnpm gateway` is an OpenAI-style API: an app using the OpenAI SDK changes its base URL, and Pepe pays per token inside the on-chain limits. The channel refills itself within the daily budget. If the leash refuses, the app gets HTTP 402 with the reason.
+- **Works with apps that already exist.** `pnpm gateway` is an OpenAI-style API: an app using the OpenAI SDK changes its base URL, and Pepe pays per token inside the on-chain limits. The channel refills itself within the daily budget. If the leash refuses (it acts when Pepe needs a new channel or a top-up), the app gets HTTP 402 with the reason.
 - **The owner holds the leash.** From the demo page the owner's key changes the daily limit on-chain, or caps one provider's share of it. The same calls signed with Pepe's key are refused. One button freezes Pepe in an emergency.
 
 **What is new.** Stellar already has x402 and MPP for agent payments, and OpenZeppelin has spending policies. Those policies check transfers to addresses known in advance, and every payment channel is a new address. channel-guard is the missing piece: it lets an owner hand an agent a payment channel with approved providers, budgets and an emergency stop enforced on-chain.
 
 **We broke it ourselves first.** Smart account policies also see calls that were signed but never made. We used that to move 0.3 USDC on testnet while Pepe was frozen on v3 (tx 87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15). The same attack on v4 is refused.
 
-**Why it is hard.** channel-guard authorizes a contract that does not exist yet. It predicts the address the channel factory will deploy, and pins the constructor and the single USDC transfer to it. The smart account's auth payloads are signed from JavaScript with stellar-sdk 17. The voucher commitment is built and signed locally instead of with an RPC simulation per payment: about 1.3 ms instead of about 400 ms. And because a policy failure inside `__check_auth` normally surfaces only as a generic auth error, we read the diagnostic events to show the real guard error for each attack.
+**Why it is hard.** channel-guard authorizes a contract that does not exist yet. It predicts the address the channel factory will deploy, and pins the constructor and the single USDC transfer to it. The smart account's auth payloads are signed from JavaScript with stellar-sdk 17. The voucher commitment is built and signed locally instead of with an RPC simulation per payment: about 1 ms instead of about 400 ms. And because a policy failure inside `__check_auth` normally surfaces only as a generic auth error, we read the diagnostic events to show the real guard error for each attack.
 
 **Proof, all on Stellar testnet.**
 
 - The payments on the landing page link to their transactions on stellar.expert. Blocked attempts are refused before they reach the ledger, so they have none.
 - 8 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a forged voucher, a replayed voucher, and not paying. All 8 are stopped: 7 by the contracts, and the last one by the provider, which cuts the stream at 32 unpaid tokens.
-- Tests: 60 contract tests (32 for channel-guard, signed with real auth entries rather than `mock_all_auths`) and 49 TypeScript tests. CI runs them on every push.
+- Tests: 60 contract tests (32 for channel-guard, with real authorization trees rather than `mock_all_auths`; a stand-in verifier accepts the signatures there, and the real Ed25519 verifier runs on testnet) and 49 TypeScript tests. CI runs them on every push.
 
 **Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Qwen2.5 as the LLM, an open model running locally with llama.cpp (labeled mock text when no model is running).
 

@@ -1,3 +1,5 @@
+> **Original plan, written in Spanish on 13 December 2026 before the submission period, kept as a record.** The [README](../README.md) is the current description in English; some details below changed during the build.
+
 # Leash Orbit Mou — plan del proyecto
 
 > **Pay-per-token AI agents on an on-chain leash.**
