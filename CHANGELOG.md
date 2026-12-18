@@ -9,6 +9,12 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 - **New look, chosen from three drawn options:** black and yellow, the Figtree type family, and a new logo (a planet with a ring and a moon: the owner, the leash and Pepe). The landing opens with the message and the demo video right under it. Same data, same transactions.
 - New share image and icons.
 - `pnpm verify-live` checks that the landing, the video and every transaction and contract linked in the docs exist on testnet; GitHub Actions runs it every hour. `docs/AI-USE.md` says how AI was used. SECURITY, CONTRIBUTING and a code of conduct.
+- **Fixes from a judge-style audit of 20 use cases:**
+  - The demo server also refuses cross-site requests that send no `Origin` (an `<img>` pointing at `/api/reclaim`), using `Sec-Fetch-Site`.
+  - Pepe refuses a provider that asks more than the list price per token, before paying anything.
+  - The gateway counts what a cancelled answer already paid for.
+  - `run.sh` checks Node, the Stellar CLI and the Rust target up front; deploy steps show the CLI's real error when they fail.
+  - Claims tightened: signing speed, when HTTP 402 happens, what the contract tests sign with. New honest note on what a stolen key can still do.
 - Video re-recorded on testnet with the new design (2:56, uncut). The example questions now ask for two short sentences, so the small model has less room to get facts wrong.
 
 ### 2026-12-16
