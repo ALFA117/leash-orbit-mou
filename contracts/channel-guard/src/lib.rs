@@ -69,7 +69,29 @@ impl ChannelGuard {
         guard::frozen(e, context_rule_id, &smart_account)
     }
 
-    /// Owner only (through the smart account): pin a new voucher key for future channels.
+    /// Owner only (through the smart account): change the channel factory, the token and the
+    /// longest refund wait the agent may accept. Providers, limits, today's spend and the
+    /// freeze stay as they are.
+    pub fn set_terms(
+        e: &Env,
+        factory: Address,
+        token: Address,
+        max_refund_wait: u32,
+        context_rule_id: u32,
+        smart_account: Address,
+    ) {
+        guard::set_terms(
+            e,
+            &factory,
+            &token,
+            max_refund_wait,
+            context_rule_id,
+            &smart_account,
+        )
+    }
+
+    /// Owner only (through the smart account): pin a new voucher key. Channels opened for the
+    /// old key can still be closed and refunded, but take no new money.
     pub fn set_commitment_key(
         e: &Env,
         commitment_key: BytesN<32>,

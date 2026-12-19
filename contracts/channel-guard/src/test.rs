@@ -1324,6 +1324,221 @@ fn a_freeze_publishes_freeze_changed_with_its_rule() {
     );
 }
 
+// -------------------------------------------- owner terms and reinstalling (v6)
+
+impl T {
+    /// The owner takes channel-guard off the agent rule (`remove_policy`).
+    fn owner_removes_guard(&self) {
+        let e = &self.e;
+        let id = self.account_client.get_policy_id(&self.guard.address);
+        self.authorize(
+            &self.owner,
+            0,
+            call(
+                &self.account,
+                "remove_policy",
+                &[sv(e, self.agent_rule), sv(e, id)],
+                &[],
+            ),
+        );
+        self.account_client.remove_policy(&self.agent_rule, &id);
+    }
+
+    /// The owner puts channel-guard back on the agent rule (`add_policy`).
+    fn owner_adds_guard(&self, params: &GuardParams) {
+        let e = &self.e;
+        self.authorize(
+            &self.owner,
+            0,
+            call(
+                &self.account,
+                "add_policy",
+                &[
+                    sv(e, self.agent_rule),
+                    sv(e, self.guard.address.clone()),
+                    sv(e, params.clone()),
+                ],
+                &[],
+            ),
+        );
+        let param: Val = params.clone().into_val(e);
+        self.account_client
+            .add_policy(&self.agent_rule, &self.guard.address, &param);
+    }
+
+    fn authorize_set_terms(
+        &self,
+        signer: &Signer,
+        rule: u32,
+        factory: &Address,
+        token: &Address,
+        wait: u32,
+    ) {
+        let e = &self.e;
+        self.authorize(
+            signer,
+            rule,
+            call(
+                &self.guard.address,
+                "set_terms",
+                &[
+                    sv(e, factory.clone()),
+                    sv(e, token.clone()),
+                    sv(e, wait),
+                    sv(e, self.agent_rule),
+                    sv(e, self.account.clone()),
+                ],
+                &[],
+            ),
+        );
+    }
+
+    /// The owner changes the factory, the token or the longest refund wait.
+    fn owner_sets_terms(&self, factory: &Address, token: &Address, wait: u32) {
+        self.authorize_set_terms(&self.owner, 0, factory, token, wait);
+        self.guard
+            .set_terms(factory, token, &wait, &self.agent_rule, &self.account);
+    }
+}
+
+/// v5 deleted the freeze on uninstall, so removing and adding the policy lifted it.
+#[test]
+#[should_panic(expected = "Error(Contract, #4114)")] // Frozen
+fn a_freeze_survives_removing_and_adding_the_policy() {
+    let t = T::new();
+    t.owner_freezes(true);
+    t.owner_removes_guard();
+    t.owner_adds_guard(&t.params);
+    assert!(t.guard.frozen(&t.agent_rule, &t.account));
+    t.open(USDC);
+}
+
+/// v5 deleted today's spend on uninstall, so a reinstall gave the agent a second budget.
+#[test]
+#[should_panic(expected = "Error(Contract, #4105)")] // BudgetExceeded
+fn todays_spend_survives_removing_and_adding_the_policy() {
+    let t = T::new();
+    t.open(4 * USDC);
+    t.owner_removes_guard();
+    t.owner_adds_guard(&t.params);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), 4 * USDC);
+    t.open(2 * USDC);
+}
+
+#[test]
+fn uninstall_deletes_only_the_params() {
+    use crate::guard::GuardUninstalled;
+    use crate::GuardError;
+    let t = T::new();
+    let ch = t.open(2 * USDC);
+    t.owner_caps(&t.provider, 3 * USDC);
+    t.owner_freezes(true);
+    t.owner_removes_guard();
+    assert_eq!(
+        t.guard_events(),
+        [t.as_event(GuardUninstalled {
+            smart_account: t.account.clone(),
+            context_rule_id: t.agent_rule,
+        })]
+    );
+    assert_eq!(
+        t.guard.try_params(&t.agent_rule, &t.account),
+        Err(Ok(GuardError::NotInstalled.into()))
+    );
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), 2 * USDC);
+    assert!(t.guard.frozen(&t.agent_rule, &t.account));
+    let (rule, provider) = (t.agent_rule, t.provider.clone());
+    assert_eq!(
+        t.guard.provider_limit(&rule, &t.account, &provider),
+        Some(3 * USDC)
+    );
+    assert_eq!(
+        t.guard.provider_spent_today(&rule, &t.account, &provider),
+        2 * USDC
+    );
+    assert_eq!(t.guard.channel_provider(&t.account, &ch), Some(provider));
+}
+
+/// Why the docs say never to call `remove_policy` on the agent's rule: until the policy is
+/// back, the rule has a signer and no policy, and the agent key can move any amount.
+#[test]
+fn removing_the_policy_unleashes_the_agent() {
+    let t = T::new();
+    t.owner_removes_guard();
+    t.agent_transfer(&t.mallory, 60 * USDC);
+    assert_eq!(t.balance(&t.mallory), 60 * USDC);
+}
+
+#[test]
+fn set_terms_changes_the_wait_and_keeps_spend_and_freeze() {
+    use crate::guard::TermsChanged;
+    let t = T::new();
+    t.open(USDC);
+    t.owner_freezes(true);
+    t.owner_sets_terms(&t.factory, &t.token.address, 200);
+    assert_eq!(
+        t.guard_events(),
+        [t.as_event(TermsChanged {
+            smart_account: t.account.clone(),
+            context_rule_id: t.agent_rule,
+            factory: t.factory.clone(),
+            token: t.token.address.clone(),
+            max_refund_wait: 200,
+        })]
+    );
+    let p = t.guard.params(&t.agent_rule, &t.account);
+    assert_eq!(p.max_refund_wait, 200);
+    assert_eq!(
+        GuardParams {
+            max_refund_wait: MAX_WAIT,
+            ..p
+        },
+        t.params
+    );
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), USDC);
+    assert!(t.guard.frozen(&t.agent_rule, &t.account));
+    t.owner_freezes(false);
+    let ch = t.open_with(&t.token.address, &t.provider, USDC, 150);
+    assert_eq!(t.balance(&ch), USDC);
+}
+
+#[test]
+fn set_terms_refuses_bad_terms() {
+    use crate::GuardError;
+    let t = T::new();
+    let (factory, token) = (t.factory.clone(), t.token.address.clone());
+    for (f, tk, wait) in [(&token, &token, MAX_WAIT), (&factory, &token, 0)] {
+        t.authorize_set_terms(&t.owner, 0, f, tk, wait);
+        assert_eq!(
+            t.guard
+                .try_set_terms(f, tk, &wait, &t.agent_rule, &t.account),
+            Err(Ok(GuardError::InvalidParams.into()))
+        );
+    }
+}
+
+/// The agent cannot lift its own refund-wait cap: the guard is on the stack while
+/// `set_terms` asks the account for authorization, so the account cannot call it again.
+#[test]
+#[should_panic(expected = "Contract re-entry is not allowed")]
+fn attack_agent_changes_its_own_terms() {
+    let t = T::new();
+    t.authorize_set_terms(
+        &t.agent,
+        t.agent_rule,
+        &t.factory,
+        &t.token.address,
+        u32::MAX,
+    );
+    t.guard.set_terms(
+        &t.factory,
+        &t.token.address,
+        &u32::MAX,
+        &t.agent_rule,
+        &t.account,
+    );
+}
+
 // ------------------------------------------------------------ storage lifetimes
 
 impl T {

@@ -277,6 +277,18 @@ pub struct CommitmentKeyChanged {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TermsChanged {
+    #[topic]
+    pub smart_account: Address,
+    #[topic]
+    pub context_rule_id: u32,
+    pub factory: Address,
+    pub token: Address,
+    pub max_refund_wait: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DailyLimitChanged {
     #[topic]
     pub smart_account: Address,
@@ -301,7 +313,11 @@ fn params(e: &Env, account: &Address, rule_id: u32) -> GuardParams {
 }
 
 fn validate(e: &Env, p: &GuardParams) {
-    if p.daily_limit <= 0 || p.providers.len() > MAX_PROVIDERS {
+    if p.daily_limit <= 0
+        || p.providers.len() > MAX_PROVIDERS
+        || p.max_refund_wait == 0
+        || p.factory == p.token
+    {
         panic_with_error!(e, GuardError::InvalidParams)
     }
 }
@@ -619,17 +635,22 @@ pub fn install(e: &Env, p: &GuardParams, context_rule: &ContextRule, account: &A
     .publish(e);
 }
 
+/// Called by the smart account when the policy leaves a rule (`remove_policy` or
+/// `remove_context_rule`). Deletes the rule's params and nothing else: today's spend, the
+/// freeze, provider limits and spend, and the channel records stay. So removing the policy and
+/// adding it again cannot reset today's budget or lift a freeze; to change the factory, the
+/// token or the refund wait, use [`set_terms`] instead.
+///
+/// Never call `remove_policy` on the agent's rule: until the policy is added again, the rule
+/// has a signer and no policy, so the agent key can do anything the account can. To retire an
+/// agent, remove its whole rule with `remove_context_rule`.
 pub fn uninstall(e: &Env, context_rule: &ContextRule, account: &Address) {
     account.require_auth();
-    e.storage()
-        .persistent()
-        .remove(&Key::Params(account.clone(), context_rule.id));
-    e.storage()
-        .persistent()
-        .remove(&Key::Spend(account.clone(), context_rule.id));
-    e.storage()
-        .persistent()
-        .remove(&Key::Frozen(account.clone(), context_rule.id));
+    let key = Key::Params(account.clone(), context_rule.id);
+    if !e.storage().persistent().has(&key) {
+        panic_with_error!(e, GuardError::NotInstalled)
+    }
+    e.storage().persistent().remove(&key);
     GuardUninstalled {
         smart_account: account.clone(),
         context_rule_id: context_rule.id,
@@ -664,8 +685,42 @@ pub fn frozen(e: &Env, rule_id: u32, account: &Address) -> bool {
     is_frozen(e, account, rule_id)
 }
 
+/// Owner only: change the channel factory, the token and the longest refund wait the agent may
+/// accept, keeping everything else (providers, limits, today's spend, the freeze). Limits are
+/// in the token's base units, so review them when the token changes. Channels opened before
+/// keep working with the factory and token they were opened with: they can still be closed
+/// and refunded, but `top_up` of a channel in the old token fails, because its deposit is no
+/// longer a transfer of the configured token.
+pub fn set_terms(
+    e: &Env,
+    factory: &Address,
+    token: &Address,
+    max_refund_wait: u32,
+    rule_id: u32,
+    account: &Address,
+) {
+    account.require_auth();
+    let mut p = params(e, account, rule_id);
+    p.factory = factory.clone();
+    p.token = token.clone();
+    p.max_refund_wait = max_refund_wait;
+    validate(e, &p);
+    e.storage()
+        .persistent()
+        .set(&Key::Params(account.clone(), rule_id), &p);
+    TermsChanged {
+        smart_account: account.clone(),
+        context_rule_id: rule_id,
+        factory: factory.clone(),
+        token: token.clone(),
+        max_refund_wait,
+    }
+    .publish(e);
+}
+
 /// Owner only: replace the pinned voucher key (for example after rotating it).
-/// Channels already open keep the key they were opened with.
+/// Channels opened for the old key can still be closed and refunded, but they take no new
+/// money: `top_up` and its deposit are refused with `CommitmentKeyNotApproved`.
 pub fn set_commitment_key(e: &Env, commitment_key: &BytesN<32>, rule_id: u32, account: &Address) {
     account.require_auth();
     let mut p = params(e, account, rule_id);
