@@ -2,6 +2,7 @@
 // Same page as the live demo, switched to data-mode="static": it reads web/proof.json
 // (a recorded testnet run, see scripts/record-proof.mjs) instead of the demo server,
 // so no key ever leaves this machine.
+import { build } from "esbuild";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const SITE = (process.env.SITE_URL ?? "https://leash-orbit-mou.vercel.app").replace(/\/$/, "");
@@ -21,8 +22,13 @@ writeFileSync(out + "index.html", html);
 for (const f of ["proof.json", "icon.svg", "apple-icon.png", "og.png", "manifest.webmanifest"]) cpSync(root + "web/" + f, out + f);
 cpSync(root + "node_modules/motion/dist/motion.js", out + "vendor/motion.js");
 for (const f of ["demo.mp4", "demo-poster.jpg"]) if (existsSync(root + "docs/" + f)) cpSync(root + "docs/" + f, out + f);
+// The "Try to break it" box: one function, bundled, that signs with public Pepe's published key and only simulates.
+if (existsSync(root + "deployments/public-pepe.json")) {
+  await build({ entryPoints: [root + "src/live/api.ts"], bundle: true, platform: "node", target: "node22", format: "cjs", outfile: out + "api/try.js", logLevel: "warning" });
+  writeFileSync(out + "api/package.json", '{ "type": "commonjs" }\n');
+}
 writeFileSync(out + "robots.txt", `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`);
 writeFileSync(out + "sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${SITE}/</loc></url></urlset>\n`);
-writeFileSync(out + "vercel.json", JSON.stringify({ cleanUrls: true, headers: [{ source: "/(.*)", headers: [{ key: "X-Content-Type-Options", value: "nosniff" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }] }] }, null, 2) + "\n");
+writeFileSync(out + "vercel.json", JSON.stringify({ cleanUrls: true, functions: { "api/try.js": { maxDuration: 30 } }, headers: [{ source: "/(.*)", headers: [{ key: "X-Content-Type-Options", value: "nosniff" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }] }] }, null, 2) + "\n");
 writeFileSync(out + ".vercelignore", ".env*\n.vercel\n");
 console.log(`built site/ for ${SITE}`);

@@ -35,6 +35,16 @@ for (const [path, min] of [["/demo.mp4", 1_000_000], ["/demo-poster.jpg", 10_000
 const proofRes = await get(SITE + "/proof.json");
 ok(proofRes.status === 200, `/proof.json answered ${proofRes.status}`);
 
+// The "Try to make Pepe overspend" box: a stranger is refused by channel-guard, an approved provider is allowed.
+const tryIt = async (q: string) => {
+  const r = await get(`${SITE}/api/try?${q}`);
+  return r.ok ? ((await r.json()) as { allowed: boolean; by: string }) : { allowed: undefined, by: `HTTP ${r.status}` };
+};
+const stranger = await tryIt("action=open&to=random&usdc=0.1&wait=12");
+ok(stranger.allowed === false && stranger.by.includes("ProviderNotApproved"), `/api/try let a stranger through or failed: ${stranger.by}`);
+const approved = await tryIt(`action=open&to=${JSON.parse(readFileSync("deployments/public-pepe.json", "utf8")).providers[0]}&usdc=0.1&wait=12`);
+ok(approved.allowed === true || /BudgetExceeded/.test(approved.by), `/api/try refused an approved provider: ${approved.by}`);
+
 // 2. Every transaction we link to exists on testnet and succeeded
 const text = DOCS.map((f) => readFileSync(f, "utf8")).join("\n");
 const hashes = [...new Set([...text.matchAll(/testnet\/tx\/([0-9a-f]{64})/g)].map((m) => m[1] as string))];
