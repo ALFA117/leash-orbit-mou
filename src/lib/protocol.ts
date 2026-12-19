@@ -60,10 +60,54 @@ function parsePrompt(p: unknown): Prompt | undefined {
   return chars <= MAX_PROMPT_CHARS ? out : undefined;
 }
 
+/** An amount in token base units: a whole number written in digits, small enough for an i128. */
+const isAmount = (v: unknown): v is string => typeof v === "string" && /^\d{1,39}$/.test(v);
+/** A count of tokens. */
+const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+
 const isVoucher = (v: unknown): v is { amount: string; sig: string } => {
   const x = v as { amount?: unknown; sig?: unknown } | null;
-  return typeof x?.amount === "string" && /^\d{1,39}$/.test(x.amount) && typeof x.sig === "string" && /^[0-9a-f]{128}$/i.test(x.sig);
+  return isAmount(x?.amount) && typeof x?.sig === "string" && /^[0-9a-f]{128}$/i.test(x.sig);
 };
+
+function parseObject(raw: string): Partial<Record<string, unknown>> | undefined {
+  try {
+    const m = JSON.parse(raw) as unknown;
+    return m && typeof m === "object" && !Array.isArray(m) ? (m as Partial<Record<string, unknown>>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Long enough for any model name or reason; anything longer is cut. */
+const MAX_LABEL = 500;
+
+/**
+ * The agent's side of `parseAgentMsg`: checks every field of what the provider
+ * sent, since the provider is not trusted either. Returns undefined for anything
+ * that is not exactly one of the provider's messages. Unknown fields are dropped.
+ */
+export function parseProviderMsg(raw: string): ProviderMsg | undefined {
+  const m = parseObject(raw);
+  switch (m?.type) {
+    case "ready":
+      if (!isAmount(m.pricePerToken) || !isCount(m.creditTokens) || typeof m.model !== "string" || !isAmount(m.paid)) return undefined;
+      return { type: "ready", pricePerToken: m.pricePerToken, creditTokens: m.creditTokens, model: m.model.slice(0, MAX_LABEL), paid: m.paid };
+    case "tokens":
+      if (typeof m.text !== "string" || !isCount(m.tokens) || !isAmount(m.owed)) return undefined;
+      return { type: "tokens", text: m.text, tokens: m.tokens, owed: m.owed };
+    case "done": {
+      if (!isCount(m.outputTokens) || !isAmount(m.owed)) return undefined;
+      if (m.finish !== undefined && m.finish !== "stop" && m.finish !== "length") return undefined;
+      const done: ProviderMsg = { type: "done", outputTokens: m.outputTokens, owed: m.owed };
+      return m.finish === undefined ? done : { ...done, finish: m.finish };
+    }
+    case "error":
+      return typeof m.reason === "string" ? { type: "error", reason: m.reason.slice(0, MAX_LABEL) } : undefined;
+    default:
+      return undefined;
+  }
+}
 
 /** Checks every field: the other side is not trusted. Returns undefined for anything else. */
 export function parseAgentMsg(raw: string): AgentMsg | undefined {
