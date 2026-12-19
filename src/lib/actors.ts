@@ -1,5 +1,6 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { loadDeployment, loadSecrets, need, type Deployment } from "./config.ts";
+import { CommitmentSigner } from "./channel.ts";
 import { Soroban, type SmartAccountAuth } from "./soroban.ts";
 
 /** Everything Pepe needs to run. No owner key and no provider key. */
@@ -9,6 +10,8 @@ export interface AgentActors {
   sb: Soroban;
   /** Pepe acting through rule 1 (agent), on channel-guard's leash. */
   agent: SmartAccountAuth;
+  /** Signs Pepe's vouchers. channel-guard only lets Pepe open channels for this key. */
+  commitment: CommitmentSigner;
 }
 
 /** The demo plays every role on one machine, so it loads every key. A real deployment would not. */
@@ -22,7 +25,7 @@ export interface Actors extends AgentActors {
 
 export function loadAgent(): AgentActors {
   const dep = loadDeployment();
-  const s = loadSecrets("agent");
+  const s = loadSecrets("agent", "vouchers");
   return {
     dep,
     sb: new Soroban(dep, Keypair.fromSecret(need(s, "SUBMITTER_SECRET"))),
@@ -31,6 +34,7 @@ export function loadAgent(): AgentActors {
       ruleId: dep.agentRuleId,
       signer: { secretHex: need(s, "AGENT_SECRET_HEX"), publicHex: dep.agentPublicKey, verifier: dep.ed25519Verifier },
     },
+    commitment: new CommitmentSigner(need(s, "COMMITMENT_SECRET_HEX")),
   };
 }
 

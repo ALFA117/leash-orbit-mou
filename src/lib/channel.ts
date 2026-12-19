@@ -106,7 +106,8 @@ export interface OpenParams {
   provider: string;
   amount: bigint;
   refundWaitingPeriod: number;
-  commitment: CommitmentSigner;
+  /** Only the public key is used to open; channel-guard checks it is the pinned one. */
+  commitment: { publicHex: string };
   /** Defaults to the guard's configured factory and token. */
   token?: string;
 }

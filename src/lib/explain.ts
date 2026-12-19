@@ -13,6 +13,8 @@ const GUARD_CODES: Record<number, string> = {
   4111: "InvalidParams",
   4112: "ProviderBudgetExceeded",
   4113: "ChannelExists",
+  4114: "Frozen",
+  4115: "CommitmentKeyNotApproved",
 };
 
 export function explain(e: unknown, guard: string): { by: string; detail: string } {

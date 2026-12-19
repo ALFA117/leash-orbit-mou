@@ -27,6 +27,8 @@ export interface Deployment {
   provider2?: string;
   ownerPublicKey: string;
   agentPublicKey: string;
+  /** The voucher key channel-guard pins (ed25519 public key, hex). Since v5. */
+  commitmentPublicKey: string;
   dailyLimit: string;
   maxRefundWait: number;
 }
@@ -36,7 +38,8 @@ export function loadDeployment(network = process.env.LEASH_NETWORK ?? "testnet")
   return JSON.parse(readFileSync(file, "utf8")) as Deployment;
 }
 
-export type Role = "agent" | "owner" | "provider";
+/** "vouchers" holds the key that signs Pepe's vouchers, kept in its own file, apart from the agent's signing key. */
+export type Role = "agent" | "owner" | "provider" | "vouchers";
 
 /** One file per role, so a machine that runs Pepe needs neither the owner's key nor the provider's. */
 export function secretsFile(role: Role, network = process.env.LEASH_NETWORK ?? "testnet"): string {

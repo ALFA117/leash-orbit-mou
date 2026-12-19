@@ -7,6 +7,7 @@
  */
 import { Address, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { CommitmentSigner, directTransfer, openChannel } from "../lib/channel.ts";
+
 import type { Deployment } from "../lib/config.ts";
 import { explain } from "../lib/explain.ts";
 import { Soroban, type SmartAccountAuth } from "../lib/soroban.ts";
@@ -16,6 +17,8 @@ export interface PublicPepe {
   agentRuleId: number;
   agentPublicKey: string;
   agentSecretHex: string;
+  /** The voucher key channel-guard pins for this account. Only its public half is needed to open. */
+  commitmentPublicKey: string;
   providers: string[];
   dailyLimit: string;
   maxRefundWait: number;
@@ -30,6 +33,8 @@ export interface TryRequest {
   usdc: number;
   /** Ledgers the money stays locked before Pepe can take it back (only for "open"). */
   wait: number;
+  /** Whose voucher key the channel uses (only for "open"): the one the owner pinned, or one the thief made. */
+  key: "pinned" | "thief";
 }
 
 export interface TryResult {
@@ -53,7 +58,9 @@ export function parseTry(q: Record<string, unknown>): TryRequest {
   if (!Number.isFinite(usdc) || usdc <= 0 || usdc > MAX_USDC) throw new Error(`usdc must be more than 0 and at most ${MAX_USDC}`);
   const wait = Math.round(Number(q.wait ?? 12));
   if (!Number.isFinite(wait) || wait < 1 || wait > 10_000_000) throw new Error("wait must be between 1 and 10,000,000 ledgers");
-  return { action, to, usdc, wait };
+  const key = String(q.key ?? "pinned");
+  if (key !== "pinned" && key !== "thief") throw new Error("key must be pinned or thief");
+  return { action, to, usdc, wait, key };
 }
 
 export function publicActors(base: Deployment, pub: PublicPepe) {
@@ -79,7 +86,8 @@ export async function tryPay(base: Deployment, pub: PublicPepe, req: TryRequest)
   const request = { ...req, to };
   try {
     if (req.action === "open") {
-      await openChannel(sb, agent, { provider: to, amount, refundWaitingPeriod: req.wait, commitment: CommitmentSigner.random() });
+      const commitment = req.key === "thief" ? CommitmentSigner.random() : { publicHex: pub.commitmentPublicKey };
+      await openChannel(sb, agent, { provider: to, amount, refundWaitingPeriod: req.wait, commitment });
     } else if (req.action === "transfer") {
       await directTransfer(sb, agent, to, amount);
     } else {

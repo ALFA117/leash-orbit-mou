@@ -44,6 +44,8 @@ const stranger = await tryIt("action=open&to=random&usdc=0.1&wait=12");
 ok(stranger.allowed === false && stranger.by.includes("ProviderNotApproved"), `/api/try let a stranger through or failed: ${stranger.by}`);
 const approved = await tryIt(`action=open&to=${JSON.parse(readFileSync("deployments/public-pepe.json", "utf8")).providers[0]}&usdc=0.1&wait=12`);
 ok(approved.allowed === true || /BudgetExceeded/.test(approved.by), `/api/try refused an approved provider: ${approved.by}`);
+const thief = await tryIt(`action=open&to=${JSON.parse(readFileSync("deployments/public-pepe.json", "utf8")).providers[0]}&usdc=0.1&wait=12&key=thief`);
+ok(thief.allowed === false && thief.by.includes("CommitmentKeyNotApproved"), `/api/try let a thief's payment key through or failed: ${thief.by}`);
 
 // 2. Every transaction we link to exists on testnet and succeeded
 const text = DOCS.map((f) => readFileSync(f, "utf8")).join("\n");

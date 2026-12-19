@@ -15,7 +15,7 @@ import { Provider } from "../provider/provider.ts";
 import { Pepe } from "../agent/pepe.ts";
 import { ATTACKS } from "./attacks.ts";
 import { explain } from "../lib/explain.ts";
-import { freeze, unfreeze } from "../owner/freeze.ts";
+import { freeze, isFrozen, unfreeze } from "../owner/freeze.ts";
 import { sameSite as isSameSite } from "../lib/same-site.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -89,10 +89,11 @@ async function state(prov = providers[0]!) {
     }),
   );
   const params = (await a.sb.read(a.dep.channelGuard, "params", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as { daily_limit: bigint; providers: string[] };
+  const frozen = await isFrozen(a);
   return {
     dep: a.dep,
     dailyLimit: params.daily_limit,
-    frozen: params.providers.length === 0,
+    frozen,
     providers: list,
     llm: provider.llm.name,
     pepeBalance: balance,

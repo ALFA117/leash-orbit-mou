@@ -59,7 +59,7 @@ export const ATTACKS: AttackDef[] = [
     who: "agent",
     run: (a) =>
       expectBlocked(a, ATTACKS[0]!, () =>
-        openChannel(a.sb, a.agent, { provider: Keypair.random().publicKey(), amount: USDC(0.1), refundWaitingPeriod: 12, commitment: CommitmentSigner.random() }),
+        openChannel(a.sb, a.agent, { provider: Keypair.random().publicKey(), amount: USDC(0.1), refundWaitingPeriod: 12, commitment: a.commitment }),
       ),
   },
   {
@@ -68,7 +68,7 @@ export const ATTACKS: AttackDef[] = [
     who: "agent",
     run: (a) =>
       expectBlocked(a, ATTACKS[1]!, () =>
-        openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(6), refundWaitingPeriod: 12, commitment: CommitmentSigner.random() }),
+        openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(6), refundWaitingPeriod: 12, commitment: a.commitment }),
       ),
   },
   {
@@ -83,7 +83,7 @@ export const ATTACKS: AttackDef[] = [
     who: "agent",
     run: (a) =>
       expectBlocked(a, ATTACKS[3]!, () =>
-        openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(0.1), refundWaitingPeriod: 6_300_000, commitment: CommitmentSigner.random() }),
+        openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(0.1), refundWaitingPeriod: 6_300_000, commitment: a.commitment }),
       ),
   },
   {
@@ -101,11 +101,20 @@ export const ATTACKS: AttackDef[] = [
       ),
   },
   {
+    id: "thief-voucher-key",
+    title: "A thief with Pepe's key opens a channel whose vouchers it can sign itself",
+    who: "agent",
+    run: (a) =>
+      expectBlocked(a, ATTACKS[5]!, () =>
+        openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(0.1), refundWaitingPeriod: 12, commitment: CommitmentSigner.random() }),
+      ),
+  },
+  {
     id: "forged-voucher",
     title: "Provider closes Pepe's channel with a voucher it signed itself for the full deposit",
     who: "provider",
     run: async (a, ctx) => {
-      const def = ATTACKS[5]!;
+      const def = ATTACKS[6]!;
       if (!ctx.channel) return { ...def, blocked: false, by: "skipped", detail: "needs an open channel" };
       const sb = new Soroban(a.dep, a.provider);
       const fake = a.provider.sign(Buffer.from(randomBytes(32)));
@@ -117,7 +126,7 @@ export const ATTACKS: AttackDef[] = [
     title: "Provider replays a voucher Pepe signed for another channel",
     who: "provider",
     run: async (a, ctx) => {
-      const def = ATTACKS[6]!;
+      const def = ATTACKS[7]!;
       if (!ctx.channel) return { ...def, blocked: false, by: "skipped", detail: "needs an open channel" };
       const sb = new Soroban(a.dep, a.provider);
       if (!ctx.commitmentSecretHex) return { ...def, blocked: false, by: "skipped", detail: "needs Pepe's commitment key" };
@@ -131,7 +140,7 @@ export const ATTACKS: AttackDef[] = [
     title: "Pepe keeps reading tokens but stops sending vouchers",
     who: "agent",
     run: async (a, ctx) => {
-      const def = ATTACKS[7]!;
+      const def = ATTACKS[8]!;
       if (!ctx.channel || !ctx.providerUrl) return { ...def, blocked: false, by: "skipped", detail: "needs a channel and a running provider" };
       return new Promise<AttackResult>((resolve) => {
         const ws = new WebSocket(ctx.providerUrl!);

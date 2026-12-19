@@ -1,5 +1,4 @@
 /** Pure decisions behind the demo's safety: who may call the server, when the provider cashes, how errors are named. */
-import { restoreList } from "../src/owner/freeze.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -68,6 +67,13 @@ test("a provider over its own daily limit is named (#4112)", () => {
   assert.equal(explain(e, GUARD).by, "channel-guard #4112 ProviderBudgetExceeded");
 });
 
+test("the v5 refusals have names: the freeze flag and the pinned voucher key", () => {
+  const frozen = new SorobanError("HostError: Error(Auth, InvalidAction)", undefined, [{ contract: GUARD, code: 4114 }]);
+  assert.equal(explain(frozen, GUARD).by, "channel-guard #4114 Frozen");
+  const key = new SorobanError("HostError: Error(Auth, InvalidAction)", undefined, [{ contract: GUARD, code: 4115 }]);
+  assert.equal(explain(key, GUARD).by, "channel-guard #4115 CommitmentKeyNotApproved");
+});
+
 test("the agent touching its own policy is reported as re-entry", () => {
   const e = new SorobanError("HostError: Error(Context, InvalidAction)", undefined, [], ["contract re-entry is not allowed"]);
   assert.equal(explain(e, GUARD).by, "Soroban host: contract re-entry refused");
@@ -83,16 +89,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 
-test("unfreezing approves again exactly the providers that were approved", () => {
-  const saved = { account: "CPEPE", providers: ["GA", "GX"] };
-  assert.deepEqual(restoreList(saved, "CPEPE", ["GA", "GB"]), ["GA", "GX"]);
-});
-
-test("a list saved for another deployment is ignored when unfreezing", () => {
-  const saved = { account: "COLD", providers: ["GEVIL"] };
-  assert.deepEqual(restoreList(saved, "CPEPE", ["GA", "GB"]), ["GA", "GB"]);
-  assert.deepEqual(restoreList(undefined, "CPEPE", ["GA"]), ["GA"]);
-});
 
 test("running Pepe never loads the owner's or the provider's key", () => {
   for (const f of ["src/agent/cli.ts", "src/agent/reclaim-cli.ts", "src/agent/pepe.ts"]) {

@@ -11,7 +11,7 @@
  * Uses 0.1 USDC of today's budget. Prints one JSON object with the transactions.
  */
 import { Address, xdr } from "@stellar/stellar-sdk";
-import { CommitmentSigner, closeStart, openChannel, readChannel, refund, topUp } from "../lib/channel.ts";
+import { closeStart, openChannel, readChannel, refund, topUp } from "../lib/channel.ts";
 import { loadActors } from "../lib/actors.ts";
 import { explain } from "../lib/explain.ts";
 
@@ -30,7 +30,7 @@ const { channel, tx: open } = await openChannel(a.sb, a.agent, {
   provider: target,
   amount: 1_000_000n,
   refundWaitingPeriod: 12,
-  commitment: CommitmentSigner.random(),
+  commitment: a.commitment,
 });
 console.error(`· opened ${channel}`);
 const removed = await setProviders(approved.filter((p) => p !== target));

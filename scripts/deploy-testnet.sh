@@ -53,13 +53,15 @@ echo "channel wasm $CHANNEL_HASH"; echo "factory $FACTORY"; echo "verifier $VERI
 
 say "Owner and agent ed25519 keys (External signers)"
 read -r OWNER_SK OWNER_PK AGENT_SK AGENT_PK < <(node scripts/gen-keys.mjs)
+# The voucher key channel-guard pins: kept in its own file, apart from the agent's signing key.
+read -r VOUCHER_SK VOUCHER_PK _ _ < <(node scripts/gen-keys.mjs)
 
 say "Deploy Pepe's smart account, born with the owner rule and the leashed agent rule"
 ACCOUNT=$(quiet stellar contract deploy --wasm $W/pepe_account.wasm --source lom-deployer --network $NET -- \
   --owners "[{\"External\":[\"$VERIFIER\",\"$OWNER_PK\"]}]" \
   --agent "{\"External\":[\"$VERIFIER\",\"$AGENT_PK\"]}" \
   --guard "$GUARD" \
-  --guard_params "{\"factory\":\"$FACTORY\",\"token\":\"$USDC\",\"providers\":[\"$PROVIDER\"],\"daily_limit\":\"$DAILY_LIMIT\",\"max_refund_wait\":$MAX_WAIT}")
+  --guard_params "{\"factory\":\"$FACTORY\",\"token\":\"$USDC\",\"providers\":[\"$PROVIDER\"],\"commitment_key\":\"$VOUCHER_PK\",\"daily_limit\":\"$DAILY_LIMIT\",\"max_refund_wait\":$MAX_WAIT}")
 echo "account $ACCOUNT"
 
 say "Fund the smart account with USDC"
@@ -85,6 +87,7 @@ cat > deployments/testnet.json <<EOF
   "provider": "$PROVIDER",
   "ownerPublicKey": "$OWNER_PK",
   "agentPublicKey": "$AGENT_PK",
+  "commitmentPublicKey": "$VOUCHER_PK",
   "dailyLimit": "$DAILY_LIMIT",
   "maxRefundWait": $MAX_WAIT
 }
@@ -94,6 +97,10 @@ cat > .env.testnet <<EOF
 # Pepe's machine: its leashed key, and an account that pays its fees. Never commit.
 AGENT_SECRET_HEX=$AGENT_SK
 SUBMITTER_SECRET=$(stellar keys show lom-submitter)
+EOF
+cat > .env.testnet.vouchers <<EOF
+# The key that signs Pepe's vouchers. channel-guard only accepts channels for it. Never commit.
+COMMITMENT_SECRET_HEX=$VOUCHER_SK
 EOF
 cat > .env.testnet.owner <<EOF
 # The human owner. Pepe never reads this file. Never commit.
@@ -110,4 +117,4 @@ trap 'echo "deploy stopped at line $LINENO: $BASH_COMMAND" >&2; echo "The contra
 say "The owner approves a second provider (same daily budget for both)"
 pnpm -s approve-provider
 
-say "Done: deployments/testnet.json and .env.testnet{,.owner,.provider}"
+say "Done: deployments/testnet.json and .env.testnet{,.owner,.provider,.vouchers}"

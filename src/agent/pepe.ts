@@ -110,7 +110,7 @@ export class Pepe {
         }
       }
     }
-    const commitment = CommitmentSigner.random();
+    const commitment = this.a.commitment;
     log(`opening a channel with ${provider.slice(0, 6)}… for ${Number(deposit) / 1e7} USDC (checked by channel-guard)`);
     const { channel, tx } = await openChannel(this.a.sb, this.a.agent, {
       provider,

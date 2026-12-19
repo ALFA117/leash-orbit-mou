@@ -1,62 +1,36 @@
 /**
- * The owner's emergency stop. Freezing empties channel-guard's allowlist, so Pepe's
- * key can neither open a channel nor add money to one. Closing a channel and taking
- * the money back still work. Unfreezing approves the same providers again; today's
- * spend and every limit stay as they were.
+ * The owner's emergency stop: channel-guard's own `frozen` flag (since v5). While it
+ * is set, Pepe's key can neither open a channel nor add money to one. Closing a
+ * channel and taking the money back still work. The provider list, every limit and
+ * today's spend are untouched, so unfreezing puts things back exactly as they were,
+ * and approving a provider while frozen does not unfreeze anything.
  *
  * What it does not stop: vouchers for money already inside an open channel. Close
  * the channel (`pnpm reclaim`) to get that money back.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { Address, xdr } from "@stellar/stellar-sdk";
 import type { Actors } from "../lib/actors.ts";
-import { dataDir } from "../lib/config.ts";
 import type { SmartAccountAuth, TxResult } from "../lib/soroban.ts";
 
-interface Saved {
-  account: string;
-  providers: string[];
-}
-const file = () => join(dataDir(), "frozen-providers.json");
+const rule = (a: Actors) => xdr.ScVal.scvU32(a.dep.agentRuleId);
+const account = (a: Actors) => new Address(a.dep.pepeAccount).toScVal();
 
-/** Who to approve again: the list saved when freezing, if it belongs to this account. */
-export function restoreList(saved: Saved | undefined, account: string, fallback: string[]): string[] {
-  return saved?.account === account && saved.providers.length > 0 ? saved.providers : fallback;
+export async function isFrozen(a: Pick<Actors, "sb" | "dep">): Promise<boolean> {
+  return Boolean(await a.sb.read(a.dep.channelGuard, "frozen", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal()));
 }
 
-export async function approvedProviders(a: Actors): Promise<string[]> {
-  const p = (await a.sb.read(a.dep.channelGuard, "params", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as {
-    providers: string[];
-  };
-  return p.providers.map(String);
-}
-
-function setProviders(a: Actors, list: string[], auth: SmartAccountAuth): Promise<TxResult> {
-  return a.sb.invoke(
-    a.dep.channelGuard,
-    "set_providers",
-    [xdr.ScVal.scvVec(list.map((p) => new Address(p).toScVal())), xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal()],
-    auth,
-  );
+function setFrozen(a: Actors, on: boolean, auth: SmartAccountAuth): Promise<TxResult> {
+  return a.sb.invoke(a.dep.channelGuard, "set_frozen", [xdr.ScVal.scvBool(on), rule(a), account(a)], auth);
 }
 
 /** Returns undefined when the account is already frozen. */
 export async function freeze(a: Actors): Promise<TxResult | undefined> {
-  const providers = await approvedProviders(a);
-  if (providers.length === 0) return undefined;
-  // Saved before the transaction: a crash in between must not lose the list.
-  mkdirSync(dataDir(), { recursive: true });
-  writeFileSync(file(), JSON.stringify({ account: a.dep.pepeAccount, providers } satisfies Saved, null, 2) + "\n");
-  return setProviders(a, [], a.owner);
+  if (await isFrozen(a)) return undefined;
+  return setFrozen(a, true, a.owner);
 }
 
 /** Returns undefined when the account is not frozen. `auth` is Pepe's only to show it being refused. */
 export async function unfreeze(a: Actors, auth: SmartAccountAuth = a.owner): Promise<TxResult | undefined> {
-  if ((await approvedProviders(a)).length > 0) return undefined;
-  const saved = existsSync(file()) ? (JSON.parse(readFileSync(file(), "utf8")) as Saved) : undefined;
-  const fallback = [a.dep.provider, ...(a.dep.provider2 ? [a.dep.provider2] : [])];
-  const tx = await setProviders(a, restoreList(saved, a.dep.pepeAccount, fallback), auth);
-  rmSync(file(), { force: true });
-  return tx;
+  if (!(await isFrozen(a))) return undefined;
+  return setFrozen(a, false, auth);
 }

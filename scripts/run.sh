@@ -21,6 +21,13 @@ command -v pnpm >/dev/null || corepack enable
 
 pnpm install --frozen-lockfile
 
+if [ -f .env.testnet ] && [ ! -f .env.testnet.vouchers ]; then
+  # Deployed before channel-guard v5, which pins Pepe's payment key: deploy again.
+  echo "this checkout was deployed with channel-guard v4 or older; v5 needs a new deployment"
+  echo "move .env.testnet* and deployments/testnet.json aside, then run ./scripts/run.sh again"
+  exit 1
+fi
+
 if [ ! -f .env.testnet ]; then
   # Only a first run deploys contracts, so only it needs the Stellar CLI and Rust.
   need stellar "cargo install --locked stellar-cli, or brew install stellar-cli"
