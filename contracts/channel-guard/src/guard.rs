@@ -45,6 +45,8 @@ use stellar_accounts::smart_account::{ContextRule, Signer};
 pub const DAY: u64 = 86_400;
 /// Maximum approved providers per rule.
 pub const MAX_PROVIDERS: u32 = 20;
+/// Maximum approved merchants per rule.
+pub const MAX_MERCHANTS: u32 = 20;
 
 /// Ledgers in a day, at 5 seconds per ledger.
 const LEDGERS_PER_DAY: u32 = 17_280;
@@ -95,6 +97,10 @@ pub enum GuardError {
     Frozen = 4114,
     /// The channel's voucher key is not the one the owner pinned.
     CommitmentKeyNotApproved = 4115,
+    /// A direct payment to an address that is not an approved merchant.
+    MerchantNotApproved = 4116,
+    /// A direct payment above `max_payment`, or direct payments are off (`max_payment` 0).
+    PaymentTooLarge = 4117,
 }
 
 /// Install parameters, set by the human owner.
@@ -115,6 +121,13 @@ pub struct GuardParams {
     pub daily_limit: i128,
     /// Maximum `refund_waiting_period` (ledgers) the agent may accept.
     pub max_refund_wait: u32,
+    /// Addresses the agent may pay directly with `token.transfer` (for example x402 "exact"
+    /// payments), at most [`MAX_MERCHANTS`]. Channels never go to them unless they are also
+    /// providers.
+    pub merchants: Vec<Address>,
+    /// Largest single direct payment, in token base units, at most `daily_limit`.
+    /// 0 turns direct payments off.
+    pub max_payment: i128,
 }
 
 /// Spend tracking for the current day.
@@ -277,6 +290,17 @@ pub struct CommitmentKeyChanged {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MerchantsChanged {
+    #[topic]
+    pub smart_account: Address,
+    #[topic]
+    pub context_rule_id: u32,
+    pub merchants: Vec<Address>,
+    pub max_payment: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TermsChanged {
     #[topic]
     pub smart_account: Address,
@@ -315,6 +339,9 @@ fn params(e: &Env, account: &Address, rule_id: u32) -> GuardParams {
 fn validate(e: &Env, p: &GuardParams) {
     if p.daily_limit <= 0
         || p.providers.len() > MAX_PROVIDERS
+        || p.merchants.len() > MAX_MERCHANTS
+        || p.max_payment < 0
+        || p.max_payment > p.daily_limit
         || p.max_refund_wait == 0
         || p.factory == p.token
     {
@@ -548,7 +575,8 @@ pub fn enforce(
         return;
     }
 
-    // 4. the deposit itself; any other token function is refused
+    // 4 and 6: a token transfer, either the deposit an approval expects or a direct payment
+    // to a merchant; any other token function is refused
     if *contract == p.token {
         if *fn_name != Symbol::new(e, "transfer") {
             panic_with_error!(e, GuardError::NotAllowed)
@@ -558,18 +586,36 @@ pub fn enforce(
         let from: Address = arg(e, args, 0);
         let to: Address = arg(e, args, 1);
         let amount: i128 = arg(e, args, 2);
-        let exp = expected(e, account)
-            .unwrap_or_else(|| panic_with_error!(e, GuardError::UnexpectedTransfer));
-        if !exp.armed || from != *account || to != exp.channel || amount != exp.amount {
+        if from != *account {
             panic_with_error!(e, GuardError::UnexpectedTransfer)
         }
-        // Checked again here: earlier in this same ledger the owner may have removed the
-        // provider or rotated the voucher key.
-        let channel = own_channel(e, account, context_rule.id, &to);
-        may_take_money(e, &p, &channel);
-        e.storage()
-            .temporary()
-            .remove(&Key::Expected(account.clone()));
+        if let Some(exp) = expected(e, account).filter(|x| x.channel == to) {
+            // 4. the deposit
+            if !exp.armed || amount != exp.amount {
+                panic_with_error!(e, GuardError::UnexpectedTransfer)
+            }
+            // Checked again here: earlier in this same ledger the owner may have removed the
+            // provider or rotated the voucher key.
+            let channel = own_channel(e, account, context_rule.id, &to);
+            may_take_money(e, &p, &channel);
+            e.storage()
+                .temporary()
+                .remove(&Key::Expected(account.clone()));
+            return;
+        }
+        // 6. a direct payment. It publishes no event and writes no new entry (the day counter
+        // exists since install), so it simulates like a plain token transfer: x402
+        // facilitators refuse payments that emit other events or cost more than a transfer.
+        if !p.merchants.contains(&to) {
+            panic_with_error!(e, GuardError::MerchantNotApproved)
+        }
+        if amount <= 0 {
+            panic_with_error!(e, GuardError::InvalidAmount)
+        }
+        if p.max_payment == 0 || amount > p.max_payment {
+            panic_with_error!(e, GuardError::PaymentTooLarge)
+        }
+        charge(e, account, context_rule.id, p.daily_limit, amount);
         return;
     }
 
@@ -627,6 +673,18 @@ pub fn install(e: &Env, p: &GuardParams, context_rule: &ContextRule, account: &A
     e.storage()
         .persistent()
         .extend_ttl(&key, SETTINGS_TTL_THRESHOLD, SETTINGS_TTL_EXTEND);
+    // The day counter is created here, so that a direct payment never creates an entry. A
+    // reinstall keeps the counter it finds: removing and adding the policy does not reset it.
+    let spend = Key::Spend(account.clone(), context_rule.id);
+    if !e.storage().persistent().has(&spend) {
+        let day = today(e);
+        e.storage()
+            .persistent()
+            .set(&spend, &DaySpend { day, spent: 0 });
+        e.storage()
+            .persistent()
+            .extend_ttl(&spend, RECORD_TTL_THRESHOLD, RECORD_TTL_EXTEND);
+    }
     GuardInstalled {
         smart_account: account.clone(),
         context_rule_id: context_rule.id,
@@ -761,6 +819,32 @@ pub fn set_providers(e: &Env, providers: &Vec<Address>, rule_id: u32, account: &
         smart_account: account.clone(),
         context_rule_id: rule_id,
         providers: providers.clone(),
+    }
+    .publish(e);
+}
+
+/// Owner only: replace the merchants the agent may pay directly, and the largest single
+/// payment (0 turns direct payments off).
+pub fn set_merchants(
+    e: &Env,
+    merchants: &Vec<Address>,
+    max_payment: i128,
+    rule_id: u32,
+    account: &Address,
+) {
+    account.require_auth();
+    let mut p = params(e, account, rule_id);
+    p.merchants = merchants.clone();
+    p.max_payment = max_payment;
+    validate(e, &p);
+    e.storage()
+        .persistent()
+        .set(&Key::Params(account.clone(), rule_id), &p);
+    MerchantsChanged {
+        smart_account: account.clone(),
+        context_rule_id: rule_id,
+        merchants: merchants.clone(),
+        max_payment,
     }
     .publish(e);
 }

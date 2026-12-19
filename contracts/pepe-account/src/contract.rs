@@ -67,6 +67,8 @@ pub struct GuardParams {
     pub commitment_key: BytesN<32>,
     pub daily_limit: i128,
     pub max_refund_wait: u32,
+    pub merchants: Vec<Address>,
+    pub max_payment: i128,
 }
 
 #[contract]

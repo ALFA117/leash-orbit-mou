@@ -59,6 +59,18 @@ impl ChannelGuard {
         guard::set_providers(e, &providers, context_rule_id, &smart_account)
     }
 
+    /// Owner only (through the smart account): replace the merchants the agent may pay
+    /// directly with `token.transfer`, and the largest single payment (0 turns them off).
+    pub fn set_merchants(
+        e: &Env,
+        merchants: Vec<Address>,
+        max_payment: i128,
+        context_rule_id: u32,
+        smart_account: Address,
+    ) {
+        guard::set_merchants(e, &merchants, max_payment, context_rule_id, &smart_account)
+    }
+
     /// Owner only (through the smart account): the emergency stop. `true` freezes
     /// the agent (no money into channels), `false` unfreezes it.
     pub fn set_frozen(e: &Env, frozen: bool, context_rule_id: u32, smart_account: Address) {

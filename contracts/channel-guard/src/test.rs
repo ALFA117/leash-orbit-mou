@@ -38,6 +38,7 @@ mod channel {
 const USDC: i128 = 10_000_000; // 7 decimals
 const LIMIT: i128 = 5 * USDC;
 const MAX_WAIT: u32 = 100;
+const MAX_PAYMENT: i128 = 2 * USDC;
 const START_TS: u64 = 1_800_000_000;
 
 /// Accepts any signature: these tests are about the policy, not the verifier.
@@ -160,6 +161,8 @@ struct T {
     agent: Signer,
     agent_rule: u32,
     provider: Address,
+    /// An address the agent may pay directly, up to [`MAX_PAYMENT`] at a time.
+    merchant: Address,
     mallory: Address,
     commitment_key: BytesN<32>,
     params: GuardParams,
@@ -197,6 +200,7 @@ impl T {
         let guard_addr = e.register(ChannelGuard, ());
         let guard = ChannelGuardClient::new(&e, &guard_addr);
         let provider = Address::generate(&e);
+        let merchant = Address::generate(&e);
         let mallory = Address::generate(&e);
 
         let params = GuardParams {
@@ -206,6 +210,8 @@ impl T {
             commitment_key: BytesN::from_array(&e, &[5; 32]),
             daily_limit: LIMIT,
             max_refund_wait: MAX_WAIT,
+            merchants: vec![&e, merchant.clone()],
+            max_payment: MAX_PAYMENT,
         };
         let args = (
             vec![&e, owner.clone()],
@@ -234,6 +240,7 @@ impl T {
             agent,
             agent_rule,
             provider,
+            merchant,
             mallory,
             params,
             nonce: Cell::new(0),
@@ -868,19 +875,29 @@ fn attack_top_up_over_daily_budget() {
     t.top_up(&ch, 2 * USDC);
 }
 
+/// A bare transfer is a direct payment, and only merchants can receive those (v6; v5 #4110).
 #[test]
-#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+#[should_panic(expected = "Error(Contract, #4116)")] // MerchantNotApproved
 fn attack_direct_transfer_to_attacker() {
     let t = T::new();
     t.agent_transfer(&t.mallory.clone(), USDC);
 }
 
+/// Money into a channel only through `open` or `top_up`, which charge the provider's limit.
 #[test]
-#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+#[should_panic(expected = "Error(Contract, #4116)")] // MerchantNotApproved
 fn attack_direct_transfer_into_own_channel_skips_budget() {
     let t = T::new();
     let ch = t.open(USDC);
     t.agent_transfer(&ch, 10 * USDC);
+}
+
+/// The demo's attack #3: an approved provider is not a merchant (v6; v5 #4110).
+#[test]
+#[should_panic(expected = "Error(Contract, #4116)")] // MerchantNotApproved
+fn attack_direct_transfer_to_an_approved_provider() {
+    let t = T::new();
+    t.agent_transfer(&t.provider.clone(), USDC);
 }
 
 #[test]
@@ -1206,8 +1223,9 @@ fn attack_deposit_approved_before_the_freeze_is_used_after_it() {
 }
 
 /// The v3 hole without a freeze: an approval saved in one ledger cannot pay in a later one.
+/// There the transfer is a direct payment, and a channel is not a merchant (v6; v5 #4110).
 #[test]
-#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+#[should_panic(expected = "Error(Contract, #4116)")] // MerchantNotApproved
 fn attack_deposit_approved_in_one_ledger_is_used_in_a_later_one() {
     let t = T::plain();
     let a = t.open(USDC);
@@ -1755,6 +1773,189 @@ fn attack_agent_changes_its_own_terms() {
         &t.agent_rule,
         &t.account,
     );
+}
+
+// ------------------------------------------- direct payments to merchants (v6)
+
+impl T {
+    /// The owner replaces the merchants and the largest single payment.
+    fn owner_sets_merchants(&self, merchants: Vec<Address>, max_payment: i128) {
+        self.authorize_set_merchants(&merchants, max_payment);
+        self.guard
+            .set_merchants(&merchants, &max_payment, &self.agent_rule, &self.account);
+    }
+
+    fn authorize_set_merchants(&self, merchants: &Vec<Address>, max_payment: i128) {
+        let e = &self.e;
+        self.authorize(
+            &self.owner,
+            0,
+            call(
+                &self.guard.address,
+                "set_merchants",
+                &[
+                    sv(e, merchants.clone()),
+                    sv(e, max_payment),
+                    sv(e, self.agent_rule),
+                    sv(e, self.account.clone()),
+                ],
+                &[],
+            ),
+        );
+    }
+
+    /// The keys of channel-guard's storage entries, persistent and temporary.
+    fn guard_keys(&self) -> std::collections::BTreeSet<soroban_sdk::xdr::LedgerKey> {
+        use soroban_sdk::xdr::{LedgerKey, LedgerKeyContractData, ScAddress, ScVal};
+        let guard: ScAddress = (&self.guard.address).into();
+        self.e
+            .to_ledger_snapshot()
+            .ledger_entries
+            .into_iter()
+            .map(|(k, _)| *k)
+            .filter(|k| {
+                matches!(k, LedgerKey::ContractData(LedgerKeyContractData { contract, key, .. })
+                    if *contract == guard && *key != ScVal::LedgerKeyContractInstance)
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn agent_pays_an_approved_merchant_within_budget() {
+    let t = T::new();
+    t.open(USDC);
+    t.agent_transfer(&t.merchant, MAX_PAYMENT);
+    assert_eq!(t.balance(&t.merchant), MAX_PAYMENT);
+    assert_eq!(
+        t.guard.spent_today(&t.agent_rule, &t.account),
+        USDC + MAX_PAYMENT
+    );
+}
+
+/// What an x402 facilitator checks in the simulation: the token's own transfer event and
+/// nothing else, and no new entry in the guard (only the day counter changes).
+#[test]
+fn a_merchant_payment_publishes_only_the_token_event_and_creates_no_entry() {
+    use soroban_sdk::testutils::Events as _;
+    let t = T::new();
+    let keys = t.guard_keys();
+    t.agent_transfer(&t.merchant, USDC);
+    let events = t.e.events().all();
+    assert_eq!(events.events().len(), 1);
+    assert_eq!(
+        events.filter_by_contract(&t.token.address).events().len(),
+        1
+    );
+    assert_eq!(t.guard_keys(), keys);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4117)")] // PaymentTooLarge
+fn attack_payment_over_max_payment() {
+    let t = T::new();
+    t.agent_transfer(&t.merchant, MAX_PAYMENT + 1);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4117)")] // PaymentTooLarge
+fn attack_payment_while_direct_payments_are_off() {
+    let t = T::new();
+    t.owner_sets_merchants(vec![&t.e, t.merchant.clone()], 0);
+    t.agent_transfer(&t.merchant, 1);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4106)")] // InvalidAmount
+fn attack_payment_of_zero() {
+    let t = T::new();
+    t.agent_transfer(&t.merchant, 0);
+}
+
+/// Direct payments and channel deposits share the rule's daily limit.
+#[test]
+#[should_panic(expected = "Error(Contract, #4105)")] // BudgetExceeded
+fn attack_payment_over_what_is_left_of_the_budget() {
+    let t = T::new();
+    t.open(4 * USDC);
+    t.agent_transfer(&t.merchant, 2 * USDC);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4105)")] // BudgetExceeded
+fn attack_many_small_payments_over_the_budget() {
+    let t = T::new();
+    t.agent_transfer(&t.merchant, MAX_PAYMENT);
+    t.agent_transfer(&t.merchant, MAX_PAYMENT);
+    t.agent_transfer(&t.merchant, MAX_PAYMENT);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4114)")] // Frozen
+fn attack_payment_while_frozen() {
+    let t = T::new();
+    t.owner_freezes(true);
+    t.agent_transfer(&t.merchant, USDC);
+}
+
+#[test]
+fn owner_sets_merchants() {
+    use crate::guard::MerchantsChanged;
+    let t = T::new();
+    let merchants = vec![&t.e, t.mallory.clone()];
+    t.owner_sets_merchants(merchants.clone(), USDC);
+    assert_eq!(
+        t.guard_events(),
+        [t.as_event(MerchantsChanged {
+            smart_account: t.account.clone(),
+            context_rule_id: t.agent_rule,
+            merchants: merchants.clone(),
+            max_payment: USDC,
+        })]
+    );
+    let p = t.guard.params(&t.agent_rule, &t.account);
+    assert_eq!((p.merchants, p.max_payment), (merchants, USDC));
+    t.agent_transfer(&t.mallory, USDC);
+    assert_eq!(t.balance(&t.mallory), USDC);
+}
+
+#[test]
+fn bad_merchant_settings_are_refused() {
+    use crate::GuardError;
+    let t = T::new();
+    let invalid = Err(Ok(GuardError::InvalidParams.into()));
+    let one = vec![&t.e, t.merchant.clone()];
+    let mut many = Vec::new(&t.e);
+    for _ in 0..=crate::guard::MAX_MERCHANTS {
+        many.push_back(Address::generate(&t.e));
+    }
+    for (merchants, max) in [(&one, LIMIT + 1), (&one, -1), (&many, USDC)] {
+        t.authorize_set_merchants(merchants, max);
+        let r = t
+            .guard
+            .try_set_merchants(merchants, &max, &t.agent_rule, &t.account);
+        assert_eq!(r, invalid);
+    }
+    // The daily limit cannot drop below the largest payment either.
+    let e = &t.e;
+    t.authorize(
+        &t.owner,
+        0,
+        call(
+            &t.guard.address,
+            "set_daily_limit",
+            &[
+                sv(e, MAX_PAYMENT - 1),
+                sv(e, t.agent_rule),
+                sv(e, t.account.clone()),
+            ],
+            &[],
+        ),
+    );
+    let r = t
+        .guard
+        .try_set_daily_limit(&(MAX_PAYMENT - 1), &t.agent_rule, &t.account);
+    assert_eq!(r, invalid);
 }
 
 // ------------------------------------------------------------ storage lifetimes

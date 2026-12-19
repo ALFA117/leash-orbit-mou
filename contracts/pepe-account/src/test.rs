@@ -99,6 +99,8 @@ fn setup() -> S {
         commitment_key: BytesN::from_array(&e, &[5; 32]),
         daily_limit: 1,
         max_refund_wait: 1,
+        merchants: vec![&e],
+        max_payment: 0,
     };
     S {
         e,
