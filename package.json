@@ -10,6 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "lint": "biome lint --error-on-warnings",
     "test": "node --import tsx --test test/*.test.ts",
     "provider": "tsx src/provider/server.ts",
     "agent": "tsx src/agent/cli.ts",
@@ -34,6 +35,7 @@
     "ws": "^8.23.2"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "esbuild": "0.28.2",
