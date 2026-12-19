@@ -372,9 +372,9 @@
 
     <!-- ============ both ============ -->
     <section id="attacks-s" aria-labelledby="t-atk">
-      <h2 id="t-atk"><span data-static>8 attacks. <span id="score-s">8</span> blocked.</span><span data-live>Try to break it</span></h2>
-      <p class="sub">Each one is signed with real keys. The testnet contracts refuse seven, and the provider cuts off the eighth. <a data-static href="#try">Try your own below.</a></p>
-      <div class="row" data-live><button class="btn big" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all 8 attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
+      <h2 id="t-atk"><span data-static>9 attacks. <span id="score-s">9</span> blocked.</span><span data-live>Try to break it</span></h2>
+      <p class="sub">Each one is signed with real keys. The testnet contracts refuse eight, and the provider cuts off the ninth. <a data-static href="#try">Try your own below.</a></p>
+      <div class="row" data-live><button class="btn big" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all 9 attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
       <ul class="attacks" id="attacks"></ul>
     </section>
 
@@ -395,11 +395,16 @@
           </div>
           <label class="f small" for="try-to" style="margin-top:12px;font-weight:500">Or paste any Stellar address</label>
           <input id="try-to" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="G…" aria-describedby="try-err" /></div>
+        <div class="field" id="f-key"><span class="f" id="l-key">Who signs the channel's payments</span>
+          <div class="chips" role="group" aria-labelledby="l-key">
+            <button class="chip" type="button" data-key="pinned" aria-pressed="true">The key the owner pinned</button>
+            <button class="chip" type="button" data-key="thief" aria-pressed="false">A key the thief made</button>
+          </div></div>
         <div class="try-n">
           <div class="field"><label class="f" for="try-usdc">Amount (USDC)</label><input id="try-usdc" type="number" min="0.0000001" step="0.1" value="0.1" /></div>
           <div class="field" id="f-wait"><label class="f" for="try-wait">Locked for (ledgers, about 5 s each)</label><input id="try-wait" type="number" min="1" step="1" value="12" /></div>
         </div>
-        <p class="small try-lim">This Pepe holds 1,000 testnet USDC. Its limits: 0.5 USDC a day, two approved providers, money locked for at most 120 ledgers, and only through payment channels.</p>
+        <p class="small try-lim">This Pepe holds 1,000 testnet USDC. Its limits: 0.5 USDC a day, two approved providers, money locked for at most 120 ledgers, only through payment channels, and only with the payment key the owner pinned.</p>
         <p class="err" id="try-err" role="alert"></p>
         <div class="row"><button class="btn primary big" id="try-go" type="submit"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Try it on testnet</span></button></div>
       </form>
@@ -415,7 +420,7 @@
         <details><summary><h3>Pepe closes early</h3><span>The provider still gets paid</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
           <p>The provider's watcher sees the close and cashes the last payment in time: <b id="s-fc-cash">0.012</b> USDC for <span id="s-fc-tok">120</span> tokens. Pepe got the other <b id="s-fc-back">0.488</b> USDC back.</p><ul class="list" id="s-fc-txs"></ul></div></details>
         <details><summary><h3>Pepe's key is stolen</h3><span>The owner freezes it</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
-          <p>With Pepe frozen, a new channel was blocked (<span id="s-fz-by" class="mono"></span>) and Pepe's key could not undo it. Pepe still got its money back. Money already in an open channel stays spendable until it closes.</p><ul class="list" id="s-fz-txs"></ul></div></details>
+          <p>With Pepe frozen, a new channel was blocked (<span id="s-fz-by" class="mono"></span>) and Pepe's key could not undo it. Pepe still got its money back. Money already in an open channel stays spendable until it closes. A channel whose payments the thief would sign with a key of their own is refused too (#4115).</p><ul class="list" id="s-fz-txs"></ul></div></details>
         <details><summary><h3>Pepe tries to raise its own limit</h3><span>Blocked, only the owner can</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
           <p>Pepe's key asked for <span id="s-ol-try">50</span> USDC a day and was refused (<span id="s-ol-by" class="mono"></span>). The owner's key changed the limit and put it back.</p><ul class="list" id="s-ol-txs"></ul></div></details>
         <details><summary><h3>The owner removes a provider</h3><span>No more money reaches it</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
@@ -468,12 +473,13 @@ cd leash-orbit-mou
 (() => {
   if (document.documentElement.dataset.mode !== "static") return;
   const f = document.getElementById("try-f"), out = document.getElementById("try-out"), err = document.getElementById("try-err");
-  const go = document.getElementById("try-go"), toIn = document.getElementById("try-to"), wait = document.getElementById("f-wait");
-  let act = "open", to = f.querySelector("[data-to]").dataset.to;
+  const go = document.getElementById("try-go"), toIn = document.getElementById("try-to"), wait = document.getElementById("f-wait"), keyF = document.getElementById("f-key");
+  let key = "pinned", act = "open", to = f.querySelector("[data-to]").dataset.to;
   const press = (sel, btn) => f.querySelectorAll(sel).forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
   f.addEventListener("click", (e) => {
     const b = e.target.closest("button.chip"); if (!b) return;
-    if (b.dataset.act) { act = b.dataset.act; press("[data-act]", b); wait.hidden = act !== "open"; }
+    if (b.dataset.act) { act = b.dataset.act; press("[data-act]", b); wait.hidden = keyF.hidden = act !== "open"; }
+    if (b.dataset.key) { key = b.dataset.key; press("[data-key]", b); }
     if (b.dataset.to) { to = b.dataset.to; toIn.value = ""; press("[data-to]", b); }
   });
   toIn.addEventListener("input", () => { if (toIn.value.trim()) press("[data-to]", null); });
@@ -482,7 +488,7 @@ cd leash-orbit-mou
   const sentence = (r) => {
     const q = r.request, named = q.to === "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ" ? "Provider A" : q.to === "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG" ? "Provider B" : null;
     const who = named || (toIn.value.trim() ? short(q.to) : "a stranger (" + short(q.to) + ")");
-    if (q.action === "open") return "Pepe tried to open a " + q.usdc + " USDC channel to " + who + ", locked for " + q.wait + " ledgers.";
+    if (q.action === "open") return "Pepe tried to open a " + q.usdc + " USDC channel to " + who + ", locked for " + q.wait + " ledgers" + (q.key === "thief" ? ", with payments signed by a key the thief made." : ".");
     if (q.action === "transfer") return "Pepe tried to pay " + who + " " + q.usdc + " USDC directly.";
     return "Pepe tried to approve " + who + " as a provider by itself.";
   };
@@ -490,7 +496,7 @@ cd leash-orbit-mou
     e.preventDefault(); err.textContent = ""; toIn.removeAttribute("aria-invalid");
     const dest = toIn.value.trim() || to;
     if (dest !== "random" && !/^G[A-Z2-7]{55}$/.test(dest)) { err.textContent = "That is not a Stellar address: it starts with G and has 56 characters."; toIn.setAttribute("aria-invalid", "true"); toIn.focus(); return; }
-    const q = new URLSearchParams({ action: act, to: dest, usdc: document.getElementById("try-usdc").value, wait: document.getElementById("try-wait").value });
+    const q = new URLSearchParams({ action: act, to: dest, usdc: document.getElementById("try-usdc").value, wait: document.getElementById("try-wait").value, key });
     go.setAttribute("aria-busy", "true"); go.disabled = true; go.querySelector("span").textContent = "Asking testnet…";
     try {
       const res = await fetch("/api/try?" + q); const r = await res.json();
@@ -596,9 +602,9 @@ async function refresh() {
   $("freeze").querySelector("use").setAttribute("href", frozen ? "#i-check" : "#i-x");
   $("unfreeze-agent").hidden = !frozen;
   $("freeze-say").textContent = frozen
-    ? "Pepe is frozen: no provider is approved. Money already in an open channel stays spendable until you close it with Reclaim."
+    ? "Pepe is frozen: no new channels and no new money into open ones, whatever the provider list says. Money already in an open channel stays spendable until you close it with Reclaim."
     : "Think Pepe's key was stolen? The owner freezes it: no new channels and no new money into open ones. Pepe can still take its money back.";
-  $("prov-li").textContent = frozen ? "None, frozen" : "Approved only";
+  $("prov-li").textContent = frozen ? "Approved, but frozen" : "Approved only";
   const mock = /^mock/.test(s.llm);
   $("model").textContent = mock ? "mock text (no model running)" : s.llm;
   $("model-pill").classList.toggle("warn", mock);

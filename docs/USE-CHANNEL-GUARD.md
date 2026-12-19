@@ -26,6 +26,7 @@ Give your account two rules: one for the owner's key with no policy, and one for
 | `factory` | the channel factory the agent must use |
 | `token` | the only token it may deposit, for example USDC |
 | `providers` | who it may open channels to, at most 20 |
+| `commitment_key` | the ed25519 public key (32 bytes) that signs the agent's vouchers. Every channel must be opened for it. Keep its secret apart from the agent's signing key |
 | `daily_limit` | most it may deposit per UTC day, in token base units (USDC has 7 decimals) |
 | `max_refund_wait` | longest refund wait it may accept, in ledgers |
 
@@ -38,12 +39,12 @@ Give your account two rules: one for the owner's key with no policy, and one for
 | `factory.open`, `channel.top_up` | yes, within the rules | yes |
 | `channel.close_start`, `channel.refund` | yes, on channels the policy approved | yes |
 | `token.transfer` | only the deposit of an approved open or top-up | yes |
-| `set_providers`, `set_daily_limit`, `set_provider_limit` | no | yes |
+| `set_providers`, `set_daily_limit`, `set_provider_limit`, `set_frozen`, `set_commitment_key` | no | yes |
 | anything else | no | yes |
 
-To freeze the agent, call `set_providers` with an empty list. To unfreeze it, send the old list again. In this repo: `pnpm freeze` and `pnpm unfreeze`.
+To freeze the agent, call `set_frozen(true, rule_id, account)`; `set_frozen(false, …)` unfreezes it. While frozen the agent can close channels and take money back, but cannot open one or add money to one. The provider list and the limits are kept. In this repo: `pnpm freeze` and `pnpm unfreeze`.
 
-Anyone can read `params`, `spent_today`, `provider_limit`, `provider_spent_today` and `channel_provider`.
+Anyone can read `params`, `frozen`, `spent_today`, `provider_limit`, `provider_spent_today` and `channel_provider`.
 
 ## 4. Errors
 
@@ -63,6 +64,8 @@ Anyone can read `params`, `spent_today`, `provider_limit`, `provider_spent_today
 | 4111 | InvalidParams | a limit or list is invalid |
 | 4112 | ProviderBudgetExceeded | over this provider's daily limit |
 | 4113 | ChannelExists | this salt already produced a channel |
+| 4114 | Frozen | the owner froze the agent |
+| 4115 | CommitmentKeyNotApproved | the channel's voucher key is not the one the owner pinned |
 
 The network reports a policy failure as a generic `Error(Auth, InvalidAction)`. The real code is in the diagnostic events. [`src/lib/soroban.ts`](../src/lib/soroban.ts) reads it, and `explain()` in [`src/lib/explain.ts`](../src/lib/explain.ts) names it.
 

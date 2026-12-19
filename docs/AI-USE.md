@@ -25,7 +25,7 @@ Two different things use AI here, and they are not the same:
 |---|---|
 | Every transaction and contract linked in the docs exists on testnet | `pnpm verify-live`, also run every hour by `.github/workflows/watch.yml` |
 | The tests pass | `pnpm test` and `cargo test --workspace`, run by CI on every push |
-| The 8 attacks are blocked | `pnpm attacks` against testnet; the last recorded run is in `web/proof.json` |
+| The 9 attacks are blocked | `pnpm attacks` against testnet; the last recorded run is in `web/proof.json` |
 | Anything simulated or recorded says so | The landing labels recorded runs with their date; everything is testnet only |
 
 ## Limits we know about

@@ -41,8 +41,8 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 **Proof, all on Stellar testnet.**
 
 - The payments on the landing page link to their transactions on stellar.expert. Blocked attempts are refused before they reach the ledger, so they have none.
-- 8 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a forged voucher, a replayed voucher, and not paying. All 8 are stopped: 7 by the contracts, and the last one by the provider, which cuts the stream at 32 unpaid tokens.
-- Tests: 60 contract tests (32 for channel-guard, with real authorization trees rather than `mock_all_auths`; a stand-in verifier accepts the signatures there, and the real Ed25519 verifier runs on testnet) and 52 TypeScript tests. CI runs them on every push.
+- 9 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a thief opening a channel whose payments it signs itself, a forged voucher, a replayed voucher, and not paying. All 9 are stopped: 8 by the contracts, and the last one by the provider, which cuts the stream at 32 unpaid tokens.
+- Tests: 65 contract tests (37 for channel-guard, with real authorization trees rather than `mock_all_auths`; a stand-in verifier accepts the signatures there, and the real Ed25519 verifier runs on testnet) and 51 TypeScript tests. CI runs them on every push.
 
 **Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Qwen2.5 as the LLM, an open model running locally with llama.cpp (labeled mock text when no model is running).
 

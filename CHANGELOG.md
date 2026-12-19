@@ -4,6 +4,14 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 ## During the submission period
 
+### 2026-12-18
+
+- **channel-guard v5, redeployed on testnet** (new guard, account and public Pepe; v4 stays on testnet as history):
+  - **A real freeze.** The emergency stop is now its own flag (`set_frozen`, error `#4114 Frozen`) instead of an empty provider list. Approving a provider while frozen no longer unfreezes Pepe by accident, and unfreezing no longer depends on a list saved in a local file.
+  - **The owner pins the payment key.** `GuardParams` has a `commitment_key`; a channel opened for any other voucher key is refused (`#4115 CommitmentKeyNotApproved`). The key lives in its own file, so a thief with only Pepe's agent key cannot spend the budget on answers for itself. The owner can rotate it (`set_commitment_key`).
+  - New attack 6 (a thief's own payment key), 9 of 9 blocked. 65 contract tests (37 for channel-guard), 51 TypeScript tests.
+  - Freeze, blocked open, close and unfreeze recorded on testnet; the try-it box can try a thief's payment key.
+
 ### 2026-12-17
 
 - **New look, chosen from three drawn options:** black and yellow, the Figtree type family, and a new logo (a planet with a ring and a moon: the owner, the leash and Pepe). The landing opens with the message and the demo video right under it. Same data, same transactions.

@@ -17,7 +17,7 @@ For real model output, run `pnpm llm` in another terminal first (Qwen2.5-1.5B wi
 
 | Command | What it does |
 |---|---|
-| `cargo test --workspace` | 60 contract tests, 32 of them for channel-guard (real auth entries, no `mock_all_auths`) |
+| `cargo test --workspace` | 65 contract tests, 37 of them for channel-guard (real auth entries, no `mock_all_auths`) |
 | `pnpm test` | 49 TypeScript tests: the OpenAI-style API through the official SDK, voucher binding, Pepe against a dishonest provider, the provider against a hostile agent, the demo's Host/Origin rule, when the provider cashes, how errors are named |
 | `pnpm typecheck` | strict TypeScript |
 | `pnpm llm` | open model on this machine, port 8080; the provider finds it alone (start it before the demo) |
@@ -31,7 +31,7 @@ For real model output, run `pnpm llm` in another terminal first (Qwen2.5-1.5B wi
 | `pnpm freeze` / `pnpm unfreeze` | the owner's emergency stop: empties the allowlist, then restores it (`POST /api/freeze?on=1\|0` in the demo) |
 | `pnpm prove-hidden-call` | on testnet: an approval hidden in a signed call is used after a freeze. v4 refuses it |
 | `pnpm prove-revoke` | on testnet: the owner removes a provider, a top-up to it is refused, Pepe recovers its money, the owner approves it again |
-| `pnpm attacks` | runs the 8 attacks against testnet (needs `pnpm provider` running) |
+| `pnpm attacks` | runs the 9 attacks against testnet (needs `pnpm provider` running) |
 | `./scripts/deploy-testnet.sh` | redeploys everything; writes `deployments/testnet.json` and one secrets file per role |
 
 ## Layout
@@ -50,4 +50,4 @@ For real model output, run `pnpm llm` in another terminal first (Qwen2.5-1.5B wi
 - Everything read from a WebSocket is untrusted. Check it (`parseAgentMsg`) before use.
 - Never commit `.env.*` (keys) or `data/` (Pepe's channel keys, provider vouchers). Both are gitignored.
 - Amounts are i128 / bigint in USDC base units (7 decimals). Never use floats for money outside display.
-- The guard's error codes live in `contracts/channel-guard/src/guard.rs` (4100–4113); `src/lib/explain.ts` maps them for display.
+- The guard's error codes live in `contracts/channel-guard/src/guard.rs` (4100–4115); `src/lib/explain.ts` maps them for display.
