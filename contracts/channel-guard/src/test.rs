@@ -24,10 +24,10 @@ use crate::{ChannelGuard, ChannelGuardClient, GuardParams};
 
 #[allow(clippy::too_many_arguments)] // generated client: `open` takes seven arguments
 mod channel_factory {
-    soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/channel_factory.wasm");
+    soroban_sdk::contractimport!(file = "../testdata/channel_factory.wasm");
 }
 mod channel {
-    soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/channel.wasm");
+    soroban_sdk::contractimport!(file = "../testdata/channel.wasm");
 }
 
 const USDC: i128 = 10_000_000; // 7 decimals

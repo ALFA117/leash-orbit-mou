@@ -11,7 +11,7 @@ use soroban_sdk::{
 use crate::{DeploymentSaltPreimage, FactoryContract, FactoryContractClient};
 
 mod channel_contract {
-    soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/channel.wasm");
+    soroban_sdk::contractimport!(file = "../testdata/channel.wasm");
 }
 
 fn create_token<'a>(env: &Env) -> (Address, TokenClient<'a>, StellarAssetClient<'a>) {

@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["contracts/*"]
+# Compiled contracts the tests import (see contracts/testdata/README.md), not a crate.
+exclude = ["contracts/testdata"]
 
 [workspace.package]
 edition = "2021"
