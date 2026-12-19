@@ -685,6 +685,19 @@ pub fn frozen(e: &Env, rule_id: u32, account: &Address) -> bool {
     is_frozen(e, account, rule_id)
 }
 
+/// Read-only. Refuses with `UnexpectedTransfer` while an approval written in this ledger for
+/// `account` is still waiting for its deposit.
+///
+/// Pepe's account calls it at the end of `__check_auth` whenever the agent's rule signed, so an
+/// approval must be used inside the signed tree that wrote it: a tree that hides an `open` or a
+/// `top_up` under another call is refused whole, and nothing it approved is left behind. A
+/// wallet that does not call it keeps the weaker guarantee that an approval dies with its ledger.
+pub fn assert_settled(e: &Env, account: &Address) {
+    if expected(e, account).is_some() {
+        panic_with_error!(e, GuardError::UnexpectedTransfer)
+    }
+}
+
 /// Owner only: change the channel factory, the token and the longest refund wait the agent may
 /// accept, keeping everything else (providers, limits, today's spend, the freeze). Limits are
 /// in the token's base units, so review them when the token changes. Channels opened before

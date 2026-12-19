@@ -978,6 +978,10 @@ fn attack_agent_upgrades_its_account() {
 /// `__check_auth` sees every call in the signed tree, including calls the
 /// transaction never makes. A thief can use that to get an approval now and
 /// spend it later, or to rewrite what the policy remembers.
+///
+/// Pepe's account refuses such a tree whole: after the checks it asks the
+/// guard whether an approval is still pending (`assert_settled`). A wallet
+/// that does not ask (`T::plain()`) relies on approvals dying with their ledger.
 impl T {
     /// The agent really calls `close_start` on `used`, and hides `extra` under it.
     fn close_start_hiding(&self, used: &Address, extra: SorobanAuthorizedInvocation) {
@@ -999,6 +1003,44 @@ impl T {
         to: &Address,
         amount: i128,
     ) -> SorobanAuthorizedInvocation {
+        self.hidden_open_with(salt, to, amount, &[])
+    }
+
+    /// An `open` with the channel's constructor under it, which arms the approval: the guard
+    /// then accepts a plain token transfer to the channel's (still empty) address.
+    fn hidden_open_armed(
+        &self,
+        salt: &BytesN<32>,
+        to: &Address,
+        amount: i128,
+    ) -> SorobanAuthorizedInvocation {
+        let e = &self.e;
+        let ch = self
+            .guard
+            .channel_address(&self.factory, &self.account, salt);
+        let ctor = call(
+            &ch,
+            "__constructor",
+            &[
+                sv(e, self.token.address.clone()),
+                sv(e, self.account.clone()),
+                sv(e, self.commitment_key.clone()),
+                sv(e, to.clone()),
+                sv(e, amount),
+                sv(e, 10u32),
+            ],
+            &[],
+        );
+        self.hidden_open_with(salt, to, amount, &[ctor])
+    }
+
+    fn hidden_open_with(
+        &self,
+        salt: &BytesN<32>,
+        to: &Address,
+        amount: i128,
+        subs: &[SorobanAuthorizedInvocation],
+    ) -> SorobanAuthorizedInvocation {
         let e = &self.e;
         call(
             &self.factory,
@@ -1012,7 +1054,7 @@ impl T {
                 sv(e, amount),
                 sv(e, 10u32),
             ],
-            &[],
+            subs,
         )
     }
 
@@ -1023,10 +1065,138 @@ impl T {
     }
 }
 
+/// Pepe's account refuses the hiding call itself (v6).
+#[test]
+#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+fn attack_hidden_top_up_is_refused_by_pepes_account() {
+    let t = T::new();
+    let a = t.open(USDC);
+    let b = t.open(USDC);
+    t.close_start_hiding(&b, t.hidden_top_up(&a, 3 * USDC));
+}
+
+/// The v5 hole: a hidden `open` with its constructor arms an approval for an address where no
+/// channel exists yet, and a bare transfer in the same ledger parks money there. Pepe's
+/// account refuses the hiding call (v6).
+#[test]
+#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+fn attack_hidden_open_is_refused_by_pepes_account() {
+    let t = T::new();
+    let b = t.open(USDC);
+    let salt = t.next_salt();
+    t.close_start_hiding(&b, t.hidden_open_armed(&salt, &t.provider, 3 * USDC));
+}
+
+/// The refused hidden open leaves nothing behind: no record, no charge, no event, and the
+/// transfer it was meant to approve is refused.
+#[test]
+fn a_refused_hidden_open_leaves_no_money_anywhere() {
+    let t = T::new();
+    let b = t.open(USDC);
+    let salt = t.next_salt();
+    let parked = t.guard.channel_address(&t.factory, &t.account, &salt);
+    let before = t.balance(&t.account);
+
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        call(
+            &b,
+            "close_start",
+            &[],
+            &[t.hidden_open_armed(&salt, &t.provider, 3 * USDC)],
+        ),
+    );
+    assert!(channel::Client::new(&t.e, &b).try_close_start().is_err());
+    assert!(t.guard_events().events().is_empty());
+    assert_eq!(t.guard.channel_info(&t.account, &parked), None);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), USDC);
+
+    let e = &t.e;
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        call(
+            &t.token.address,
+            "transfer",
+            &[
+                sv(e, t.account.clone()),
+                sv(e, parked.clone()),
+                sv(e, 3 * USDC),
+            ],
+            &[],
+        ),
+    );
+    assert!(t
+        .token
+        .try_transfer(&t.account, &parked, &(3 * USDC))
+        .is_err());
+    assert_eq!(t.balance(&parked), 0);
+    assert_eq!(t.balance(&t.account), before);
+}
+
+/// The same hole on a wallet that does not call `assert_settled`: the money is parked at the
+/// channel's address. The owner gets it back with the salt (from `channel_info` or the
+/// `ChannelApproved` event): through the owner rule, open the channel with that salt, to
+/// itself, with no deposit and no wait, then close it and take the refund.
+#[test]
+fn on_a_plain_wallet_the_owner_recovers_parked_money_with_the_salt() {
+    let t = T::plain();
+    let b = t.open(USDC);
+    let salt = t.next_salt();
+    let parked = t.guard.channel_address(&t.factory, &t.account, &salt);
+    let before = t.balance(&t.account);
+    t.close_start_hiding(&b, t.hidden_open_armed(&salt, &t.provider, 3 * USDC));
+    t.agent_transfer(&parked, 3 * USDC);
+    assert_eq!(t.balance(&parked), 3 * USDC);
+    assert_eq!(t.balance(&t.account), before - 3 * USDC);
+
+    let e = &t.e;
+    let info = t.guard.channel_info(&t.account, &parked).unwrap();
+    assert_eq!(info.salt, salt);
+    let ctor_args = [
+        sv(e, t.token.address.clone()),
+        sv(e, t.account.clone()),
+        sv(e, info.commitment_key.clone()),
+        sv(e, t.account.clone()),
+        sv(e, 0i128),
+        sv(e, 0u32),
+    ];
+    let mut open_args = std::vec![sv(e, info.salt.clone())];
+    open_args.extend_from_slice(&ctor_args);
+    t.authorize(
+        &t.owner,
+        0,
+        call(
+            &t.factory,
+            "open",
+            &open_args,
+            &[call(&parked, "__constructor", &ctor_args, &[])],
+        ),
+    );
+    let opened = channel_factory::Client::new(e, &t.factory).open(
+        &info.salt,
+        &t.token.address,
+        &t.account,
+        &info.commitment_key,
+        &t.account,
+        &0,
+        &0,
+    );
+    assert_eq!(opened, parked);
+    let c = channel::Client::new(e, &parked);
+    t.authorize(&t.owner, 0, call(&parked, "close_start", &[], &[]));
+    c.close_start();
+    t.authorize(&t.owner, 0, call(&parked, "refund", &[], &[]));
+    c.refund();
+    assert_eq!(t.balance(&parked), 0);
+    assert_eq!(t.balance(&t.account), before);
+}
+
 #[test]
 #[should_panic(expected = "Error(Contract, #4114)")] // Frozen
 fn attack_deposit_approved_before_the_freeze_is_used_after_it() {
-    let t = T::new();
+    let t = T::plain();
     let a = t.open(USDC);
     let b = t.open(USDC);
     t.close_start_hiding(&b, t.hidden_top_up(&a, 3 * USDC));
@@ -1039,7 +1209,7 @@ fn attack_deposit_approved_before_the_freeze_is_used_after_it() {
 #[test]
 #[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
 fn attack_deposit_approved_in_one_ledger_is_used_in_a_later_one() {
-    let t = T::new();
+    let t = T::plain();
     let a = t.open(USDC);
     let b = t.open(USDC);
     t.close_start_hiding(&b, t.hidden_top_up(&a, 3 * USDC));
@@ -1051,7 +1221,7 @@ fn attack_deposit_approved_in_one_ledger_is_used_in_a_later_one() {
 #[test]
 #[should_panic(expected = "Error(Contract, #4114)")] // Frozen
 fn attack_deposit_approved_in_the_same_ledger_as_the_freeze() {
-    let t = T::new();
+    let t = T::plain();
     let a = t.open(USDC);
     let b = t.open(USDC);
     t.close_start_hiding(&b, t.hidden_top_up(&a, 3 * USDC));
@@ -1059,6 +1229,8 @@ fn attack_deposit_approved_in_the_same_ledger_as_the_freeze() {
     t.agent_transfer(&a, 3 * USDC);
 }
 
+/// A hidden `open` for the salt of an existing channel would record it under another
+/// provider. Refused while the tree is checked, on any wallet.
 #[test]
 #[should_panic(expected = "Error(Contract, #4113)")] // ChannelExists
 fn attack_relabel_a_channel_to_dodge_its_removed_provider() {
@@ -1077,13 +1249,59 @@ fn attack_relabel_a_channel_to_dodge_its_removed_provider() {
 /// An approval that was never used must not block the next honest payment.
 #[test]
 fn an_unused_approval_expires_with_its_ledger() {
-    let t = T::new();
+    let t = T::plain();
     let a = t.open(USDC);
     let b = t.open(USDC);
     t.close_start_hiding(&b, t.hidden_top_up(&a, USDC));
     t.next_ledger();
     t.open(USDC);
     assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), 4 * USDC);
+}
+
+/// Pepe's account calls `assert_settled` only for the agent's rule: the owner's calls to the
+/// guard's setters would otherwise be refused as re-entry.
+#[test]
+fn the_owner_still_manages_the_guard_through_pepes_account() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    t.owner_sets(vec![&t.e, t.provider.clone(), t.mallory.clone()]);
+    t.owner_caps(&t.mallory, USDC);
+    t.owner_pins_key(&BytesN::from_array(&t.e, &[7; 32]));
+    t.owner_sets_terms(&t.factory, &t.token.address, 50);
+    t.owner_freezes(true);
+    t.owner_freezes(false);
+    let e = &t.e;
+    t.authorize(
+        &t.owner,
+        0,
+        call(
+            &t.guard.address,
+            "set_daily_limit",
+            &[
+                sv(e, 2 * LIMIT),
+                sv(e, t.agent_rule),
+                sv(e, t.account.clone()),
+            ],
+            &[],
+        ),
+    );
+    t.guard
+        .set_daily_limit(&(2 * LIMIT), &t.agent_rule, &t.account);
+    let p = t.guard.params(&t.agent_rule, &t.account);
+    assert_eq!(p.providers.len(), 2);
+    assert_eq!(p.daily_limit, 2 * LIMIT);
+    assert_eq!(p.max_refund_wait, 50);
+    assert_eq!(p.commitment_key, BytesN::from_array(&t.e, &[7; 32]));
+    assert_eq!(
+        t.guard
+            .provider_limit(&t.agent_rule, &t.account, &t.mallory),
+        Some(USDC)
+    );
+    assert!(!t.guard.frozen(&t.agent_rule, &t.account));
+    // And the agent's honest refund still goes through the new check.
+    let c = channel::Client::new(&t.e, &ch);
+    t.authorize(&t.agent, t.agent_rule, call(&ch, "close_start", &[], &[]));
+    c.close_start();
 }
 
 // ------------------------------------------- each channel's voucher key and rule (v6)

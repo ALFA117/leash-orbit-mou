@@ -4,17 +4,57 @@
 //! context rules, signers, and policies. This contract can be configured as
 //! a multisig by using the simple threshold policy, or customized with other
 //! policies for different authorization patterns. This contract is upgradeable.
+//!
+//! Leash Orbit Mou changes (v6), on top of the upstream example:
+//!
+//! * The constructor creates the owner rule and the agent rule (with
+//!   channel-guard as its only policy), and refuses an agent signer that is
+//!   also an owner (`AgentIsOwner`, 4200).
+//! * `__check_auth` asks channel-guard to confirm that nothing the agent's rule
+//!   approved is left pending (`assert_settled`), so every channel approval is
+//!   used inside the signed tree that wrote it.
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
-    contract, contractimpl, contracttype, IntoVal,
+    contract, contractclient, contracterror, contractimpl, contracttype,
     crypto::Hash,
-    Address, BytesN, Env, Map, String, Symbol, Val, Vec,
+    panic_with_error, Address, BytesN, Env, IntoVal, Map, String, Symbol, Val, Vec,
 };
-use stellar_accounts::smart_account::{
-    self, AuthDigestPreimage, AuthPayload, ContextRule, ContextRuleType, ExecutionEntryPoint,
-    Signer, SmartAccount, SmartAccountError,
+use stellar_accounts::{
+    smart_account::{
+        self, AuthDigestPreimage, AuthPayload, ContextRule, ContextRuleType, ExecutionEntryPoint,
+        Signer, SmartAccount, SmartAccountError,
+    },
+    verifiers::VerifierClient,
 };
 use stellar_contract_utils::upgradeable::{self as upgradeable, Upgradeable};
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum PepeAccountError {
+    /// The agent's signer is also one of the owners: its signature alone would
+    /// satisfy the owner rule, which has no policy, and the leash would mean nothing.
+    AgentIsOwner = 4200,
+}
+
+/// The agent rule this account created in its constructor, and its policy.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Leash {
+    pub guard: Address,
+    pub agent_rule_id: u32,
+}
+
+#[contracttype]
+enum PepeKey {
+    Leash,
+}
+
+/// The one channel-guard function this account calls.
+#[contractclient(name = "GuardClient")]
+pub trait GuardInterface {
+    fn assert_settled(e: Env, smart_account: Address);
+}
 
 /// Mirror of `channel_guard::GuardParams` (same field names and types, so the
 /// same XDR). Declared here so this contract does not link the policy's code.
@@ -44,6 +84,8 @@ impl MultisigContract {
     /// Leash Orbit Mou change: the upstream example takes one rule
     /// (`name, signers, policies`); this constructor installs both so the
     /// account is born already on a leash.
+    ///
+    /// Panics with `AgentIsOwner` if the agent's signer is also an owner.
     pub fn __constructor(
         e: &Env,
         owners: Vec<Signer>,
@@ -51,6 +93,9 @@ impl MultisigContract {
         guard: Address,
         guard_params: GuardParams,
     ) {
+        if is_one_of(e, &agent, &owners) {
+            panic_with_error!(e, PepeAccountError::AgentIsOwner)
+        }
         smart_account::add_context_rule(
             e,
             &ContextRuleType::Default,
@@ -60,8 +105,8 @@ impl MultisigContract {
             &Map::new(e),
         );
         let mut policies = Map::new(e);
-        policies.set(guard, guard_params.into_val(e));
-        smart_account::add_context_rule(
+        policies.set(guard.clone(), guard_params.into_val(e));
+        let agent_rule = smart_account::add_context_rule(
             e,
             &ContextRuleType::Default,
             &String::from_str(e, "agent"),
@@ -69,6 +114,18 @@ impl MultisigContract {
             &Vec::from_array(e, [agent]),
             &policies,
         );
+        e.storage().instance().set(
+            &PepeKey::Leash,
+            &Leash {
+                guard,
+                agent_rule_id: agent_rule.id,
+            },
+        );
+    }
+
+    /// The agent rule created by the constructor and its channel-guard.
+    pub fn leash(e: &Env) -> Option<Leash> {
+        e.storage().instance().get(&PepeKey::Leash)
     }
 
     pub fn batch_add_signer(e: &Env, context_rule_id: u32, signers: Vec<Signer>) {
@@ -100,14 +157,59 @@ impl CustomAccountInterface for MultisigContract {
     ///
     /// * `Ok(())` if authorization succeeds
     /// * `Err(SmartAccountError)` if authorization fails
+    ///
+    /// Leash Orbit Mou change: when the agent's rule signed any of the contexts,
+    /// channel-guard must also confirm that every approval it wrote while
+    /// checking them was used by them (`assert_settled`). The agent could
+    /// otherwise sign an `open` or a `top_up` that the transaction never makes,
+    /// hidden under another call, and use the approval later in the ledger
+    /// with a bare token transfer. Not called for the owner's rule: the owner's
+    /// calls to channel-guard's setters run with the guard on the stack, and
+    /// calling it again would be refused as re-entry.
     fn __check_auth(
         e: Env,
         signature_payload: Hash<32>,
         signatures: AuthPayload,
         auth_contexts: Vec<Context>,
     ) -> Result<(), Self::Error> {
-        smart_account::do_check_auth(&e, &signature_payload, &signatures, &auth_contexts)
+        smart_account::do_check_auth(&e, &signature_payload, &signatures, &auth_contexts)?;
+        // `None` only for an account upgraded from a version without a leash record.
+        let leash: Option<Leash> = e.storage().instance().get(&PepeKey::Leash);
+        if let Some(leash) = leash {
+            if signatures.context_rule_ids.contains(leash.agent_rule_id) {
+                GuardClient::new(&e, &leash.guard).assert_settled(&e.current_contract_address());
+            }
+        }
+        Ok(())
     }
+}
+
+/// Whether `signer` is one of `signers`. External signers of the same verifier
+/// are compared by canonical key, as the smart account compares them, so two
+/// encodings of one key count as the same signer.
+fn is_one_of(e: &Env, signer: &Signer, signers: &Vec<Signer>) -> bool {
+    if signers.contains(signer) {
+        return true;
+    }
+    let Signer::External(verifier, key) = signer else {
+        return false;
+    };
+    let mut same_verifier: Vec<Val> = Vec::new(e);
+    for s in signers.iter() {
+        if let Signer::External(v, k) = s {
+            if v == *verifier {
+                same_verifier.push_back(k.into_val(e));
+            }
+        }
+    }
+    if same_verifier.is_empty() {
+        return false;
+    }
+    let client = VerifierClient::new(e, verifier);
+    let canonical = client.canonicalize_key(&key.into_val(e));
+    client
+        .batch_canonicalize_key(&same_verifier)
+        .contains(canonical)
 }
 
 #[contractimpl(contracttrait)]

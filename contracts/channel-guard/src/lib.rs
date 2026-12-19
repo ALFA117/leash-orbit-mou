@@ -69,6 +69,13 @@ impl ChannelGuard {
         guard::frozen(e, context_rule_id, &smart_account)
     }
 
+    /// Read-only: panics with `UnexpectedTransfer` (#4110) while an approval written in this
+    /// ledger for `smart_account` waits for its deposit. Smart accounts call it at the end of
+    /// `__check_auth` so that every approval is used in the signed tree that wrote it.
+    pub fn assert_settled(e: &Env, smart_account: Address) {
+        guard::assert_settled(e, &smart_account)
+    }
+
     /// Owner only (through the smart account): change the channel factory, the token and the
     /// longest refund wait the agent may accept. Providers, limits, today's spend and the
     /// freeze stay as they are.
