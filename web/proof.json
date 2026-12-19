@@ -1,20 +1,21 @@
 {
-  "recordedAt": "2026-12-17T02:06:44.310Z",
+  "recordedAt": "2026-12-19T04:12:35.474Z",
   "dep": {
     "network": "testnet",
     "rpcUrl": "https://soroban-testnet.stellar.org",
     "networkPassphrase": "Test SDF Network ; September 2015",
     "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     "channelWasmHash": "0fe19fcaa38ceeab17be98e61a676dfe62b71edfdec09fb2aa628b4fc8124f45",
-    "factory": "CA4J34YJJZSJMRPRE6YCDGTTZ73WENEEGFMIITYHRG6TIEZ3D5D24DEF",
-    "ed25519Verifier": "CABERC54V42NN56D42K6O3AU42PM5SVWNCCEAHFKDPICYXHISIZZCYZ4",
-    "channelGuard": "CB7XM6RBV7XFTNJU77RLPRVJOFST2MKDP2N74NADK2R2ELMKRIKP6K54",
-    "pepeAccount": "CDTPMHO3SDJA2V2A2GNVX4AJKA56Y4OUTQVSQF7MC5KM4HU2WRJA3RUH",
+    "factory": "CAGHXBR44CYEZVJ3NWGDWDWVE5XV3BU3CKQEA2J2H46H2NTRWZHR6HN4",
+    "ed25519Verifier": "CAXSOQDWO3QIIFZQP5PO5MAPAG2UMIP3XZAGC664JRRLV5BSV6MHJA5W",
+    "channelGuard": "CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG",
+    "pepeAccount": "CAER4IQ77MFMEAFTNLNFX5T3BOSOTJWGZVUFQ5K5TN6QQVBBHHY3EYWU",
     "agentRuleId": 1,
     "ownerRuleId": 0,
     "provider": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
-    "ownerPublicKey": "ae73d8d2b66ae933ebe2d19706467d2b9c5ac4ca0df08b108d70ed0da8225871",
-    "agentPublicKey": "81d1395dac21e1c0d7217d861ee5db07e584b512d76cf05de56eb105900320a0",
+    "ownerPublicKey": "663c6c46fd9c88869725ff9400267ef4b1821fede88f6666be45d90ae18e7895",
+    "agentPublicKey": "11104b5c08ddb3a616a8d00949c0dfccd7c869cf5e65678b3af7342021c1fd22",
+    "commitmentPublicKey": "675af284d335518728e69198ce12aba9e51594a88ce8515388b88b3ccc03de55",
     "dailyLimit": "50000000",
     "maxRefundWait": 120,
     "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
@@ -53,6 +54,25 @@
     "provider": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
     "ownerPublicKey": "70e2364c3a62b8e48503d320624e9d06cef72484553f7f7479031447247cc48d",
     "agentPublicKey": "9e163f509d5ec5cb649fb701e7f28cdac016f7d9eb940d223f3f5b5515b09886",
+    "dailyLimit": "50000000",
+    "maxRefundWait": 120,
+    "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
+  },
+  "depV4": {
+    "network": "testnet",
+    "rpcUrl": "https://soroban-testnet.stellar.org",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "channelWasmHash": "0fe19fcaa38ceeab17be98e61a676dfe62b71edfdec09fb2aa628b4fc8124f45",
+    "factory": "CA4J34YJJZSJMRPRE6YCDGTTZ73WENEEGFMIITYHRG6TIEZ3D5D24DEF",
+    "ed25519Verifier": "CABERC54V42NN56D42K6O3AU42PM5SVWNCCEAHFKDPICYXHISIZZCYZ4",
+    "channelGuard": "CB7XM6RBV7XFTNJU77RLPRVJOFST2MKDP2N74NADK2R2ELMKRIKP6K54",
+    "pepeAccount": "CDTPMHO3SDJA2V2A2GNVX4AJKA56Y4OUTQVSQF7MC5KM4HU2WRJA3RUH",
+    "agentRuleId": 1,
+    "ownerRuleId": 0,
+    "provider": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
+    "ownerPublicKey": "ae73d8d2b66ae933ebe2d19706467d2b9c5ac4ca0df08b108d70ed0da8225871",
+    "agentPublicKey": "81d1395dac21e1c0d7217d861ee5db07e584b512d76cf05de56eb105900320a0",
     "dailyLimit": "50000000",
     "maxRefundWait": 120,
     "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
@@ -229,6 +249,33 @@
     ]
   },
   "freeze": {
+    "date": "2026-12-18",
+    "openBlockedBy": "channel-guard #4114 Frozen",
+    "unfreezeAsPepe": "Soroban host: contract re-entry refused",
+    "txs": [
+      {
+        "label": "Pepe opens a 0.5 USDC channel to Provider A, with the payment key the owner pinned",
+        "hash": "c7d8da1854123f679307e6cd1c8f3c671b78715cb0b7651e1dc69765b8f53774"
+      },
+      {
+        "label": "The owner freezes Pepe (set_frozen)",
+        "hash": "c49c6f4ebc1793c5ced25c0dd253c55db05bdc3abd12f4ddd7801459394668b3"
+      },
+      {
+        "label": "Still frozen, Pepe starts closing its channel",
+        "hash": "046ced13017871d78be3d08188c533ced1bfd741d3c619afd581f683401625f2"
+      },
+      {
+        "label": "Provider A cashes 0.0032 USDC; the same close returns 0.4968 to Pepe",
+        "hash": "e847f453e495c8a9d72f44a9de6326d519b00d565eb538aba61de86a5547f058"
+      },
+      {
+        "label": "The owner unfreezes Pepe; the provider list was never touched",
+        "hash": "e181bd68356a3589747d47fa0a8cf0ce691ead768fe382e24de58ab1925d194e"
+      }
+    ]
+  },
+  "freezeV3": {
     "date": "2026-12-14",
     "openBlockedBy": "channel-guard #4104 ProviderNotApproved",
     "unfreezeAsPepe": "Soroban host: contract re-entry refused",
@@ -349,6 +396,14 @@
       "detail": "HostError: Error(Auth, InvalidAction) (Contract re-entry is not allowed; contract call failed; escalating error to VM trap from failed host function call: call; failed account authentication with error; escalating error to VM trap from failed host function call: require_auth)"
     },
     {
+      "id": "thief-voucher-key",
+      "who": "agent",
+      "title": "A thief with Pepe's key opens a channel whose vouchers it can sign itself",
+      "blocked": true,
+      "by": "channel-guard #4115 CommitmentKeyNotApproved",
+      "detail": "HostError: Error(Auth, InvalidAction)"
+    },
+    {
       "id": "forged-voucher",
       "who": "provider",
       "title": "Provider closes Pepe's channel with a voucher it signed itself for the full deposit",
@@ -370,7 +425,7 @@
       "title": "Pepe keeps reading tokens but stops sending vouchers",
       "blocked": true,
       "by": "provider cut-off (credit window)",
-      "detail": "payment stopped: no voucher within 5 s; Pepe got 31 unpaid tokens"
+      "detail": "payment stopped: no voucher within 5 s; Pepe got 32 unpaid tokens"
     }
   ]
 }

@@ -104,7 +104,7 @@ const providerLimit = {
     { "label": "Now the same 0.5 USDC channel to Provider B opens", "hash": "a4882bf78db2609268793e54be2bdc87eec3e905ad6d958497585fb0f4035c79" }
   ]
 };
-// run was recorded on v4. reclaim, fairClose, providerB and ownerLimit were recorded on the first
+// run and hiddenCall's v4 half were recorded on v4 (deployments/testnet.v4.json). reclaim, fairClose, providerB and ownerLimit were recorded on the first
 // deployment (channel-guard v1), providerLimit on v2. Their transactions stay on testnet.
 const depV2 = JSON.parse(readFileSync(new URL("../deployments/testnet.v2.json", import.meta.url)));
 // A removed provider gets no new money, even in an open channel (v3, `pnpm prove-revoke`, 2026-12-14).
@@ -119,8 +119,22 @@ const revoke = {
     { "label": "The owner approves Provider B again", "hash": "2008766502cf4d6354818cecd9691f00acfb18683708c3af5fd588e9dec88128" }
   ]
 };
-// The owner's emergency stop: an empty allowlist (2026-12-14, v3).
+// The owner's emergency stop since v5: channel-guard's own frozen flag (set_frozen), on the
+// v5 deployment, with the payment key pinned by the owner (2026-12-18).
 const freeze = {
+  "date": "2026-12-18",
+  "openBlockedBy": "channel-guard #4114 Frozen",
+  "unfreezeAsPepe": "Soroban host: contract re-entry refused",
+  "txs": [
+    { "label": "Pepe opens a 0.5 USDC channel to Provider A, with the payment key the owner pinned", "hash": "c7d8da1854123f679307e6cd1c8f3c671b78715cb0b7651e1dc69765b8f53774" },
+    { "label": "The owner freezes Pepe (set_frozen)", "hash": "c49c6f4ebc1793c5ced25c0dd253c55db05bdc3abd12f4ddd7801459394668b3" },
+    { "label": "Still frozen, Pepe starts closing its channel", "hash": "046ced13017871d78be3d08188c533ced1bfd741d3c619afd581f683401625f2" },
+    { "label": "Provider A cashes 0.0032 USDC; the same close returns 0.4968 to Pepe", "hash": "e847f453e495c8a9d72f44a9de6326d519b00d565eb538aba61de86a5547f058" },
+    { "label": "The owner unfreezes Pepe; the provider list was never touched", "hash": "e181bd68356a3589747d47fa0a8cf0ce691ead768fe382e24de58ab1925d194e" }
+  ]
+};
+// Before v5 the stop was an empty allowlist (2026-12-14, v3). Kept as history.
+const freezeV3 = {
   "date": "2026-12-14",
   "openBlockedBy": "channel-guard #4104 ProviderNotApproved",
   "unfreezeAsPepe": "Soroban host: contract re-entry refused",
@@ -156,6 +170,7 @@ const gateway = {
   ],
 };
 const depV1 = JSON.parse(readFileSync(new URL("../deployments/testnet.v1.json", import.meta.url)));
-const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, hiddenCall, gateway, attacks };
+const depV4 = JSON.parse(readFileSync(new URL("../deployments/testnet.v4.json", import.meta.url)));
+const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, depV4, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, freezeV3, hiddenCall, gateway, attacks };
 writeFileSync(new URL("../web/proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
 console.log(`wrote web/proof.json (${attacks.filter((a) => a.blocked).length}/${attacks.length} blocked)`);
