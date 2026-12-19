@@ -986,3 +986,41 @@ fn an_unused_approval_expires_with_its_ledger() {
     t.open(USDC);
     assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), 4 * USDC);
 }
+
+// ------------------------------------------------------------ storage lifetimes
+
+impl T {
+    /// Ledgers left before a channel-guard persistent entry is archived.
+    fn ttl(&self, key: &crate::guard::Key) -> u32 {
+        use soroban_sdk::testutils::storage::Persistent as _;
+        self.e.as_contract(&self.guard.address, || {
+            self.e.storage().persistent().get_ttl(key)
+        })
+    }
+}
+
+/// Records written on every open live 30 days, not 90, and are renewed only when under 7 days.
+#[test]
+fn channel_records_and_day_counters_live_30_days_and_params_90() {
+    use crate::guard::Key;
+    const DAY: u32 = 17_280; // ledgers
+    let t = T::new();
+    let ch = t.open(USDC);
+    let record = Key::Channel(t.account.clone(), ch.clone());
+    let spend = Key::Spend(t.account.clone(), t.agent_rule);
+    let provider_spend = Key::ProviderSpend(t.account.clone(), t.agent_rule, t.provider.clone());
+    assert_eq!(t.ttl(&record), 30 * DAY);
+    assert_eq!(t.ttl(&spend), 30 * DAY);
+    assert_eq!(t.ttl(&provider_spend), 30 * DAY);
+    assert_eq!(
+        t.ttl(&Key::Params(t.account.clone(), t.agent_rule)),
+        90 * DAY
+    );
+
+    // A day later the counters are written again but not renewed: 29 days are left.
+    t.e.ledger()
+        .set_sequence_number(t.e.ledger().sequence() + DAY);
+    t.top_up(&ch, USDC);
+    assert_eq!(t.ttl(&spend), 29 * DAY);
+    assert_eq!(t.ttl(&record), 29 * DAY);
+}

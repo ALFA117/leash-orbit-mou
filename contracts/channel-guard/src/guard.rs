@@ -43,9 +43,20 @@ pub const DAY: u64 = 86_400;
 /// Maximum approved providers per rule.
 pub const MAX_PROVIDERS: u32 = 20;
 
+/// Ledgers in a day, at 5 seconds per ledger.
 const LEDGERS_PER_DAY: u32 = 17_280;
-const TTL_THRESHOLD: u32 = 30 * LEDGERS_PER_DAY;
-const TTL_EXTEND: u32 = 90 * LEDGERS_PER_DAY;
+
+// Storage lifetimes. An entry that outlives its TTL is archived, not lost: since Protocol 23,
+// archived persistent entries are restored automatically when a transaction accesses them (the
+// transaction pays for the restore). So records that are written often get a short lifetime and
+// are extended only when it runs low, instead of paying 90 days of rent on every open.
+
+/// Owner settings (`Params`, provider limits, the freeze flag): 90 days, renewed below 30.
+const SETTINGS_TTL_EXTEND: u32 = 90 * LEDGERS_PER_DAY;
+const SETTINGS_TTL_THRESHOLD: u32 = 30 * LEDGERS_PER_DAY;
+/// Channel records and day counters: 30 days, renewed only below 7.
+const RECORD_TTL_EXTEND: u32 = 30 * LEDGERS_PER_DAY;
+const RECORD_TTL_THRESHOLD: u32 = 7 * LEDGERS_PER_DAY;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -223,7 +234,7 @@ fn params(e: &Env, account: &Address, rule_id: u32) -> GuardParams {
         .unwrap_or_else(|| panic_with_error!(e, GuardError::NotInstalled));
     e.storage()
         .persistent()
-        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+        .extend_ttl(&key, SETTINGS_TTL_THRESHOLD, SETTINGS_TTL_EXTEND);
     p
 }
 
@@ -269,7 +280,7 @@ fn charge(e: &Env, account: &Address, rule_id: u32, limit: i128, amount: i128) -
     e.storage().persistent().set(&key, &s);
     e.storage()
         .persistent()
-        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+        .extend_ttl(&key, RECORD_TTL_THRESHOLD, RECORD_TTL_EXTEND);
     total
 }
 
@@ -309,7 +320,7 @@ fn charge_provider(
     e.storage().persistent().set(&key, &s);
     e.storage()
         .persistent()
-        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+        .extend_ttl(&key, RECORD_TTL_THRESHOLD, RECORD_TTL_EXTEND);
     total
 }
 
@@ -423,7 +434,7 @@ pub fn enforce(
         e.storage().persistent().set(&key, &to);
         e.storage()
             .persistent()
-            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+            .extend_ttl(&key, RECORD_TTL_THRESHOLD, RECORD_TTL_EXTEND);
         expect(e, account, &channel, amount, false);
         ChannelApproved {
             smart_account: account.clone(),
@@ -518,7 +529,7 @@ pub fn install(e: &Env, p: &GuardParams, context_rule: &ContextRule, account: &A
     e.storage().persistent().set(&key, p);
     e.storage()
         .persistent()
-        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+        .extend_ttl(&key, SETTINGS_TTL_THRESHOLD, SETTINGS_TTL_EXTEND);
 }
 
 pub fn uninstall(e: &Env, context_rule: &ContextRule, account: &Address) {
@@ -545,7 +556,7 @@ pub fn set_frozen(e: &Env, frozen: bool, rule_id: u32, account: &Address) {
         e.storage().persistent().set(&key, &true);
         e.storage()
             .persistent()
-            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+            .extend_ttl(&key, SETTINGS_TTL_THRESHOLD, SETTINGS_TTL_EXTEND);
     } else {
         e.storage().persistent().remove(&key);
     }
@@ -631,7 +642,7 @@ pub fn set_provider_limit(
         e.storage().persistent().set(&key, &limit);
         e.storage()
             .persistent()
-            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+            .extend_ttl(&key, SETTINGS_TTL_THRESHOLD, SETTINGS_TTL_EXTEND);
     }
     ProviderLimitChanged {
         smart_account: account.clone(),
