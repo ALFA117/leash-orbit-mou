@@ -221,7 +221,9 @@ fn params(e: &Env, account: &Address, rule_id: u32) -> GuardParams {
         .persistent()
         .get(&key)
         .unwrap_or_else(|| panic_with_error!(e, GuardError::NotInstalled));
-    e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+    e.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
     p
 }
 
@@ -248,7 +250,11 @@ fn charge(e: &Env, account: &Address, rule_id: u32, limit: i128, amount: i128) -
     }
     let key = Key::Spend(account.clone(), rule_id);
     let day = today(e);
-    let mut s: DaySpend = e.storage().persistent().get(&key).unwrap_or(DaySpend { day, spent: 0 });
+    let mut s: DaySpend = e
+        .storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or(DaySpend { day, spent: 0 });
     if s.day != day {
         s = DaySpend { day, spent: 0 };
     }
@@ -261,17 +267,29 @@ fn charge(e: &Env, account: &Address, rule_id: u32, limit: i128, amount: i128) -
     }
     s.spent = total;
     e.storage().persistent().set(&key, &s);
-    e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+    e.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
     total
 }
 
 /// Charges `amount` to today's spend with `provider` and enforces the owner's
 /// limit for it, if any. Always tracked, so a limit set later in the day counts
 /// what was already sent.
-fn charge_provider(e: &Env, account: &Address, rule_id: u32, provider: &Address, amount: i128) -> i128 {
+fn charge_provider(
+    e: &Env,
+    account: &Address,
+    rule_id: u32,
+    provider: &Address,
+    amount: i128,
+) -> i128 {
     let key = Key::ProviderSpend(account.clone(), rule_id, provider.clone());
     let day = today(e);
-    let mut s: DaySpend = e.storage().persistent().get(&key).unwrap_or(DaySpend { day, spent: 0 });
+    let mut s: DaySpend = e
+        .storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or(DaySpend { day, spent: 0 });
     if s.day != day {
         s = DaySpend { day, spent: 0 };
     }
@@ -279,13 +297,19 @@ fn charge_provider(e: &Env, account: &Address, rule_id: u32, provider: &Address,
         .spent
         .checked_add(amount)
         .unwrap_or_else(|| panic_with_error!(e, GuardError::ProviderBudgetExceeded));
-    let limit: Option<i128> = e.storage().persistent().get(&Key::ProviderLimit(account.clone(), rule_id, provider.clone()));
+    let limit: Option<i128> = e.storage().persistent().get(&Key::ProviderLimit(
+        account.clone(),
+        rule_id,
+        provider.clone(),
+    ));
     if limit.is_some_and(|l| total > l) {
         panic_with_error!(e, GuardError::ProviderBudgetExceeded)
     }
     s.spent = total;
     e.storage().persistent().set(&key, &s);
-    e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+    e.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
     total
 }
 
@@ -301,11 +325,21 @@ fn expect(e: &Env, account: &Address, channel: &Address, amount: i128, armed: bo
         panic_with_error!(e, GuardError::UnexpectedTransfer)
     }
     let ledger = e.ledger().sequence();
-    e.storage().temporary().set(&Key::Expected(account.clone()), &Expected { channel: channel.clone(), amount, armed, ledger });
+    e.storage().temporary().set(
+        &Key::Expected(account.clone()),
+        &Expected {
+            channel: channel.clone(),
+            amount,
+            armed,
+            ledger,
+        },
+    );
 }
 
 fn is_frozen(e: &Env, account: &Address, rule_id: u32) -> bool {
-    e.storage().persistent().has(&Key::Frozen(account.clone(), rule_id))
+    e.storage()
+        .persistent()
+        .has(&Key::Frozen(account.clone(), rule_id))
 }
 
 fn not_frozen(e: &Env, account: &Address, rule_id: u32) {
@@ -315,14 +349,20 @@ fn not_frozen(e: &Env, account: &Address, rule_id: u32) {
 }
 
 fn is_channel(e: &Env, account: &Address, channel: &Address) -> bool {
-    e.storage().persistent().has(&Key::Channel(account.clone(), channel.clone()))
+    e.storage()
+        .persistent()
+        .has(&Key::Channel(account.clone(), channel.clone()))
 }
 
 /// Address the factory will deploy for `(from, salt)`.
 pub fn channel_address(e: &Env, factory: &Address, from: &Address, salt: &BytesN<32>) -> Address {
-    let deployment_salt: BytesN<32> =
-        e.crypto().sha256(&DeploymentSaltPreimage(from.clone(), salt.clone()).to_xdr(e)).into();
-    e.deployer().with_address(factory.clone(), deployment_salt).deployed_address()
+    let deployment_salt: BytesN<32> = e
+        .crypto()
+        .sha256(&DeploymentSaltPreimage(from.clone(), salt.clone()).to_xdr(e))
+        .into();
+    e.deployer()
+        .with_address(factory.clone(), deployment_salt)
+        .deployed_address()
 }
 
 // ------------------------------------------------------------------ policy
@@ -340,7 +380,12 @@ pub fn enforce(
     }
     let p = params(e, account, context_rule.id);
 
-    let Context::Contract(ContractContext { contract, fn_name, args }) = context else {
+    let Context::Contract(ContractContext {
+        contract,
+        fn_name,
+        args,
+    }) = context
+    else {
         panic_with_error!(e, GuardError::NotAllowed)
     };
 
@@ -376,10 +421,18 @@ pub fn enforce(
         charge_provider(e, account, context_rule.id, &to, amount);
         let key = Key::Channel(account.clone(), channel.clone());
         e.storage().persistent().set(&key, &to);
-        e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+        e.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
         expect(e, account, &channel, amount, false);
-        ChannelApproved { smart_account: account.clone(), channel, provider: to, amount, spent_today: spent }
-            .publish(e);
+        ChannelApproved {
+            smart_account: account.clone(),
+            channel,
+            provider: to,
+            amount,
+            spent_today: spent,
+        }
+        .publish(e);
         return;
     }
 
@@ -402,7 +455,9 @@ pub fn enforce(
         if !channel_provider(e, account, &to).is_some_and(|x| p.providers.contains(&x)) {
             panic_with_error!(e, GuardError::ProviderNotApproved)
         }
-        e.storage().temporary().remove(&Key::Expected(account.clone()));
+        e.storage()
+            .temporary()
+            .remove(&Key::Expected(account.clone()));
         return;
     }
 
@@ -414,7 +469,9 @@ pub fn enforce(
             panic_with_error!(e, GuardError::UnexpectedTransfer)
         }
         exp.armed = true;
-        e.storage().temporary().set(&Key::Expected(account.clone()), &exp);
+        e.storage()
+            .temporary()
+            .set(&Key::Expected(account.clone()), &exp);
         return;
     }
 
@@ -434,8 +491,13 @@ pub fn enforce(
         let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
         charge_provider(e, account, context_rule.id, &provider, amount);
         expect(e, account, contract, amount, true);
-        TopUpApproved { smart_account: account.clone(), channel: contract.clone(), amount, spent_today: spent }
-            .publish(e);
+        TopUpApproved {
+            smart_account: account.clone(),
+            channel: contract.clone(),
+            amount,
+            spent_today: spent,
+        }
+        .publish(e);
         return;
     }
 
@@ -454,14 +516,22 @@ pub fn install(e: &Env, p: &GuardParams, context_rule: &ContextRule, account: &A
         panic_with_error!(e, GuardError::AlreadyInstalled)
     }
     e.storage().persistent().set(&key, p);
-    e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+    e.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
 }
 
 pub fn uninstall(e: &Env, context_rule: &ContextRule, account: &Address) {
     account.require_auth();
-    e.storage().persistent().remove(&Key::Params(account.clone(), context_rule.id));
-    e.storage().persistent().remove(&Key::Spend(account.clone(), context_rule.id));
-    e.storage().persistent().remove(&Key::Frozen(account.clone(), context_rule.id));
+    e.storage()
+        .persistent()
+        .remove(&Key::Params(account.clone(), context_rule.id));
+    e.storage()
+        .persistent()
+        .remove(&Key::Spend(account.clone(), context_rule.id));
+    e.storage()
+        .persistent()
+        .remove(&Key::Frozen(account.clone(), context_rule.id));
 }
 
 /// Owner only: the emergency stop. While frozen, no money goes into channels;
@@ -473,11 +543,18 @@ pub fn set_frozen(e: &Env, frozen: bool, rule_id: u32, account: &Address) {
     let key = Key::Frozen(account.clone(), rule_id);
     if frozen {
         e.storage().persistent().set(&key, &true);
-        e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+        e.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
     } else {
         e.storage().persistent().remove(&key);
     }
-    FreezeChanged { smart_account: account.clone(), context_rule_id: rule_id, frozen }.publish(e);
+    FreezeChanged {
+        smart_account: account.clone(),
+        context_rule_id: rule_id,
+        frozen,
+    }
+    .publish(e);
 }
 
 pub fn frozen(e: &Env, rule_id: u32, account: &Address) -> bool {
@@ -490,9 +567,15 @@ pub fn set_commitment_key(e: &Env, commitment_key: &BytesN<32>, rule_id: u32, ac
     account.require_auth();
     let mut p = params(e, account, rule_id);
     p.commitment_key = commitment_key.clone();
-    e.storage().persistent().set(&Key::Params(account.clone(), rule_id), &p);
-    CommitmentKeyChanged { smart_account: account.clone(), context_rule_id: rule_id, commitment_key: commitment_key.clone() }
-        .publish(e);
+    e.storage()
+        .persistent()
+        .set(&Key::Params(account.clone(), rule_id), &p);
+    CommitmentKeyChanged {
+        smart_account: account.clone(),
+        context_rule_id: rule_id,
+        commitment_key: commitment_key.clone(),
+    }
+    .publish(e);
 }
 
 pub fn set_providers(e: &Env, providers: &Vec<Address>, rule_id: u32, account: &Address) {
@@ -500,9 +583,15 @@ pub fn set_providers(e: &Env, providers: &Vec<Address>, rule_id: u32, account: &
     let mut p = params(e, account, rule_id);
     p.providers = providers.clone();
     validate(e, &p);
-    e.storage().persistent().set(&Key::Params(account.clone(), rule_id), &p);
-    ProvidersChanged { smart_account: account.clone(), context_rule_id: rule_id, providers: providers.clone() }
-        .publish(e);
+    e.storage()
+        .persistent()
+        .set(&Key::Params(account.clone(), rule_id), &p);
+    ProvidersChanged {
+        smart_account: account.clone(),
+        context_rule_id: rule_id,
+        providers: providers.clone(),
+    }
+    .publish(e);
 }
 
 pub fn set_daily_limit(e: &Env, daily_limit: i128, rule_id: u32, account: &Address) {
@@ -510,13 +599,26 @@ pub fn set_daily_limit(e: &Env, daily_limit: i128, rule_id: u32, account: &Addre
     let mut p = params(e, account, rule_id);
     p.daily_limit = daily_limit;
     validate(e, &p);
-    e.storage().persistent().set(&Key::Params(account.clone(), rule_id), &p);
-    DailyLimitChanged { smart_account: account.clone(), context_rule_id: rule_id, daily_limit }.publish(e);
+    e.storage()
+        .persistent()
+        .set(&Key::Params(account.clone(), rule_id), &p);
+    DailyLimitChanged {
+        smart_account: account.clone(),
+        context_rule_id: rule_id,
+        daily_limit,
+    }
+    .publish(e);
 }
 
 /// Owner only: a daily cap for one provider, inside the rule's daily limit.
 /// `limit` 0 removes the cap.
-pub fn set_provider_limit(e: &Env, provider: &Address, limit: i128, rule_id: u32, account: &Address) {
+pub fn set_provider_limit(
+    e: &Env,
+    provider: &Address,
+    limit: i128,
+    rule_id: u32,
+    account: &Address,
+) {
     account.require_auth();
     params(e, account, rule_id); // installed?
     if limit < 0 {
@@ -527,18 +629,38 @@ pub fn set_provider_limit(e: &Env, provider: &Address, limit: i128, rule_id: u32
         e.storage().persistent().remove(&key);
     } else {
         e.storage().persistent().set(&key, &limit);
-        e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+        e.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
     }
-    ProviderLimitChanged { smart_account: account.clone(), context_rule_id: rule_id, provider: provider.clone(), limit }
-        .publish(e);
+    ProviderLimitChanged {
+        smart_account: account.clone(),
+        context_rule_id: rule_id,
+        provider: provider.clone(),
+        limit,
+    }
+    .publish(e);
 }
 
-pub fn provider_limit(e: &Env, rule_id: u32, account: &Address, provider: &Address) -> Option<i128> {
-    e.storage().persistent().get(&Key::ProviderLimit(account.clone(), rule_id, provider.clone()))
+pub fn provider_limit(
+    e: &Env,
+    rule_id: u32,
+    account: &Address,
+    provider: &Address,
+) -> Option<i128> {
+    e.storage().persistent().get(&Key::ProviderLimit(
+        account.clone(),
+        rule_id,
+        provider.clone(),
+    ))
 }
 
 pub fn provider_spent_today(e: &Env, rule_id: u32, account: &Address, provider: &Address) -> i128 {
-    let s: Option<DaySpend> = e.storage().persistent().get(&Key::ProviderSpend(account.clone(), rule_id, provider.clone()));
+    let s: Option<DaySpend> = e.storage().persistent().get(&Key::ProviderSpend(
+        account.clone(),
+        rule_id,
+        provider.clone(),
+    ));
     match s {
         Some(s) if s.day == today(e) => s.spent,
         _ => 0,
@@ -550,7 +672,10 @@ pub fn get_params(e: &Env, rule_id: u32, account: &Address) -> GuardParams {
 }
 
 pub fn spent_today(e: &Env, rule_id: u32, account: &Address) -> i128 {
-    let s: Option<DaySpend> = e.storage().persistent().get(&Key::Spend(account.clone(), rule_id));
+    let s: Option<DaySpend> = e
+        .storage()
+        .persistent()
+        .get(&Key::Spend(account.clone(), rule_id));
     match s {
         Some(s) if s.day == today(e) => s.spent,
         _ => 0,
@@ -558,5 +683,7 @@ pub fn spent_today(e: &Env, rule_id: u32, account: &Address) -> i128 {
 }
 
 pub fn channel_provider(e: &Env, account: &Address, channel: &Address) -> Option<Address> {
-    e.storage().persistent().get(&Key::Channel(account.clone(), channel.clone()))
+    e.storage()
+        .persistent()
+        .get(&Key::Channel(account.clone(), channel.clone()))
 }

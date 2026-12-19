@@ -22,6 +22,7 @@ use stellar_accounts::smart_account::{AuthPayload, Signer};
 
 use crate::{ChannelGuard, ChannelGuardClient, GuardParams};
 
+#[allow(clippy::too_many_arguments)] // generated client: `open` takes seven arguments
 mod channel_factory {
     soroban_sdk::contractimport!(file = "../../target/wasm32v1-none/release/channel_factory.wasm");
 }
@@ -47,7 +48,10 @@ impl MockVerifier {
         Bytes::try_from_val(e, &key_data).unwrap()
     }
     pub fn batch_canonicalize_key(e: &Env, key_data: Vec<Val>) -> Vec<Bytes> {
-        Vec::from_iter(e, key_data.iter().map(|k| Bytes::try_from_val(e, &k).unwrap()))
+        Vec::from_iter(
+            e,
+            key_data.iter().map(|k| Bytes::try_from_val(e, &k).unwrap()),
+        )
     }
 }
 
@@ -55,14 +59,23 @@ fn sv<T: IntoVal<Env, Val>>(e: &Env, v: T) -> ScVal {
     ScVal::try_from_val(e, &v.into_val(e)).unwrap()
 }
 
-fn call(contract: &Address, name: &str, args: &[ScVal], subs: &[SorobanAuthorizedInvocation]) -> SorobanAuthorizedInvocation {
+fn call(
+    contract: &Address,
+    name: &str,
+    args: &[ScVal],
+    subs: &[SorobanAuthorizedInvocation],
+) -> SorobanAuthorizedInvocation {
     SorobanAuthorizedInvocation {
         function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
             contract_address: contract.into(),
             function_name: name.try_into().unwrap(),
             args: args.to_vec().try_into().unwrap(),
         }),
-        sub_invocations: if subs.is_empty() { VecM::default() } else { subs.to_vec().try_into().unwrap() },
+        sub_invocations: if subs.is_empty() {
+            VecM::default()
+        } else {
+            subs.to_vec().try_into().unwrap()
+        },
     }
 }
 
@@ -119,7 +132,12 @@ impl T {
         };
         let account = e.register(
             MultisigContract,
-            (vec![&e, owner.clone()], agent.clone(), guard_addr.clone(), params.clone()),
+            (
+                vec![&e, owner.clone()],
+                agent.clone(),
+                guard_addr.clone(),
+                params.clone(),
+            ),
         );
         let account_client = MultisigContractClient::new(&e, &account);
         StellarAssetClient::new(&e, &token.address).mint(&account, &(100 * USDC));
@@ -149,7 +167,10 @@ impl T {
         self.nonce.set(n);
         let ids = Vec::from_iter(&self.e, (0..contexts(&inv)).map(|_| rule));
         let payload = AuthPayload {
-            signers: map![&self.e, (signer.clone(), Bytes::from_array(&self.e, &[9; 64]))],
+            signers: map![
+                &self.e,
+                (signer.clone(), Bytes::from_array(&self.e, &[9; 64]))
+            ],
             context_rule_ids: ids,
         };
         self.e.set_auths(&[SorobanAuthorizationEntry {
@@ -172,7 +193,9 @@ impl T {
     fn open_with(&self, token: &Address, to: &Address, amount: i128, wait: u32) -> Address {
         let e = &self.e;
         let salt = self.next_salt();
-        let ch = self.guard.channel_address(&self.factory, &self.account, &salt);
+        let ch = self
+            .guard
+            .channel_address(&self.factory, &self.account, &salt);
         let ctor_args = [
             sv(e, token.clone()),
             sv(e, self.account.clone()),
@@ -181,11 +204,24 @@ impl T {
             sv(e, amount),
             sv(e, wait),
         ];
-        let transfer = call(token, "transfer", &[sv(e, self.account.clone()), sv(e, ch.clone()), sv(e, amount)], &[]);
+        let transfer = call(
+            token,
+            "transfer",
+            &[
+                sv(e, self.account.clone()),
+                sv(e, ch.clone()),
+                sv(e, amount),
+            ],
+            &[],
+        );
         let ctor = call(&ch, "__constructor", &ctor_args, &[transfer]);
         let mut open_args = std::vec![sv(e, salt.clone())];
         open_args.extend_from_slice(&ctor_args);
-        self.authorize(&self.agent, self.agent_rule, call(&self.factory, "open", &open_args, &[ctor]));
+        self.authorize(
+            &self.agent,
+            self.agent_rule,
+            call(&self.factory, "open", &open_args, &[ctor]),
+        );
         channel_factory::Client::new(e, &self.factory).open(
             &salt,
             token,
@@ -198,13 +234,31 @@ impl T {
     }
 
     fn open(&self, amount: i128) -> Address {
-        self.open_with(&self.token.address.clone(), &self.provider.clone(), amount, 10)
+        self.open_with(
+            &self.token.address.clone(),
+            &self.provider.clone(),
+            amount,
+            10,
+        )
     }
 
     fn top_up(&self, ch: &Address, amount: i128) {
         let e = &self.e;
-        let transfer = call(&self.token.address, "transfer", &[sv(e, self.account.clone()), sv(e, ch.clone()), sv(e, amount)], &[]);
-        self.authorize(&self.agent, self.agent_rule, call(ch, "top_up", &[sv(e, amount)], &[transfer]));
+        let transfer = call(
+            &self.token.address,
+            "transfer",
+            &[
+                sv(e, self.account.clone()),
+                sv(e, ch.clone()),
+                sv(e, amount),
+            ],
+            &[],
+        );
+        self.authorize(
+            &self.agent,
+            self.agent_rule,
+            call(ch, "top_up", &[sv(e, amount)], &[transfer]),
+        );
         channel::Client::new(e, ch).top_up(&amount);
     }
 
@@ -213,7 +267,16 @@ impl T {
         self.authorize(
             &self.agent,
             self.agent_rule,
-            call(&self.token.address, "transfer", &[sv(e, self.account.clone()), sv(e, to.clone()), sv(e, amount)], &[]),
+            call(
+                &self.token.address,
+                "transfer",
+                &[
+                    sv(e, self.account.clone()),
+                    sv(e, to.clone()),
+                    sv(e, amount),
+                ],
+                &[],
+            ),
         );
         self.token.transfer(&self.account, to, &amount);
     }
@@ -233,7 +296,10 @@ fn agent_opens_channel_with_approved_provider() {
     assert_eq!(t.balance(&ch), USDC);
     assert_eq!(t.balance(&t.account), before - USDC);
     assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), USDC);
-    assert_eq!(t.guard.channel_provider(&t.account, &ch), Some(t.provider.clone()));
+    assert_eq!(
+        t.guard.channel_provider(&t.account, &ch),
+        Some(t.provider.clone())
+    );
     let c = channel::Client::new(&t.e, &ch);
     assert_eq!(c.to(), t.provider);
     assert_eq!(c.from(), t.account);
@@ -265,7 +331,8 @@ fn agent_recovers_funds_with_close_start_and_refund() {
     let c = channel::Client::new(&t.e, &ch);
     t.authorize(&t.agent, t.agent_rule, call(&ch, "close_start", &[], &[]));
     c.close_start();
-    t.e.ledger().set_sequence_number(t.e.ledger().sequence() + 11);
+    t.e.ledger()
+        .set_sequence_number(t.e.ledger().sequence() + 11);
     t.authorize(&t.agent, t.agent_rule, call(&ch, "refund", &[], &[]));
     c.refund();
     assert_eq!(t.balance(&t.account), before + USDC);
@@ -290,7 +357,12 @@ fn accounts_sharing_one_guard_do_not_share_budgets() {
 
     let second = t.e.register(
         MultisigContract,
-        (vec![&t.e, t.owner.clone()], t.agent.clone(), t.guard.address.clone(), t.guard.params(&t.agent_rule, &first)),
+        (
+            vec![&t.e, t.owner.clone()],
+            t.agent.clone(),
+            t.guard.address.clone(),
+            t.guard.params(&t.agent_rule, &first),
+        ),
     );
     t.e.mock_all_auths();
     StellarAssetClient::new(&t.e, &t.token.address).mint(&second, &(10 * USDC));
@@ -310,7 +382,16 @@ fn owner_can_approve_a_new_provider() {
     t.authorize(
         &t.owner,
         0,
-        call(&t.guard.address, "set_providers", &[sv(e, providers.clone()), sv(e, t.agent_rule), sv(e, t.account.clone())], &[]),
+        call(
+            &t.guard.address,
+            "set_providers",
+            &[
+                sv(e, providers.clone()),
+                sv(e, t.agent_rule),
+                sv(e, t.account.clone()),
+            ],
+            &[],
+        ),
     );
     t.guard.set_providers(&providers, &t.agent_rule, &t.account);
     let ch = t.open_with(&t.token.address.clone(), &t.mallory.clone(), USDC, 10);
@@ -327,11 +408,17 @@ impl T {
             call(
                 &self.guard.address,
                 "set_provider_limit",
-                &[sv(e, provider.clone()), sv(e, limit), sv(e, self.agent_rule), sv(e, self.account.clone())],
+                &[
+                    sv(e, provider.clone()),
+                    sv(e, limit),
+                    sv(e, self.agent_rule),
+                    sv(e, self.account.clone()),
+                ],
                 &[],
             ),
         );
-        self.guard.set_provider_limit(provider, &limit, &self.agent_rule, &self.account);
+        self.guard
+            .set_provider_limit(provider, &limit, &self.agent_rule, &self.account);
     }
 
     fn approve_mallory_too(&self) {
@@ -340,9 +427,19 @@ impl T {
         self.authorize(
             &self.owner,
             0,
-            call(&self.guard.address, "set_providers", &[sv(e, providers.clone()), sv(e, self.agent_rule), sv(e, self.account.clone())], &[]),
+            call(
+                &self.guard.address,
+                "set_providers",
+                &[
+                    sv(e, providers.clone()),
+                    sv(e, self.agent_rule),
+                    sv(e, self.account.clone()),
+                ],
+                &[],
+            ),
         );
-        self.guard.set_providers(&providers, &self.agent_rule, &self.account);
+        self.guard
+            .set_providers(&providers, &self.agent_rule, &self.account);
     }
 }
 
@@ -352,8 +449,16 @@ fn provider_limit_caps_one_provider_and_leaves_the_rest_of_the_budget() {
     t.approve_mallory_too();
     t.owner_caps(&t.provider.clone(), USDC);
     t.open(USDC);
-    assert_eq!(t.guard.provider_spent_today(&t.agent_rule, &t.account, &t.provider), USDC);
-    assert_eq!(t.guard.provider_limit(&t.agent_rule, &t.account, &t.provider), Some(USDC));
+    assert_eq!(
+        t.guard
+            .provider_spent_today(&t.agent_rule, &t.account, &t.provider),
+        USDC
+    );
+    assert_eq!(
+        t.guard
+            .provider_limit(&t.agent_rule, &t.account, &t.provider),
+        Some(USDC)
+    );
     // The other approved provider still gets the rest of the daily budget.
     t.open_with(&t.token.address.clone(), &t.mallory.clone(), 4 * USDC, 10);
     assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), LIMIT);
@@ -366,7 +471,11 @@ fn provider_limit_counts_spend_from_before_it_was_set_and_resets_daily() {
     t.owner_caps(&t.provider.clone(), 3 * USDC);
     t.open(USDC); // 3 of 3
     t.e.ledger().set_timestamp(START_TS + crate::guard::DAY);
-    assert_eq!(t.guard.provider_spent_today(&t.agent_rule, &t.account, &t.provider), 0);
+    assert_eq!(
+        t.guard
+            .provider_spent_today(&t.agent_rule, &t.account, &t.provider),
+        0
+    );
     t.open(3 * USDC);
 }
 
@@ -375,7 +484,11 @@ fn owner_removes_a_provider_limit_with_zero() {
     let t = T::new();
     t.owner_caps(&t.provider.clone(), USDC);
     t.owner_caps(&t.provider.clone(), 0);
-    assert_eq!(t.guard.provider_limit(&t.agent_rule, &t.account, &t.provider), None);
+    assert_eq!(
+        t.guard
+            .provider_limit(&t.agent_rule, &t.account, &t.provider),
+        None
+    );
     t.open(3 * USDC);
 }
 
@@ -389,9 +502,19 @@ impl T {
         self.authorize(
             &self.owner,
             0,
-            call(&self.guard.address, "set_providers", &[sv(e, providers.clone()), sv(e, self.agent_rule), sv(e, self.account.clone())], &[]),
+            call(
+                &self.guard.address,
+                "set_providers",
+                &[
+                    sv(e, providers.clone()),
+                    sv(e, self.agent_rule),
+                    sv(e, self.account.clone()),
+                ],
+                &[],
+            ),
         );
-        self.guard.set_providers(&providers, &self.agent_rule, &self.account);
+        self.guard
+            .set_providers(&providers, &self.agent_rule, &self.account);
     }
 }
 
@@ -402,9 +525,19 @@ impl T {
         self.authorize(
             &self.owner,
             0,
-            call(&self.guard.address, "set_frozen", &[sv(e, frozen), sv(e, self.agent_rule), sv(e, self.account.clone())], &[]),
+            call(
+                &self.guard.address,
+                "set_frozen",
+                &[
+                    sv(e, frozen),
+                    sv(e, self.agent_rule),
+                    sv(e, self.account.clone()),
+                ],
+                &[],
+            ),
         );
-        self.guard.set_frozen(&frozen, &self.agent_rule, &self.account);
+        self.guard
+            .set_frozen(&frozen, &self.agent_rule, &self.account);
     }
 
     /// The owner replaces the allowlist.
@@ -413,9 +546,19 @@ impl T {
         self.authorize(
             &self.owner,
             0,
-            call(&self.guard.address, "set_providers", &[sv(e, providers.clone()), sv(e, self.agent_rule), sv(e, self.account.clone())], &[]),
+            call(
+                &self.guard.address,
+                "set_providers",
+                &[
+                    sv(e, providers.clone()),
+                    sv(e, self.agent_rule),
+                    sv(e, self.account.clone()),
+                ],
+                &[],
+            ),
         );
-        self.guard.set_providers(&providers, &self.agent_rule, &self.account);
+        self.guard
+            .set_providers(&providers, &self.agent_rule, &self.account);
     }
 }
 
@@ -459,7 +602,12 @@ fn attack_agent_lifts_its_own_freeze() {
     t.authorize(
         &t.agent,
         t.agent_rule,
-        call(&t.guard.address, "set_frozen", &[sv(e, false), sv(e, t.agent_rule), sv(e, t.account.clone())], &[]),
+        call(
+            &t.guard.address,
+            "set_frozen",
+            &[sv(e, false), sv(e, t.agent_rule), sv(e, t.account.clone())],
+            &[],
+        ),
     );
     t.guard.set_frozen(&false, &t.agent_rule, &t.account);
 }
@@ -482,9 +630,19 @@ fn owner_rotates_the_voucher_key() {
     t.authorize(
         &t.owner,
         0,
-        call(&t.guard.address, "set_commitment_key", &[sv(e, new_key.clone()), sv(e, t.agent_rule), sv(e, t.account.clone())], &[]),
+        call(
+            &t.guard.address,
+            "set_commitment_key",
+            &[
+                sv(e, new_key.clone()),
+                sv(e, t.agent_rule),
+                sv(e, t.account.clone()),
+            ],
+            &[],
+        ),
     );
-    t.guard.set_commitment_key(&new_key, &t.agent_rule, &t.account);
+    t.guard
+        .set_commitment_key(&new_key, &t.agent_rule, &t.account);
     t.commitment_key = new_key;
     let ch = t.open(USDC);
     assert_eq!(t.balance(&ch), USDC);
@@ -501,7 +659,8 @@ fn frozen_agent_recovers_funds_and_unfreezing_keeps_the_limits() {
     let c = channel::Client::new(&t.e, &ch);
     t.authorize(&t.agent, t.agent_rule, call(&ch, "close_start", &[], &[]));
     c.close_start();
-    t.e.ledger().set_sequence_number(t.e.ledger().sequence() + 11);
+    t.e.ledger()
+        .set_sequence_number(t.e.ledger().sequence() + 11);
     t.authorize(&t.agent, t.agent_rule, call(&ch, "refund", &[], &[]));
     c.refund();
     assert_eq!(t.balance(&t.account), before + USDC);
@@ -509,7 +668,11 @@ fn frozen_agent_recovers_funds_and_unfreezing_keeps_the_limits() {
     t.owner_freezes(false);
     assert!(!t.guard.frozen(&t.agent_rule, &t.account));
     assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), USDC);
-    assert_eq!(t.guard.provider_limit(&t.agent_rule, &t.account, &t.provider), Some(2 * USDC));
+    assert_eq!(
+        t.guard
+            .provider_limit(&t.agent_rule, &t.account, &t.provider),
+        Some(2 * USDC)
+    );
     t.open(USDC);
 }
 
@@ -533,7 +696,8 @@ fn agent_recovers_funds_from_removed_provider() {
     let c = channel::Client::new(&t.e, &ch);
     t.authorize(&t.agent, t.agent_rule, call(&ch, "close_start", &[], &[]));
     c.close_start();
-    t.e.ledger().set_sequence_number(t.e.ledger().sequence() + 11);
+    t.e.ledger()
+        .set_sequence_number(t.e.ledger().sequence() + 11);
     t.authorize(&t.agent, t.agent_rule, call(&ch, "refund", &[], &[]));
     c.refund();
     assert_eq!(t.balance(&t.account), before + USDC);
@@ -569,13 +733,18 @@ fn attack_agent_lifts_its_own_provider_limit() {
         call(
             &t.guard.address,
             "set_provider_limit",
-            &[sv(e, t.provider.clone()), sv(e, big), sv(e, t.agent_rule), sv(e, t.account.clone())],
+            &[
+                sv(e, t.provider.clone()),
+                sv(e, big),
+                sv(e, t.agent_rule),
+                sv(e, t.account.clone()),
+            ],
             &[],
         ),
     );
-    t.guard.set_provider_limit(&t.provider, &big, &t.agent_rule, &t.account);
+    t.guard
+        .set_provider_limit(&t.provider, &big, &t.agent_rule, &t.account);
 }
-
 
 #[test]
 #[should_panic(expected = "Error(Contract, #4104)")] // ProviderNotApproved
@@ -619,14 +788,20 @@ fn attack_direct_transfer_into_own_channel_skips_budget() {
 #[should_panic(expected = "Error(Contract, #4108)")] // WaitTooLong
 fn attack_huge_refund_wait_locks_funds() {
     let t = T::new();
-    t.open_with(&t.token.address.clone(), &t.provider.clone(), USDC, MAX_WAIT + 1);
+    t.open_with(
+        &t.token.address.clone(),
+        &t.provider.clone(),
+        USDC,
+        MAX_WAIT + 1,
+    );
 }
 
 #[test]
 #[should_panic(expected = "Error(Contract, #4107)")] // WrongChannelTerms
 fn attack_channel_in_other_token() {
     let t = T::new();
-    let other = t.e.register_stellar_asset_contract_v2(Address::generate(&t.e));
+    let other =
+        t.e.register_stellar_asset_contract_v2(Address::generate(&t.e));
     StellarAssetClient::new(&t.e, &other.address()).mint(&t.account, &USDC);
     t.e.mock_all_auths(); // minting used mocks; agent call below sets its own auth
     t.open_with(&other.address(), &t.provider.clone(), USDC, 10);
@@ -643,7 +818,16 @@ fn attack_agent_rewrites_its_own_allowlist() {
     t.authorize(
         &t.agent,
         t.agent_rule,
-        call(&t.guard.address, "set_providers", &[sv(e, providers.clone()), sv(e, t.agent_rule), sv(e, t.account.clone())], &[]),
+        call(
+            &t.guard.address,
+            "set_providers",
+            &[
+                sv(e, providers.clone()),
+                sv(e, t.agent_rule),
+                sv(e, t.account.clone()),
+            ],
+            &[],
+        ),
     );
     t.guard.set_providers(&providers, &t.agent_rule, &t.account);
 }
@@ -659,7 +843,12 @@ fn attack_agent_approves_spender() {
         call(
             &t.token.address,
             "approve",
-            &[sv(e, t.account.clone()), sv(e, t.mallory.clone()), sv(e, USDC), sv(e, 2_000u32)],
+            &[
+                sv(e, t.account.clone()),
+                sv(e, t.mallory.clone()),
+                sv(e, USDC),
+                sv(e, 2_000u32),
+            ],
             &[],
         ),
     );
@@ -672,7 +861,16 @@ fn attack_agent_upgrades_its_account() {
     let t = T::new();
     let e = &t.e;
     let h = BytesN::from_array(e, &[3; 32]);
-    t.authorize(&t.agent, t.agent_rule, call(&t.account, "upgrade", &[sv(e, h.clone()), sv(e, t.account.clone())], &[]));
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        call(
+            &t.account,
+            "upgrade",
+            &[sv(e, h.clone()), sv(e, t.account.clone())],
+            &[],
+        ),
+    );
     t.account_client.upgrade(&h, &t.account);
 }
 
@@ -684,7 +882,11 @@ fn attack_agent_upgrades_its_account() {
 impl T {
     /// The agent really calls `close_start` on `used`, and hides `extra` under it.
     fn close_start_hiding(&self, used: &Address, extra: SorobanAuthorizedInvocation) {
-        self.authorize(&self.agent, self.agent_rule, call(used, "close_start", &[], &[extra]));
+        self.authorize(
+            &self.agent,
+            self.agent_rule,
+            call(used, "close_start", &[], &[extra]),
+        );
         channel::Client::new(&self.e, used).close_start();
     }
 
@@ -692,7 +894,12 @@ impl T {
         call(ch, "top_up", &[sv(&self.e, amount)], &[])
     }
 
-    fn hidden_open(&self, salt: &BytesN<32>, to: &Address, amount: i128) -> SorobanAuthorizedInvocation {
+    fn hidden_open(
+        &self,
+        salt: &BytesN<32>,
+        to: &Address,
+        amount: i128,
+    ) -> SorobanAuthorizedInvocation {
         let e = &self.e;
         call(
             &self.factory,
@@ -711,7 +918,9 @@ impl T {
     }
 
     fn next_ledger(&self) {
-        self.e.ledger().set_sequence_number(self.e.ledger().sequence() + 1);
+        self.e
+            .ledger()
+            .set_sequence_number(self.e.ledger().sequence() + 1);
     }
 }
 

@@ -24,10 +24,21 @@ impl Policy for ChannelGuard {
         context_rule: ContextRule,
         smart_account: Address,
     ) {
-        guard::enforce(e, &context, &authenticated_signers, &context_rule, &smart_account)
+        guard::enforce(
+            e,
+            &context,
+            &authenticated_signers,
+            &context_rule,
+            &smart_account,
+        )
     }
 
-    fn install(e: &Env, install_params: GuardParams, context_rule: ContextRule, smart_account: Address) {
+    fn install(
+        e: &Env,
+        install_params: GuardParams,
+        context_rule: ContextRule,
+        smart_account: Address,
+    ) {
         guard::install(e, &install_params, &context_rule, &smart_account)
     }
 
@@ -39,7 +50,12 @@ impl Policy for ChannelGuard {
 #[contractimpl]
 impl ChannelGuard {
     /// Owner only (through the smart account): replace the approved providers.
-    pub fn set_providers(e: &Env, providers: Vec<Address>, context_rule_id: u32, smart_account: Address) {
+    pub fn set_providers(
+        e: &Env,
+        providers: Vec<Address>,
+        context_rule_id: u32,
+        smart_account: Address,
+    ) {
         guard::set_providers(e, &providers, context_rule_id, &smart_account)
     }
 
@@ -54,26 +70,52 @@ impl ChannelGuard {
     }
 
     /// Owner only (through the smart account): pin a new voucher key for future channels.
-    pub fn set_commitment_key(e: &Env, commitment_key: BytesN<32>, context_rule_id: u32, smart_account: Address) {
+    pub fn set_commitment_key(
+        e: &Env,
+        commitment_key: BytesN<32>,
+        context_rule_id: u32,
+        smart_account: Address,
+    ) {
         guard::set_commitment_key(e, &commitment_key, context_rule_id, &smart_account)
     }
 
     /// Owner only (through the smart account): change the daily budget.
-    pub fn set_daily_limit(e: &Env, daily_limit: i128, context_rule_id: u32, smart_account: Address) {
+    pub fn set_daily_limit(
+        e: &Env,
+        daily_limit: i128,
+        context_rule_id: u32,
+        smart_account: Address,
+    ) {
         guard::set_daily_limit(e, daily_limit, context_rule_id, &smart_account)
     }
 
     /// Owner only (through the smart account): a daily cap for one provider,
     /// inside the daily budget. 0 removes it.
-    pub fn set_provider_limit(e: &Env, provider: Address, limit: i128, context_rule_id: u32, smart_account: Address) {
+    pub fn set_provider_limit(
+        e: &Env,
+        provider: Address,
+        limit: i128,
+        context_rule_id: u32,
+        smart_account: Address,
+    ) {
         guard::set_provider_limit(e, &provider, limit, context_rule_id, &smart_account)
     }
 
-    pub fn provider_limit(e: &Env, context_rule_id: u32, smart_account: Address, provider: Address) -> Option<i128> {
+    pub fn provider_limit(
+        e: &Env,
+        context_rule_id: u32,
+        smart_account: Address,
+        provider: Address,
+    ) -> Option<i128> {
         guard::provider_limit(e, context_rule_id, &smart_account, &provider)
     }
 
-    pub fn provider_spent_today(e: &Env, context_rule_id: u32, smart_account: Address, provider: Address) -> i128 {
+    pub fn provider_spent_today(
+        e: &Env,
+        context_rule_id: u32,
+        smart_account: Address,
+        provider: Address,
+    ) -> i128 {
         guard::provider_spent_today(e, context_rule_id, &smart_account, &provider)
     }
 
@@ -91,7 +133,12 @@ impl ChannelGuard {
     }
 
     /// The channel address the factory will deploy for this account and salt.
-    pub fn channel_address(e: &Env, factory: Address, smart_account: Address, salt: BytesN<32>) -> Address {
+    pub fn channel_address(
+        e: &Env,
+        factory: Address,
+        smart_account: Address,
+        salt: BytesN<32>,
+    ) -> Address {
         guard::channel_address(e, &factory, &smart_account, &salt)
     }
 }
