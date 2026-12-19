@@ -1,0 +1,3 @@
+node_modules/
+# Pepe's channel record and the run record (LEASH_DATA_DIR defaults here).
+data/
