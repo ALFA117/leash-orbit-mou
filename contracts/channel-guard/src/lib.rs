@@ -43,6 +43,21 @@ impl ChannelGuard {
         guard::set_providers(e, &providers, context_rule_id, &smart_account)
     }
 
+    /// Owner only (through the smart account): the emergency stop. `true` freezes
+    /// the agent (no money into channels), `false` unfreezes it.
+    pub fn set_frozen(e: &Env, frozen: bool, context_rule_id: u32, smart_account: Address) {
+        guard::set_frozen(e, frozen, context_rule_id, &smart_account)
+    }
+
+    pub fn frozen(e: &Env, context_rule_id: u32, smart_account: Address) -> bool {
+        guard::frozen(e, context_rule_id, &smart_account)
+    }
+
+    /// Owner only (through the smart account): pin a new voucher key for future channels.
+    pub fn set_commitment_key(e: &Env, commitment_key: BytesN<32>, context_rule_id: u32, smart_account: Address) {
+        guard::set_commitment_key(e, &commitment_key, context_rule_id, &smart_account)
+    }
+
     /// Owner only (through the smart account): change the daily budget.
     pub fn set_daily_limit(e: &Env, daily_limit: i128, context_rule_id: u32, smart_account: Address) {
         guard::set_daily_limit(e, daily_limit, context_rule_id, &smart_account)

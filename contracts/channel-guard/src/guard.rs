@@ -8,7 +8,7 @@
 //!
 //! 1. `factory.open(salt, token, from, commitment_key, to, amount, wait)` when
 //!    the factory and token are the configured ones, `from` is the smart
-//!    account, `to` is an approved provider, `amount` fits in today's budget
+//!    account, `commitment_key` is the voucher key the owner pinned, `to` is an approved provider, `amount` fits in today's budget
 //!    and `wait` is at most the configured maximum. The address of the channel
 //!    the factory is about to deploy is computed here, registered, and the
 //!    deposit is expected next.
@@ -19,6 +19,9 @@
 //!    the exact amount expected by step 1 or 3, in the same transaction.
 //! 5. `channel.close_start()` / `channel.refund()` on a registered channel:
 //!    funds can only flow back to the smart account.
+//!
+//! While the owner has frozen the rule (`set_frozen`), steps 1, 3 and 4 are
+//! refused and only step 5 works, so money can leave channels but not enter them.
 //!
 //! Steps 1 and 3 charge two budgets: the rule's daily limit, and the
 //! provider's own daily limit when the owner set one (`set_provider_limit`).
@@ -74,6 +77,10 @@ pub enum GuardError {
     ProviderBudgetExceeded = 4112,
     /// This salt already produced a channel.
     ChannelExists = 4113,
+    /// The owner froze the agent: no money goes into channels until it unfreezes.
+    Frozen = 4114,
+    /// The channel's voucher key is not the one the owner pinned.
+    CommitmentKeyNotApproved = 4115,
 }
 
 /// Install parameters, set by the human owner.
@@ -86,6 +93,10 @@ pub struct GuardParams {
     pub token: Address,
     /// Providers the agent may open channels with.
     pub providers: Vec<Address>,
+    /// The only key that may sign vouchers for the agent's channels (ed25519 public key).
+    /// Kept apart from the agent's signing key, so a stolen agent key alone cannot open a
+    /// channel whose vouchers the thief could sign.
+    pub commitment_key: BytesN<32>,
     /// Maximum total deposited into channels per UTC day, in token base units.
     pub daily_limit: i128,
     /// Maximum `refund_waiting_period` (ledgers) the agent may accept.
@@ -125,6 +136,8 @@ pub enum Key {
     ProviderLimit(Address, u32, Address),
     /// Today's deposits to one provider: (account, rule, provider) -> DaySpend.
     ProviderSpend(Address, u32, Address),
+    /// Present while the owner has frozen the rule.
+    Frozen(Address, u32),
 }
 
 /// Must match `DeploymentSaltPreimage` in the channel factory.
@@ -170,6 +183,24 @@ pub struct ProviderLimitChanged {
     pub provider: Address,
     /// 0 means the provider has no limit of its own (only the rule's daily limit).
     pub limit: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FreezeChanged {
+    #[topic]
+    pub smart_account: Address,
+    pub context_rule_id: u32,
+    pub frozen: bool,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CommitmentKeyChanged {
+    #[topic]
+    pub smart_account: Address,
+    pub context_rule_id: u32,
+    pub commitment_key: BytesN<32>,
 }
 
 #[contractevent]
@@ -273,6 +304,16 @@ fn expect(e: &Env, account: &Address, channel: &Address, amount: i128, armed: bo
     e.storage().temporary().set(&Key::Expected(account.clone()), &Expected { channel: channel.clone(), amount, armed, ledger });
 }
 
+fn is_frozen(e: &Env, account: &Address, rule_id: u32) -> bool {
+    e.storage().persistent().has(&Key::Frozen(account.clone(), rule_id))
+}
+
+fn not_frozen(e: &Env, account: &Address, rule_id: u32) {
+    if is_frozen(e, account, rule_id) {
+        panic_with_error!(e, GuardError::Frozen)
+    }
+}
+
 fn is_channel(e: &Env, account: &Address, channel: &Address) -> bool {
     e.storage().persistent().has(&Key::Channel(account.clone(), channel.clone()))
 }
@@ -305,9 +346,11 @@ pub fn enforce(
 
     // 1. open a channel through the factory
     if *contract == p.factory && *fn_name == Symbol::new(e, "open") {
+        not_frozen(e, account, context_rule.id);
         let salt: BytesN<32> = arg(e, args, 0);
         let token: Address = arg(e, args, 1);
         let from: Address = arg(e, args, 2);
+        let commitment_key: BytesN<32> = arg(e, args, 3);
         let to: Address = arg(e, args, 4);
         let amount: i128 = arg(e, args, 5);
         let wait: u32 = arg(e, args, 6);
@@ -316,6 +359,9 @@ pub fn enforce(
         }
         if !p.providers.contains(&to) {
             panic_with_error!(e, GuardError::ProviderNotApproved)
+        }
+        if commitment_key != p.commitment_key {
+            panic_with_error!(e, GuardError::CommitmentKeyNotApproved)
         }
         if wait > p.max_refund_wait {
             panic_with_error!(e, GuardError::WaitTooLong)
@@ -342,6 +388,8 @@ pub fn enforce(
         if *fn_name != Symbol::new(e, "transfer") {
             panic_with_error!(e, GuardError::NotAllowed)
         }
+        // Checked here too: an approval written before the freeze, in this same ledger, stays unused.
+        not_frozen(e, account, context_rule.id);
         let from: Address = arg(e, args, 0);
         let to: Address = arg(e, args, 1);
         let amount: i128 = arg(e, args, 2);
@@ -375,6 +423,7 @@ pub fn enforce(
     }
 
     if *fn_name == Symbol::new(e, "top_up") {
+        not_frozen(e, account, context_rule.id);
         let amount: i128 = arg(e, args, 0);
         let provider = channel_provider(e, account, contract)
             .unwrap_or_else(|| panic_with_error!(e, GuardError::UnknownChannel));
@@ -412,6 +461,38 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, account: &Address) {
     account.require_auth();
     e.storage().persistent().remove(&Key::Params(account.clone(), context_rule.id));
     e.storage().persistent().remove(&Key::Spend(account.clone(), context_rule.id));
+    e.storage().persistent().remove(&Key::Frozen(account.clone(), context_rule.id));
+}
+
+/// Owner only: the emergency stop. While frozen, no money goes into channels;
+/// closing channels and taking money back still work. The provider list, the
+/// limits and today's spend are untouched, so unfreezing restores them as they were.
+pub fn set_frozen(e: &Env, frozen: bool, rule_id: u32, account: &Address) {
+    account.require_auth();
+    params(e, account, rule_id); // installed?
+    let key = Key::Frozen(account.clone(), rule_id);
+    if frozen {
+        e.storage().persistent().set(&key, &true);
+        e.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND);
+    } else {
+        e.storage().persistent().remove(&key);
+    }
+    FreezeChanged { smart_account: account.clone(), context_rule_id: rule_id, frozen }.publish(e);
+}
+
+pub fn frozen(e: &Env, rule_id: u32, account: &Address) -> bool {
+    is_frozen(e, account, rule_id)
+}
+
+/// Owner only: replace the pinned voucher key (for example after rotating it).
+/// Channels already open keep the key they were opened with.
+pub fn set_commitment_key(e: &Env, commitment_key: &BytesN<32>, rule_id: u32, account: &Address) {
+    account.require_auth();
+    let mut p = params(e, account, rule_id);
+    p.commitment_key = commitment_key.clone();
+    e.storage().persistent().set(&Key::Params(account.clone(), rule_id), &p);
+    CommitmentKeyChanged { smart_account: account.clone(), context_rule_id: rule_id, commitment_key: commitment_key.clone() }
+        .publish(e);
 }
 
 pub fn set_providers(e: &Env, providers: &Vec<Address>, rule_id: u32, account: &Address) {

@@ -24,6 +24,7 @@ pub struct GuardParams {
     pub factory: Address,
     pub token: Address,
     pub providers: Vec<Address>,
+    pub commitment_key: BytesN<32>,
     pub daily_limit: i128,
     pub max_refund_wait: u32,
 }

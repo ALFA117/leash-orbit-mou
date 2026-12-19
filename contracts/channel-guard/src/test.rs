@@ -113,6 +113,7 @@ impl T {
             factory: factory.clone(),
             token: token.address.clone(),
             providers: vec![&e, provider.clone()],
+            commitment_key: BytesN::from_array(&e, &[5; 32]),
             daily_limit: LIMIT,
             max_refund_wait: MAX_WAIT,
         };
@@ -395,7 +396,18 @@ impl T {
 }
 
 impl T {
-    /// The owner's emergency stop is an empty allowlist; unfreezing restores it.
+    /// The owner's emergency stop.
+    fn owner_freezes(&self, frozen: bool) {
+        let e = &self.e;
+        self.authorize(
+            &self.owner,
+            0,
+            call(&self.guard.address, "set_frozen", &[sv(e, frozen), sv(e, self.agent_rule), sv(e, self.account.clone())], &[]),
+        );
+        self.guard.set_frozen(&frozen, &self.agent_rule, &self.account);
+    }
+
+    /// The owner replaces the allowlist.
     fn owner_sets(&self, providers: Vec<Address>) {
         let e = &self.e;
         self.authorize(
@@ -408,20 +420,74 @@ impl T {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4104)")] // ProviderNotApproved
+#[should_panic(expected = "Error(Contract, #4114)")] // Frozen
 fn attack_open_while_frozen() {
     let t = T::new();
-    t.owner_sets(Vec::new(&t.e));
+    t.owner_freezes(true);
     t.open(USDC);
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4104)")] // ProviderNotApproved
+#[should_panic(expected = "Error(Contract, #4114)")] // Frozen
 fn attack_top_up_while_frozen() {
     let t = T::new();
     let ch = t.open(USDC);
-    t.owner_sets(Vec::new(&t.e));
+    t.owner_freezes(true);
     t.top_up(&ch, USDC);
+}
+
+/// Before v5 a freeze emptied the allowlist, so approving a provider while frozen
+/// quietly unfroze the agent. Now the freeze is its own flag.
+#[test]
+#[should_panic(expected = "Error(Contract, #4114)")] // Frozen
+fn approving_a_provider_while_frozen_does_not_unfreeze() {
+    let t = T::new();
+    t.owner_freezes(true);
+    t.owner_sets(vec![&t.e, t.provider.clone(), t.mallory.clone()]);
+    assert!(t.guard.frozen(&t.agent_rule, &t.account));
+    t.open_with(&t.token.address.clone(), &t.mallory.clone(), USDC, 10);
+}
+
+/// The policy never runs: Soroban refuses to re-enter channel-guard while
+/// `set_frozen` is on the stack, so a hijacked agent cannot lift its own freeze.
+#[test]
+#[should_panic(expected = "Contract re-entry is not allowed")]
+fn attack_agent_lifts_its_own_freeze() {
+    let t = T::new();
+    t.owner_freezes(true);
+    let e = &t.e;
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        call(&t.guard.address, "set_frozen", &[sv(e, false), sv(e, t.agent_rule), sv(e, t.account.clone())], &[]),
+    );
+    t.guard.set_frozen(&false, &t.agent_rule, &t.account);
+}
+
+/// A thief with Pepe's agent key, but not its voucher key, opens a channel whose
+/// vouchers it could sign itself: refused.
+#[test]
+#[should_panic(expected = "Error(Contract, #4115)")] // CommitmentKeyNotApproved
+fn attack_open_with_the_thiefs_own_voucher_key() {
+    let mut t = T::new();
+    t.commitment_key = BytesN::from_array(&t.e, &[66; 32]);
+    t.open(USDC);
+}
+
+#[test]
+fn owner_rotates_the_voucher_key() {
+    let mut t = T::new();
+    let e = &t.e;
+    let new_key = BytesN::from_array(e, &[7; 32]);
+    t.authorize(
+        &t.owner,
+        0,
+        call(&t.guard.address, "set_commitment_key", &[sv(e, new_key.clone()), sv(e, t.agent_rule), sv(e, t.account.clone())], &[]),
+    );
+    t.guard.set_commitment_key(&new_key, &t.agent_rule, &t.account);
+    t.commitment_key = new_key;
+    let ch = t.open(USDC);
+    assert_eq!(t.balance(&ch), USDC);
 }
 
 /// Freezing keeps today's spend and the provider's cap, and never traps money.
@@ -430,7 +496,7 @@ fn frozen_agent_recovers_funds_and_unfreezing_keeps_the_limits() {
     let t = T::new();
     t.owner_caps(&t.provider.clone(), 2 * USDC);
     let ch = t.open(USDC);
-    t.owner_sets(Vec::new(&t.e));
+    t.owner_freezes(true);
     let before = t.balance(&t.account);
     let c = channel::Client::new(&t.e, &ch);
     t.authorize(&t.agent, t.agent_rule, call(&ch, "close_start", &[], &[]));
@@ -440,7 +506,8 @@ fn frozen_agent_recovers_funds_and_unfreezing_keeps_the_limits() {
     c.refund();
     assert_eq!(t.balance(&t.account), before + USDC);
 
-    t.owner_sets(vec![&t.e, t.provider.clone()]);
+    t.owner_freezes(false);
+    assert!(!t.guard.frozen(&t.agent_rule, &t.account));
     assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), USDC);
     assert_eq!(t.guard.provider_limit(&t.agent_rule, &t.account, &t.provider), Some(2 * USDC));
     t.open(USDC);
@@ -649,26 +716,38 @@ impl T {
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+#[should_panic(expected = "Error(Contract, #4114)")] // Frozen
 fn attack_deposit_approved_before_the_freeze_is_used_after_it() {
     let t = T::new();
     let a = t.open(USDC);
     let b = t.open(USDC);
     t.close_start_hiding(&b, t.hidden_top_up(&a, 3 * USDC));
-    t.owner_sets(Vec::new(&t.e));
+    t.owner_freezes(true);
+    t.next_ledger();
+    t.agent_transfer(&a, 3 * USDC);
+}
+
+/// The v3 hole without a freeze: an approval saved in one ledger cannot pay in a later one.
+#[test]
+#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+fn attack_deposit_approved_in_one_ledger_is_used_in_a_later_one() {
+    let t = T::new();
+    let a = t.open(USDC);
+    let b = t.open(USDC);
+    t.close_start_hiding(&b, t.hidden_top_up(&a, 3 * USDC));
     t.next_ledger();
     t.agent_transfer(&a, 3 * USDC);
 }
 
 /// Same attack inside one ledger, where the approval has not expired yet.
 #[test]
-#[should_panic(expected = "Error(Contract, #4104)")] // ProviderNotApproved
+#[should_panic(expected = "Error(Contract, #4114)")] // Frozen
 fn attack_deposit_approved_in_the_same_ledger_as_the_freeze() {
     let t = T::new();
     let a = t.open(USDC);
     let b = t.open(USDC);
     t.close_start_hiding(&b, t.hidden_top_up(&a, 3 * USDC));
-    t.owner_sets(Vec::new(&t.e));
+    t.owner_freezes(true);
     t.agent_transfer(&a, 3 * USDC);
 }
 
