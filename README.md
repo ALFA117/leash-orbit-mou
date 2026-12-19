@@ -170,6 +170,8 @@ Contracts on testnet now (v5, `deployments/testnet.json`, deployed 2026-12-18). 
 | Ed25519 verifier | [`CAXSOQDWO3QIIFZQP5PO5MAPAG2UMIP3XZAGC664JRRLV5BSV6MHJA5W`](https://stellar.expert/explorer/testnet/contract/CAXSOQDWO3QIIFZQP5PO5MAPAG2UMIP3XZAGC664JRRLV5BSV6MHJA5W) |
 | USDC (Circle testnet SAC) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
 
+**Same bytes as the source.** `stellar contract build --locked` (stellar-cli 30) at this commit gives a `channel_guard.wasm` with SHA-256 `ec8376e68a8babc38b8cfe70c45c86fc4eb514d7826f9bb9bc8fde1f309ee63e`, the same bytes that `stellar contract fetch --id CCRPOTAZ… --network testnet` returns for the deployed guard.
+
 channel-guard cannot be upgraded in place, so each version is a new deployment with a new account. Earlier transactions stay on testnet:
 
 | Version | channel-guard | Pepe's account | What ran on it |
