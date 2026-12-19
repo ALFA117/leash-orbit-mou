@@ -11,6 +11,7 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
   - **The owner pins the payment key.** `GuardParams` has a `commitment_key`; a channel opened for any other voucher key is refused (`#4115 CommitmentKeyNotApproved`). The key lives in its own file, so a thief with only Pepe's agent key cannot spend the budget on answers for itself. The owner can rotate it (`set_commitment_key`).
   - New attack 6 (a thief's own payment key), 9 of 9 blocked. 65 contract tests (37 for channel-guard), 51 TypeScript tests.
   - Freeze, blocked open, close and unfreeze recorded on testnet; the try-it box can try a thief's payment key.
+  - **Video re-recorded on v5** (3:18, narrated, the demo part uncut): 9 of 9 attacks blocked, and the freeze refusing a new channel with `#4114 Frozen`. Same intro and voice; the changed lines were re-voiced.
 
 ### 2026-12-17
 

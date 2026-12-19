@@ -159,7 +159,7 @@ In v4 an approval is only valid in the ledger that wrote it, the transfer checks
 
 ## Proof on testnet
 
-Contracts on testnet now (v5, `deployments/testnet.json`, deployed 2026-12-18):
+Contracts on testnet now (v5, `deployments/testnet.json`, deployed 2026-12-18). The [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) was recorded on them:
 
 | Contract | ID |
 |---|---|
@@ -178,7 +178,7 @@ channel-guard cannot be upgraded in place, so each version is a new deployment w
 | v2 | [`CBDU66…33ZP`](https://stellar.expert/explorer/testnet/contract/CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP) | [`CANCCR…LHBE`](https://stellar.expert/explorer/testnet/contract/CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE) | the limit for each provider |
 | v3 | [`CCPOFG…QLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) | [`CAOWSL…7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) | the removed provider, the emergency stop |
 | v4 | [`CB7XM6…6K54`](https://stellar.expert/explorer/testnet/contract/CB7XM6RBV7XFTNJU77RLPRVJOFST2MKDP2N74NADK2R2ELMKRIKP6K54) | [`CDTPMH…3RUH`](https://stellar.expert/explorer/testnet/contract/CDTPMHO3SDJA2V2A2GNVX4AJKA56Y4OUTQVSQF7MC5KM4HU2WRJA3RUH) | the hidden-call fix and the run with a real model |
-| v4, clean clone | [`CDQ245…EHXH`](https://stellar.expert/explorer/testnet/contract/CDQ245MNGY2FOUMMORLB3XIUJTDPOAQI4VAP2HNPQDG4UX6IMZ3HEHXH) | [`CCXG67…MIUS`](https://stellar.expert/explorer/testnet/contract/CCXG67RO35WXYRK2VL42SKP52QTYBBU4BNBTRNZTYZEPNPVNCUHBMIUS) | a second deployment from a clean clone, used for the video |
+| v4, clean clone | [`CDQ245…EHXH`](https://stellar.expert/explorer/testnet/contract/CDQ245MNGY2FOUMMORLB3XIUJTDPOAQI4VAP2HNPQDG4UX6IMZ3HEHXH) | [`CCXG67…MIUS`](https://stellar.expert/explorer/testnet/contract/CCXG67RO35WXYRK2VL42SKP52QTYBBU4BNBTRNZTYZEPNPVNCUHBMIUS) | a second deployment from a clean clone, used for the earlier v4 video |
 
 One full cycle on v4, with a real open model (2026-12-14):
 
