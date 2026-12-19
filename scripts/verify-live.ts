@@ -1,6 +1,8 @@
-// Checks that what the README, SUBMISSION and the landing claim is still true on the public record.
-// Read-only: GET requests to the landing, Horizon testnet and Soroban RPC. It signs nothing, moves no funds
-// and needs no keys. Run it after a deploy and before submitting:
+// Checks that what the README, SUBMISSION and the landing claim is still true on the public record,
+// and that no contract instance or wasm code of the current deployment (deployments/testnet.json,
+// deployments/public-pepe.json) expires on testnet within 10 days; older linked contracts only warn.
+// Read-only: GET requests to the landing and Horizon testnet, read calls to Soroban RPC. It signs nothing,
+// moves no funds and needs no keys. Run it after a deploy and before submitting:
 //
 //   pnpm verify-live                          # production landing
 //   pnpm verify-live http://localhost:8799    # a local copy of site/
@@ -20,25 +22,28 @@ const ok = (cond: unknown, what: string) => {
   checks++;
   if (!cond) problems.push(what);
 };
-const get = (url: string, init?: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(20_000) });
+/** A site that does not answer is a failed check, not a crash: status 599 carries the network error. */
+const get = (url: string, init?: RequestInit) =>
+  fetch(url, { ...init, signal: AbortSignal.timeout(20_000) }).catch((e: Error) => new Response(null, { status: 599, statusText: `no answer (${e.message})` }));
+const said = (r: Response) => (r.status === 599 ? r.statusText : `answered ${r.status}`);
 
 // 1. The landing and its files
 const page = await get(SITE + "/");
 const html = page.ok ? await page.text() : "";
-ok(page.status === 200, `landing answered ${page.status}`);
+ok(page.status === 200, `landing ${said(page)}`);
 ok(html.includes("You set the limit"), "landing headline is missing");
 for (const [path, min] of [["/demo.mp4", 1_000_000], ["/demo-poster.jpg", 10_000], ["/og.png", 10_000], ["/icon.svg", 100]] as const) {
   const r = await get(SITE + path, { method: "HEAD" });
   const size = Number(r.headers.get("content-length") ?? 0);
-  ok(r.status === 200 && size >= min, `${path} answered ${r.status} with ${size} bytes`);
+  ok(r.status === 200 && size >= min, `${path} ${said(r)} with ${size} bytes`);
 }
 const proofRes = await get(SITE + "/proof.json");
-ok(proofRes.status === 200, `/proof.json answered ${proofRes.status}`);
+ok(proofRes.status === 200, `/proof.json ${said(proofRes)}`);
 
 // The "Try to make Pepe overspend" box: a stranger is refused by channel-guard, an approved provider is allowed.
 const tryIt = async (q: string) => {
   const r = await get(`${SITE}/api/try?${q}`);
-  return r.ok ? ((await r.json()) as { allowed: boolean; by: string }) : { allowed: undefined, by: `HTTP ${r.status}` };
+  return r.ok ? ((await r.json()) as { allowed: boolean; by: string }) : { allowed: undefined, by: said(r) };
 };
 const stranger = await tryIt("action=open&to=random&usdc=0.1&wait=12");
 ok(stranger.allowed === false && stranger.by.includes("ProviderNotApproved"), `/api/try let a stranger through or failed: ${stranger.by}`);
@@ -55,20 +60,81 @@ const allHashes = new Set([...hashes, ...proofHashes]);
 for (const h of allHashes) {
   const r = await get(`${HORIZON}/transactions/${h}`);
   const tx = r.ok ? ((await r.json()) as { successful: boolean }) : null;
-  ok(tx?.successful === true, `transaction ${h.slice(0, 8)}… ${r.status === 404 ? "not found on testnet" : tx ? "failed" : `Horizon answered ${r.status}`}`);
+  ok(tx?.successful === true, `transaction ${h.slice(0, 8)}… ${r.status === 404 ? "not found on testnet" : tx ? "failed" : `Horizon ${said(r)}`}`);
 }
 
 // 3. Every contract we link to is deployed (its instance is on the ledger, live or archived)
 const server = new rpc.Server(RPC);
 const contracts = [...new Set([...text.matchAll(/testnet\/contract\/(C[A-Z2-7]{55})/g)].map((m) => m[1] as string))];
-for (const id of contracts) {
+// The deployment the demo, the try-it box and the docs' commands use now: deployments/testnet.json and public Pepe.
+const dep = JSON.parse(readFileSync("deployments/testnet.json", "utf8")) as Record<string, string>;
+const pubPepe = JSON.parse(readFileSync("deployments/public-pepe.json", "utf8")) as Record<string, string>;
+const current = new Map<string, string>([
+  [dep.usdc!, "USDC"],
+  [dep.factory!, "channel factory"],
+  [dep.ed25519Verifier!, "Ed25519 verifier"],
+  [dep.channelGuard!, "channel-guard"],
+  [dep.pepeAccount!, "Pepe's account"],
+  [pubPepe.pepeAccount!, "public Pepe"],
+]);
+/** Ledger entries that expire unless someone extends them: contract instances and their wasm code. */
+const ttl: { what: string; liveUntil: number; current: boolean }[] = [];
+const codes = new Map<string, { what: string; current: boolean }>([[dep.channelWasmHash!, { what: "payment channel code", current: true }]]);
+for (const id of new Set([...contracts, ...current.keys()])) {
   const key = xdr.LedgerKey.contractData(
     new xdr.LedgerKeyContractData({ contract: new Address(id).toScAddress(), key: xdr.ScVal.scvLedgerKeyContractInstance(), durability: xdr.ContractDataDurability.persistent }),
   );
   const res = await server.getLedgerEntries(key).catch((e: Error) => ({ entries: [], error: e.message }));
   ok(res.entries.length === 1, `contract ${id.slice(0, 8)}… not found on testnet${"error" in res ? ` (${res.error})` : ""}`);
+  const entry = res.entries[0];
+  if (!entry) continue;
+  const name = `${current.get(id) ?? "contract"} ${id.slice(0, 8)}…`;
+  ttl.push({ what: `${name} instance`, liveUntil: entry.liveUntilLedgerSeq ?? 0, current: current.has(id) });
+  const v = entry.val;
+  if (v.type === "contractData" && v.contractData.val.type === "scvContractInstance") {
+    const exe = v.contractData.val.instance.executable;
+    if (exe.type === "contractExecutableWasm") {
+      const hash = exe.wasmHash.toString();
+      const seen = codes.get(hash);
+      if (!seen?.current) codes.set(hash, { what: `${name} code`, current: current.has(id) });
+    }
+  }
 }
 
-console.log(`${SITE}: ${checks - problems.length} of ${checks} checks passed (${allHashes.size} transactions, ${contracts.length} contracts).`);
+// 4. Nothing the current deployment needs is about to be archived. Persistent entries live until a ledger
+//    number; after it they are archived and every call that touches them fails until someone restores them.
+const MIN_DAYS = 10;
+const latest = await server.getLatestLedger();
+const codeRes = await server
+  .getLedgerEntries(...[...codes.keys()].map((hash) => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash }))))
+  .catch((e: Error) => ({ entries: [], error: e.message }));
+const codeLive = new Map(codeRes.entries.map((e) => [e.key.type === "contractCode" ? e.key.contractCode.hash.toString() : "", e.liveUntilLedgerSeq ?? 0]));
+for (const [hash, c] of codes) {
+  const liveUntil = codeLive.get(hash);
+  if (c.current) ok(liveUntil !== undefined, `${c.what} (wasm ${hash.slice(0, 8)}…) not found on testnet${"error" in codeRes ? ` (${codeRes.error})` : ""}`);
+  if (liveUntil !== undefined) ttl.push({ what: `${c.what} (wasm ${hash.slice(0, 8)}…)`, liveUntil, current: c.current });
+}
+// Seconds per ledger, measured over the ledgers the RPC keeps (about a week); 5 s is the network's target.
+const span = await server.getLedgers({ startLedger: latest.sequence, pagination: { limit: 1 } }).catch(() => undefined);
+const measured = span && span.latestLedger > span.oldestLedger ? (Number(span.latestLedgerCloseTime) - Number(span.oldestLedgerCloseTime)) / (span.latestLedger - span.oldestLedger) : NaN;
+const secsPerLedger = Number.isFinite(measured) && measured > 0 ? measured : 5;
+const days = (liveUntil: number) => ((liveUntil - latest.sequence) * secsPerLedger) / 86_400;
+const fewest = (list: typeof ttl) => list.reduce<(typeof ttl)[number] | undefined>((m, t) => (!m || t.liveUntil < m.liveUntil ? t : m), undefined);
+const describe = (t: (typeof ttl)[number]) => (days(t.liveUntil) < 0 ? `${t.what} is archived` : `${t.what} has ${days(t.liveUntil).toFixed(1)} days left`);
+const warnings: string[] = [];
+for (const t of ttl) {
+  if (t.current) ok(days(t.liveUntil) >= MIN_DAYS, `${describe(t)} on testnet, under ${MIN_DAYS}: extend it (stellar contract extend)`);
+  else if (days(t.liveUntil) < MIN_DAYS) warnings.push(`${describe(t)} (an older deployment the docs link to: a warning only)`);
+}
+const now = fewest(ttl.filter((t) => t.current));
+const older = fewest(ttl.filter((t) => !t.current));
+const ttlLine =
+  `TTL at ledger ${latest.sequence} (${secsPerLedger.toFixed(1)} s a ledger${Number.isFinite(measured) ? "" : ", assumed"}): ` +
+  `current deployment ${now ? `${days(now.liveUntil).toFixed(1)} days left at the fewest (${now.what})` : "not read"}` +
+  (older ? `; older linked contracts ${days(older.liveUntil).toFixed(1)} days (${older.what})` : "");
+
+console.log(`${SITE}: ${checks - problems.length} of ${checks} checks passed (${allHashes.size} transactions, ${contracts.length} contracts, ${ttl.length} ledger entries' TTL).`);
+console.log(`  ${ttlLine}`);
+for (const w of warnings) console.log(`  WARN ${w}`);
 for (const p of problems) console.log(`  FAIL ${p}`);
 process.exit(problems.length ? 1 : 0);
