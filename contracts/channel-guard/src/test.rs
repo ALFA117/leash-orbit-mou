@@ -447,6 +447,23 @@ fn budget_resets_the_next_day() {
     assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), LIMIT);
 }
 
+/// The window is the UTC calendar day, not a rolling 24 hours: the full limit just before
+/// midnight UTC and the full limit again just after it, five seconds apart. Pinned so that
+/// changing it is a deliberate decision (documented in the guard and in the guide).
+#[test]
+fn twice_the_daily_limit_can_leave_within_seconds_around_midnight_utc() {
+    let t = T::new();
+    let midnight = (START_TS / crate::guard::DAY + 1) * crate::guard::DAY;
+    t.e.ledger().set_timestamp(midnight - 2);
+    t.open(LIMIT);
+    t.e.ledger().set_timestamp(midnight + 3);
+    t.e.ledger()
+        .set_sequence_number(t.e.ledger().sequence() + 1);
+    t.open(LIMIT);
+    assert_eq!(t.balance(&t.account), 100 * USDC - 2 * LIMIT);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), LIMIT);
+}
+
 /// One deployed channel-guard serves many accounts: budgets and channels are per account.
 #[test]
 fn accounts_sharing_one_guard_do_not_share_budgets() {

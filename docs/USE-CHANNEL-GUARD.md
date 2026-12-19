@@ -1,14 +1,14 @@
 # Use channel-guard in your own smart account
 
-channel-guard is a policy contract for OpenZeppelin smart accounts (`stellar-accounts` 0.8). Attach it to the rule that holds your agent's key. The agent can then pay only through one-way payment channels, to providers you approved, within your limits.
+channel-guard is a policy contract for OpenZeppelin smart accounts (`stellar-accounts` 0.8). Attach it to the rule that holds your agent's key. The agent can then pay only through one-way payment channels to providers you approved, or directly to merchants you approved, within your limits.
 
-It knows nothing about Pepe or AI. One deployed contract serves many accounts: budgets, limits and channels are stored per account and per rule.
+It knows nothing about Pepe or AI. One deployed contract serves many accounts: budgets, limits, approvals and channels are stored per account, and every use checks the rule that wrote them.
 
 > Not audited, and tested on testnet only. Do not use it with real money yet.
 
-## 1. Deploy it, or use ours on testnet
+This guide describes **channel-guard v6** and **pepe-account v6**. The testnet contracts in [`deployments/testnet.json`](../deployments/testnet.json) are still v5 until v6 is deployed: v5 has no direct payments, no `set_terms`, `set_merchants`, `channel_info` or `assert_settled`, and its install parameters have no `merchants` or `max_payment`.
 
-Our testnet address is `channelGuard` in [`deployments/testnet.json`](../deployments/testnet.json). To deploy your own:
+## 1. Deploy it
 
 ```bash
 stellar contract build --locked
@@ -19,34 +19,123 @@ You also need a one-way channel factory. `scripts/deploy-testnet.sh` deploys one
 
 ## 2. Attach it to the agent's rule
 
-Give your account two rules: one for the owner's key with no policy, and one for the agent's key with channel-guard as its policy. [`contracts/pepe-account`](../contracts/pepe-account) does both in its constructor. The install parameters are:
+Give your account two rules: one for the owner's key with no policy, and one for the agent's key with channel-guard as its only policy. [`contracts/pepe-account`](../contracts/pepe-account) does both in its constructor. The install parameters (`GuardParams`) are:
 
 | Field | Meaning |
 |---|---|
 | `factory` | the channel factory the agent must use |
-| `token` | the only token it may deposit, for example USDC |
+| `token` | the only token it may move, for example USDC. Must differ from `factory` |
 | `providers` | who it may open channels to, at most 20 |
-| `commitment_key` | the ed25519 public key (32 bytes) that signs the agent's vouchers. Every channel must be opened for it. Keep its secret apart from the agent's signing key |
-| `daily_limit` | most it may deposit per UTC day, in token base units (USDC has 7 decimals) |
-| `max_refund_wait` | longest refund wait it may accept, in ledgers |
+| `commitment_key` | the ed25519 public key (32 bytes) that signs the agent's vouchers. Every channel must be opened for it, and only channels opened for the current key take new money. Keep its secret apart from the agent's signing key |
+| `daily_limit` | most it may send per UTC day, channel deposits and direct payments together, in token base units (USDC has 7 decimals). More than 0 |
+| `max_refund_wait` | longest refund wait it may accept, in ledgers. More than 0 |
+| `merchants` | who it may pay directly with `token.transfer` (for example x402 "exact" payments), at most 20 |
+| `max_payment` | largest single direct payment, from 0 to `daily_limit`. 0 turns direct payments off |
 
-**The agent's key must not be in any other rule.** A second rule without channel-guard would be a way around it.
+Install refuses invalid parameters with 4111 and creates the rule's day counter, so that a direct payment never creates a storage entry.
+
+**The agent's key must not be in any other rule.** A second rule without channel-guard would be a way around it. pepe-account refuses an agent key that is also an owner (`AgentIsOwner`, 4200), comparing keys the way the verifier canonicalizes them.
+
+### Settle approvals in the same signed tree
+
+`__check_auth` receives every call of the signed tree, including calls the transaction never makes. When the policy approves an `open` or a `top_up`, it writes an approval that the deposit then uses. An approval is valid only in the ledger that wrote it, but within that ledger an agent could sign an `open`, hide it under another call, and later send a bare transfer to the channel's address while no channel exists there yet.
+
+So after the OpenZeppelin checks, your account should ask the guard whether an approval is still pending, whenever the agent's rule signed. pepe-account v6 does this:
+
+```rust
+fn __check_auth(e: Env, payload: Hash<32>, signatures: AuthPayload, contexts: Vec<Context>)
+    -> Result<(), SmartAccountError>
+{
+    smart_account::do_check_auth(&e, &payload, &signatures, &contexts)?;
+    if signatures.context_rule_ids.contains(AGENT_RULE_ID) {
+        GuardClient::new(&e, &GUARD).assert_settled(&e.current_contract_address());
+    }
+    Ok(())
+}
+```
+
+`assert_settled` is read-only and refuses with 4110 while an approval of this ledger waits for its deposit, so the whole signed tree fails and nothing it approved is left behind. Call it **only for the agent's rule**: the owner's calls to the guard's setters run with the guard on the stack, and calling it again from `__check_auth` would be refused as re-entry.
+
+A third-party wallet that does not make this call keeps the weaker guarantee: approvals die with their ledger. The agent can then park money at the address of a channel it approved but never deployed. Section 7 shows how the owner gets it back.
+
+pepe-account makes the call for the agent rule its constructor created (`leash()` returns that rule's id and its guard). If you add another rule with channel-guard later, pepe-account does not make the call for it.
 
 ## 3. What each key can do
 
 | Call | Agent | Owner |
 |---|---|---|
 | `factory.open`, `channel.top_up` | yes, within the rules | yes |
-| `channel.close_start`, `channel.refund` | yes, on channels the policy approved | yes |
-| `token.transfer` | only the deposit of an approved open or top-up | yes |
-| `set_providers`, `set_daily_limit`, `set_provider_limit`, `set_frozen`, `set_commitment_key` | no | yes |
+| `channel.close_start`, `channel.refund` | yes, on channels its rule opened, even while frozen | yes |
+| `token.transfer` | the deposit of its own approved open or top-up, or a direct payment to a merchant | yes |
+| channel-guard setters (section 4) | no | yes |
 | anything else | no | yes |
 
-To freeze the agent, call `set_frozen(true, rule_id, account)`; `set_frozen(false, …)` unfreezes it. While frozen the agent can close channels and take money back, but cannot open one or add money to one. The provider list and the limits are kept. In this repo: `pnpm freeze` and `pnpm unfreeze`.
+To freeze the agent, call `set_frozen(true, rule_id, account)`; `set_frozen(false, …)` unfreezes it. While frozen the agent can close channels and take money back, but cannot open one, add money to one or pay a merchant. The lists and the limits are kept. In this repo: `pnpm freeze` and `pnpm unfreeze`.
 
-Anyone can read `params`, `frozen`, `spent_today`, `provider_limit`, `provider_spent_today` and `channel_provider`.
+## 4. Change the settings
 
-## 4. Errors
+Every setter is owner only: it calls `smart_account.require_auth()`, so it needs a signature that satisfies a rule without channel-guard. Each takes `(…, context_rule_id, smart_account)` and publishes an event.
+
+| Setter | Changes |
+|---|---|
+| `set_providers(providers)` | the providers. A removed provider's channels take no new money, but still close and refund |
+| `set_provider_limit(provider, limit)` | a daily cap for one provider's channels, inside the daily limit. 0 removes it |
+| `set_daily_limit(daily_limit)` | the daily limit. Not below `max_payment` |
+| `set_commitment_key(commitment_key)` | the voucher key. Channels opened for the old key take no new money (4115), but still close and refund |
+| `set_merchants(merchants, max_payment)` | the merchants and the largest single direct payment |
+| `set_terms(factory, token, max_refund_wait)` | the factory, the token and the longest refund wait. Limits are in token base units, so review them when the token changes |
+| `set_frozen(frozen)` | the emergency stop |
+
+Today's spend, the freeze, provider limits and channel records are never reset by a setter.
+
+**Never call `remove_policy` on the agent's rule.** Until the policy is added again, that rule has a signer and no policy, and the agent key can move any amount. To change the factory, the token or the refund wait, use `set_terms`. To retire an agent, remove its whole rule with `remove_context_rule`. Either way the guard's `uninstall` deletes only the rule's parameters: today's spend, the freeze, provider limits and channel records stay, so removing and adding the policy again cannot reset the budget or lift a freeze.
+
+## 5. Read the state
+
+Anyone can call these:
+
+| Getter | Returns |
+|---|---|
+| `params(rule_id, account)` | the `GuardParams` |
+| `frozen(rule_id, account)` | whether the owner froze the rule |
+| `spent_today(rule_id, account)` | what left today (UTC), deposits and direct payments |
+| `provider_limit(rule_id, account, provider)` | that provider's daily cap, if any |
+| `provider_spent_today(rule_id, account, provider)` | what went into that provider's channels today |
+| `channel_info(account, channel)` | `ChannelInfo { provider, commitment_key, salt, rule_id }` of a channel the policy approved |
+| `channel_provider(account, channel)` | just the provider |
+| `channel_address(factory, account, salt)` | the address the factory deploys for that salt |
+| `assert_settled(account)` | nothing; refuses with 4110 while an approval of this ledger is pending |
+
+## 6. Events
+
+Every event has the topics `[name, smart_account, context_rule_id]`.
+
+| Event | Data | When |
+|---|---|---|
+| `guard_installed` | `params` | the policy was attached to a rule |
+| `guard_uninstalled` | none | the policy left a rule (only its parameters were deleted) |
+| `channel_approved` | `channel`, `provider`, `amount`, `spent_today`, `salt`, `commitment_key`, `wait` | an `open` passed every check |
+| `top_up_approved` | `channel`, `amount`, `spent_today` | a `top_up` passed every check |
+| `providers_changed` | `providers` | `set_providers` |
+| `provider_limit_changed` | `provider`, `limit` | `set_provider_limit` |
+| `daily_limit_changed` | `daily_limit` | `set_daily_limit` |
+| `commitment_key_changed` | `commitment_key` | `set_commitment_key` |
+| `merchants_changed` | `merchants`, `max_payment` | `set_merchants` |
+| `terms_changed` | `factory`, `token`, `max_refund_wait` | `set_terms` |
+| `freeze_changed` | `frozen` | `set_frozen` |
+
+`channel_approved` and `top_up_approved` mean the budget was charged. The money moves in the same transaction, as the token's `transfer` event and the channel's own `open` event. A direct payment publishes no guard event at all: the token's `transfer` event is the only one, which is what x402 facilitators expect.
+
+## 7. Recover money parked at a channel address
+
+Only possible on a wallet that does not call `assert_settled` (section 2). If an approved channel was never deployed but received a transfer, its address holds money that nobody can move yet. The owner gets it back with the channel's salt, from `channel_info` or the `channel_approved` event:
+
+1. Through the owner's rule, call `factory.open(salt, token, account, any_key, account, 0, 0)`. With the same salt and funder, the factory deploys the channel at that same address; recipient is the account itself, no deposit, no wait.
+2. Call `channel.close_start()`, then `channel.refund()`. The refund sends the channel's whole balance to the account.
+
+`on_a_plain_wallet_the_owner_recovers_parked_money_with_the_salt` in [`contracts/channel-guard/src/test.rs`](../contracts/channel-guard/src/test.rs) does exactly this.
+
+## 8. Errors
 
 | Code | Name | Meaning |
 |---|---|---|
@@ -59,21 +148,29 @@ Anyone can read `params`, `frozen`, `spent_today`, `provider_limit`, `provider_s
 | 4106 | InvalidAmount | zero or negative amount |
 | 4107 | WrongChannelTerms | wrong token or funder |
 | 4108 | WaitTooLong | refund wait over the maximum |
-| 4109 | UnknownChannel | the policy did not approve this channel |
-| 4110 | UnexpectedTransfer | a transfer that no open or top-up announced |
-| 4111 | InvalidParams | a limit or list is invalid |
+| 4109 | UnknownChannel | not a channel this rule opened |
+| 4110 | UnexpectedTransfer | a deposit no open or top-up announced, or an approval left pending (`assert_settled`) |
+| 4111 | InvalidParams | a limit, list or term is invalid |
 | 4112 | ProviderBudgetExceeded | over this provider's daily limit |
 | 4113 | ChannelExists | this salt already produced a channel |
 | 4114 | Frozen | the owner froze the agent |
 | 4115 | CommitmentKeyNotApproved | the channel's voucher key is not the one the owner pinned |
+| 4116 | MerchantNotApproved | a direct payment to an address that is not an approved merchant |
+| 4117 | PaymentTooLarge | a direct payment over `max_payment`, or direct payments are off |
+| 4200 | AgentIsOwner | pepe-account: the agent's key is also an owner key |
 
-The network reports a policy failure as a generic `Error(Auth, InvalidAction)`. The real code is in the diagnostic events. [`src/lib/soroban.ts`](../src/lib/soroban.ts) reads it, and `explain()` in [`src/lib/explain.ts`](../src/lib/explain.ts) names it.
+The network reports a policy failure as a generic `Error(Auth, InvalidAction)`. The real code is in the diagnostic events. [`src/lib/soroban.ts`](../src/lib/soroban.ts) reads it, and `explain()` in [`src/lib/explain.ts`](../src/lib/explain.ts) names it (4116, 4117 and 4200 are new in v6).
 
-## 5. What it does not do
+v5 answered 4110 to any bare transfer. v6 treats a transfer that no approval expects as a direct payment, so a transfer to a provider, to a channel or to a stranger now fails with 4116.
+
+## 9. What it does not do
 
 - **It does not check vouchers.** They are signed off-chain, so money already inside an open channel can be spent with that provider until the channel closes. Keep deposits small. Ours are 0.5 USDC.
-- **It sees calls that are never made.** The agent can sign a call and not make it, and that still uses up the day's budget. Such an approval cannot be used in a later ledger.
+- **The day is a UTC calendar day.** The budget resets at 00:00 UTC, not 24 hours after the first payment, so up to twice the daily limit can leave within seconds around midnight UTC.
+- **It sees calls that are never made.** On pepe-account a signed tree that leaves an approval pending fails whole. On other wallets an unused approval still uses up the day's budget, and it lives until the end of its ledger.
+- **Provider limits cover channels only.** A merchant that is also a provider can be paid directly up to `max_payment` at a time, within the daily limit.
 - **The factory's admin is trusted.** Whoever holds that key can change the code of future channels. Use a factory whose admin you control.
-- **The budget counts deposits, not spending.** Money that comes back from a channel does not free up today's budget.
-- **One channel operation per transaction.** A second one in the same transaction, or in the same ledger while the first is unfinished, is refused.
+- **The budget counts what leaves, not what is spent.** Money that comes back from a channel does not free up today's budget.
+- **One channel operation per transaction.** A second one while the first is unfinished is refused.
+- **Records expire if unused.** Channel records and day counters live 30 days and settings 90 days, renewed when used. Since Protocol 23 an archived entry is restored automatically when a transaction needs it; that transaction pays for the restore.
 - **It cannot be upgraded.** A new version is a new contract that the owner attaches.

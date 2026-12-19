@@ -1,5 +1,7 @@
 #![no_std]
-//! channel-guard policy contract. See [`guard`] for the rules it enforces.
+//! channel-guard policy contract (v6). See [`guard`] for the operations it admits, the
+//! budgets, the approvals and the error table (4100 to 4117), and
+//! `docs/USE-CHANNEL-GUARD.md` for how to attach it to a smart account.
 pub mod guard;
 
 use soroban_sdk::{auth::Context, contract, contractimpl, Address, BytesN, Env, Vec};

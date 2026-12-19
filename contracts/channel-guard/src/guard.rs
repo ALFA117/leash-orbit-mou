@@ -1,33 +1,77 @@
 //! # channel-guard
 //!
 //! A policy for OpenZeppelin smart accounts (`stellar-accounts` 0.8) that puts
-//! an AI agent on a leash while it pays through one-way payment channels.
+//! an AI agent on a leash while it pays through one-way payment channels, or
+//! directly to merchants the owner approved.
 //!
 //! The agent's signer lives in a context rule whose only policy is this one.
 //! The policy admits exactly these operations and rejects everything else:
 //!
 //! 1. `factory.open(salt, token, from, commitment_key, to, amount, wait)` when
 //!    the factory and token are the configured ones, `from` is the smart
-//!    account, `commitment_key` is the voucher key the owner pinned, `to` is an approved provider, `amount` fits in today's budget
-//!    and `wait` is at most the configured maximum. The address of the channel
-//!    the factory is about to deploy is computed here and recorded with its
-//!    provider, voucher key, salt and rule ([`ChannelInfo`]), and the deposit
-//!    is expected next.
+//!    account, `commitment_key` is the voucher key the owner pinned, `to` is an
+//!    approved provider, `amount` fits in today's budgets and `wait` is at most
+//!    the configured maximum. The address of the channel the factory is about
+//!    to deploy is computed here and recorded with its provider, voucher key,
+//!    salt and rule ([`ChannelInfo`]), and the deposit is expected next.
 //! 2. `channel.__constructor(..)` only for the channel expected by step 1.
 //! 3. `channel.top_up(amount)` on a channel this rule opened, within today's
-//!    budget, while its provider is still approved and its voucher key is still
-//!    the pinned one.
+//!    budgets, while its provider is still approved and its voucher key is
+//!    still the pinned one.
 //! 4. `token.transfer(account, channel, amount)` only into the channel and for
-//!    the exact amount expected by step 1 or 3, in the same transaction. The
-//!    provider and the voucher key are checked again here.
+//!    the exact amount expected by step 1 or 3. The provider and the voucher
+//!    key are checked again here.
 //! 5. `channel.close_start()` / `channel.refund()` on a channel this rule
 //!    opened: funds can only flow back to the smart account.
+//! 6. `token.transfer(account, merchant, amount)` to an approved merchant, up
+//!    to `max_payment` per payment, within today's budget. No event, no new
+//!    storage entry: it simulates like a plain transfer (x402 "exact").
 //!
-//! While the owner has frozen the rule (`set_frozen`), steps 1, 3 and 4 are
-//! refused and only step 5 works, so money can leave channels but not enter them.
+//! While the owner has frozen the rule (`set_frozen`), steps 1, 3, 4 and 6 are
+//! refused and only step 5 works, so money can leave channels but not the account.
 //!
-//! Steps 1 and 3 charge two budgets: the rule's daily limit, and the
-//! provider's own daily limit when the owner set one (`set_provider_limit`).
+//! ## Budgets
+//!
+//! Steps 1, 3 and 6 charge the rule's daily limit; steps 1 and 3 also charge
+//! the provider's own daily limit when the owner set one (`set_provider_limit`).
+//! Direct payments do not count against provider limits. The window is the
+//! UTC calendar day (`timestamp / 86400`), not a rolling 24 hours: around
+//! midnight UTC up to twice the daily limit can leave within seconds.
+//!
+//! ## Approvals
+//!
+//! `__check_auth` hands the policy every call of the signed tree, including
+//! calls the transaction never makes. Steps 1 and 3 therefore write an
+//! approval that step 4 consumes, and it is valid only in the ledger that
+//! wrote it. Approvals, channels and day counters are kept per smart account,
+//! and every use checks the rule id that wrote them. Pepe's account
+//! (`contracts/pepe-account`) also calls [`assert_settled`] at the end of its
+//! `__check_auth` for the agent's rule, so there an approval must be used in
+//! the same signed tree that wrote it. A wallet that does not make that call
+//! keeps the weaker per-ledger guarantee; see `docs/USE-CHANNEL-GUARD.md`.
+//!
+//! ## Errors
+//!
+//! | Code | [`GuardError`] | Meaning |
+//! |---|---|---|
+//! | 4100 | `NotInstalled` | the rule has no channel-guard parameters |
+//! | 4101 | `AlreadyInstalled` | the rule already has them |
+//! | 4102 | `NotAllowed` | the call is not one the policy admits |
+//! | 4103 | `NoSigner` | no signer of the rule authenticated |
+//! | 4104 | `ProviderNotApproved` | the provider is not on the list, or was removed |
+//! | 4105 | `BudgetExceeded` | over the rule's daily limit |
+//! | 4106 | `InvalidAmount` | zero or negative amount |
+//! | 4107 | `WrongChannelTerms` | wrong token or funder in `open` |
+//! | 4108 | `WaitTooLong` | refund wait over the maximum |
+//! | 4109 | `UnknownChannel` | not a channel this rule opened |
+//! | 4110 | `UnexpectedTransfer` | a deposit or constructor no approval announced, or an approval left pending |
+//! | 4111 | `InvalidParams` | a limit, list or term is invalid |
+//! | 4112 | `ProviderBudgetExceeded` | over this provider's daily limit |
+//! | 4113 | `ChannelExists` | this salt already produced a channel |
+//! | 4114 | `Frozen` | the owner froze the agent |
+//! | 4115 | `CommitmentKeyNotApproved` | the channel's voucher key is not the pinned one |
+//! | 4116 | `MerchantNotApproved` | a direct payment to an address that is not an approved merchant |
+//! | 4117 | `PaymentTooLarge` | a direct payment over `max_payment`, or direct payments are off |
 //!
 //! Why the existing policies are not enough: a recipient allowlist cannot
 //! cover a payment channel, because every session deploys a new channel
@@ -41,7 +85,7 @@ use soroban_sdk::{
 };
 use stellar_accounts::smart_account::{ContextRule, Signer};
 
-/// Seconds in the budget window.
+/// Seconds in the budget window. The window is the UTC calendar day, not a rolling 24 hours.
 pub const DAY: u64 = 86_400;
 /// Maximum approved providers per rule.
 pub const MAX_PROVIDERS: u32 = 20;
@@ -67,7 +111,9 @@ const RECORD_TTL_THRESHOLD: u32 = 7 * LEDGERS_PER_DAY;
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum GuardError {
+    /// The rule has no channel-guard parameters.
     NotInstalled = 4100,
+    /// The rule already has channel-guard parameters.
     AlreadyInstalled = 4101,
     /// The operation is not one of the five the policy admits.
     NotAllowed = 4102,
@@ -83,11 +129,12 @@ pub enum GuardError {
     WrongChannelTerms = 4107,
     /// Refund waiting period longer than allowed.
     WaitTooLong = 4108,
-    /// The channel is not one this policy approved.
+    /// The channel is not one this rule opened.
     UnknownChannel = 4109,
-    /// A transfer or constructor that this transaction did not announce.
+    /// A deposit or constructor that no approval announced, a second approval while one is
+    /// pending, or (from [`assert_settled`]) an approval left pending.
     UnexpectedTransfer = 4110,
-    /// Install parameters are invalid.
+    /// A limit, list or term is invalid.
     InvalidParams = 4111,
     /// The deposit would exceed today's limit for this provider.
     ProviderBudgetExceeded = 4112,
@@ -138,11 +185,12 @@ pub struct DaySpend {
     pub spent: i128,
 }
 
-/// The transfer this transaction is allowed to make next.
+/// The transfer this transaction is allowed to make next (an approval).
 ///
 /// `__check_auth` receives every call the agent signed, even calls the
 /// transaction never makes, so this can be written without ever being used. It
 /// is only valid in the ledger that wrote it: an approval cannot be saved for later.
+/// One per smart account; Pepe's account refuses a signed tree that leaves it pending.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Expected {
