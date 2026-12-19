@@ -17,6 +17,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32v1-none
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       # soroban-sdk 28 builds contracts only through stellar-cli; same version as scripts/run.sh expects.
       - name: Install stellar-cli
@@ -26,6 +27,10 @@ jobs:
       # channel-guard and channel-factory tests import the compiled channel and factory contracts.
       - run: stellar contract build --locked
       - run: cargo test --locked --workspace
+      # Our policy is held to rustfmt and clippy with warnings as errors. The channel, factory and
+      # account are reused upstream code, left as their authors wrote them to keep diffs small.
+      - run: cargo fmt -p channel-guard -- --check
+      - run: cargo clippy --locked -p channel-guard --all-targets -- -D warnings
 
   client:
     name: Agent, provider and demo (typecheck + tests)

@@ -18,6 +18,7 @@ For real model output, run `pnpm llm` in another terminal first (Qwen2.5-1.5B wi
 | Command | What it does |
 |---|---|
 | `cargo test --workspace` | 65 contract tests, 37 of them for channel-guard (real auth entries, no `mock_all_auths`) |
+| `cargo fmt -p channel-guard -- --check` and `cargo clippy -p channel-guard --all-targets -- -D warnings` | style and lint for our policy; CI fails on either |
 | `pnpm test` | 49 TypeScript tests: the OpenAI-style API through the official SDK, voucher binding, Pepe against a dishonest provider, the provider against a hostile agent, the demo's Host/Origin rule, when the provider cashes, how errors are named |
 | `pnpm typecheck` | strict TypeScript |
 | `pnpm llm` | open model on this machine, port 8080; the provider finds it alone (start it before the demo) |
