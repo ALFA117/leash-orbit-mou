@@ -24,7 +24,9 @@
     "unfreeze": "tsx src/owner/freeze-cli.ts off",
     "prove-hidden-call": "tsx src/owner/prove-hidden-call.ts",
     "prove-revoke": "tsx src/owner/prove-revoke.ts",
-    "verify-live": "tsx scripts/verify-live.ts"
+    "verify-live": "tsx scripts/verify-live.ts",
+    "try-public": "tsx scripts/try-public.ts",
+    "deploy-public-pepe": "./scripts/deploy-public-pepe.sh"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.4.0",
@@ -34,6 +36,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
+    "esbuild": "0.28.2",
     "openai": "^7.74.1",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2"

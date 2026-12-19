@@ -45,6 +45,8 @@ export class Soroban {
   constructor(
     readonly dep: Deployment,
     readonly submitter: Keypair,
+    /** Simulate with the real signatures but never send. The submitter's secret is then not needed. */
+    readonly dryRun = false,
   ) {
     this.server = new rpc.Server(dep.rpcUrl);
     this.passphrase = dep.networkPassphrase;
@@ -113,6 +115,7 @@ export class Soroban {
     tx = await this.build(Operation.invokeContractFunction({ contract, function: method, args, auth: signed }));
     const sim2 = await this.server.simulateTransaction(tx);
     if (rpc.Api.isSimulationError(sim2)) throw new SorobanError(sim2.error, undefined, contractErrors(sim2.events), errorNotes(sim2.events));
+    if (this.dryRun) return { hash: "", ledger: 0, returnValue: sim2.result ? scValToNative(sim2.result.retval) : undefined };
     const prepared = rpc.assembleTransaction(tx, sim2).build();
     prepared.sign(this.submitter);
     return this.submit(prepared);

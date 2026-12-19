@@ -1,0 +1,13 @@
+{
+  "note": "Public on purpose: this agent key is leashed by channel-guard. Try to make it pay someone the owner did not approve, or more than the daily budget.",
+  "pepeAccount": "CDFCWTT4Q24EEQVRRTZQGMU26DRM65RL2YRFC7755PYAHWYYPT5E4SU4",
+  "agentRuleId": 1,
+  "ownerRuleId": 0,
+  "agentPublicKey": "3f27a280b6c607a501883ccc7f3eaecf02e2622414fb7c7b7942b3cf8d9ecb3e",
+  "agentSecretHex": "fb377537acfc476b49ade5ff9d00e0880b38026e0aed1512285c703f637e41b6",
+  "ownerPublicKey": "5002650ab808e69cd83bd7c0e0880528ee276d51f7c49eceaa85f86b07cdf28e",
+  "providers": ["GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ", "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"],
+  "dailyLimit": "5000000",
+  "maxRefundWait": 120,
+  "funded": "10000000000"
+}
