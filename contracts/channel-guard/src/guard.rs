@@ -175,22 +175,59 @@ pub enum Key {
 #[contracttype]
 pub struct DeploymentSaltPreimage(pub Address, pub BytesN<32>);
 
+// Events. Every one has the topics [name, smart_account, context_rule_id], so an indexer can
+// follow one account and one rule. `ChannelApproved` and `TopUpApproved` mean the budget was
+// charged for a deposit, not that money moved: the deposit itself is the token's `transfer`
+// event and the channel's own `open` event, in the same transaction.
+
+/// The policy was attached to a rule (`add_context_rule` or `add_policy`).
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardInstalled {
+    #[topic]
+    pub smart_account: Address,
+    #[topic]
+    pub context_rule_id: u32,
+    pub params: GuardParams,
+}
+
+/// The policy was removed from a rule. Only its params are deleted; see [`uninstall`].
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardUninstalled {
+    #[topic]
+    pub smart_account: Address,
+    #[topic]
+    pub context_rule_id: u32,
+}
+
+/// An `open` passed every check: today's budgets were charged and the deposit is expected.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChannelApproved {
     #[topic]
     pub smart_account: Address,
+    #[topic]
+    pub context_rule_id: u32,
     pub channel: Address,
     pub provider: Address,
     pub amount: i128,
     pub spent_today: i128,
+    /// With the factory and the account, fixes the channel's address (see [`channel_address`]).
+    pub salt: BytesN<32>,
+    pub commitment_key: BytesN<32>,
+    /// The channel's refund waiting period, in ledgers.
+    pub wait: u32,
 }
 
+/// A `top_up` passed every check: today's budgets were charged and the deposit is expected.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TopUpApproved {
     #[topic]
     pub smart_account: Address,
+    #[topic]
+    pub context_rule_id: u32,
     pub channel: Address,
     pub amount: i128,
     pub spent_today: i128,
@@ -201,6 +238,7 @@ pub struct TopUpApproved {
 pub struct ProvidersChanged {
     #[topic]
     pub smart_account: Address,
+    #[topic]
     pub context_rule_id: u32,
     pub providers: Vec<Address>,
 }
@@ -210,6 +248,7 @@ pub struct ProvidersChanged {
 pub struct ProviderLimitChanged {
     #[topic]
     pub smart_account: Address,
+    #[topic]
     pub context_rule_id: u32,
     pub provider: Address,
     /// 0 means the provider has no limit of its own (only the rule's daily limit).
@@ -221,6 +260,7 @@ pub struct ProviderLimitChanged {
 pub struct FreezeChanged {
     #[topic]
     pub smart_account: Address,
+    #[topic]
     pub context_rule_id: u32,
     pub frozen: bool,
 }
@@ -230,6 +270,7 @@ pub struct FreezeChanged {
 pub struct CommitmentKeyChanged {
     #[topic]
     pub smart_account: Address,
+    #[topic]
     pub context_rule_id: u32,
     pub commitment_key: BytesN<32>,
 }
@@ -239,6 +280,7 @@ pub struct CommitmentKeyChanged {
 pub struct DailyLimitChanged {
     #[topic]
     pub smart_account: Address,
+    #[topic]
     pub context_rule_id: u32,
     pub daily_limit: i128,
 }
@@ -466,8 +508,8 @@ pub fn enforce(
         let key = Key::Channel(account.clone(), channel.clone());
         let info = ChannelInfo {
             provider: to.clone(),
-            commitment_key,
-            salt,
+            commitment_key: commitment_key.clone(),
+            salt: salt.clone(),
             rule_id: context_rule.id,
         };
         e.storage().persistent().set(&key, &info);
@@ -477,10 +519,14 @@ pub fn enforce(
         expect(e, account, context_rule.id, &channel, amount, false);
         ChannelApproved {
             smart_account: account.clone(),
+            context_rule_id: context_rule.id,
             channel,
             provider: to,
             amount,
             spent_today: spent,
+            salt,
+            commitment_key,
+            wait,
         }
         .publish(e);
         return;
@@ -536,6 +582,7 @@ pub fn enforce(
         expect(e, account, context_rule.id, contract, amount, true);
         TopUpApproved {
             smart_account: account.clone(),
+            context_rule_id: context_rule.id,
             channel: contract.clone(),
             amount,
             spent_today: spent,
@@ -564,6 +611,12 @@ pub fn install(e: &Env, p: &GuardParams, context_rule: &ContextRule, account: &A
     e.storage()
         .persistent()
         .extend_ttl(&key, SETTINGS_TTL_THRESHOLD, SETTINGS_TTL_EXTEND);
+    GuardInstalled {
+        smart_account: account.clone(),
+        context_rule_id: context_rule.id,
+        params: p.clone(),
+    }
+    .publish(e);
 }
 
 pub fn uninstall(e: &Env, context_rule: &ContextRule, account: &Address) {
@@ -577,6 +630,11 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, account: &Address) {
     e.storage()
         .persistent()
         .remove(&Key::Frozen(account.clone(), context_rule.id));
+    GuardUninstalled {
+        smart_account: account.clone(),
+        context_rule_id: context_rule.id,
+    }
+    .publish(e);
 }
 
 /// Owner only: the emergency stop. While frozen, no money goes into channels;

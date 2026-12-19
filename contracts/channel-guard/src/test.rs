@@ -1229,6 +1229,101 @@ fn attack_deposit_checked_under_another_rule() {
     channel::Client::new(&t.e, &ch).top_up(&USDC);
 }
 
+// ------------------------------------------------------------------- events (v6)
+
+impl T {
+    /// The events channel-guard published in the last top-level call (none if it failed).
+    fn guard_events(&self) -> soroban_sdk::testutils::ContractEvents {
+        use soroban_sdk::testutils::Events as _;
+        self.e
+            .events()
+            .all()
+            .filter_by_contract(&self.guard.address)
+    }
+
+    fn as_event(&self, ev: impl soroban_sdk::Event) -> soroban_sdk::xdr::ContractEvent {
+        ev.to_xdr(&self.e, &self.guard.address)
+    }
+}
+
+#[test]
+fn install_publishes_guard_installed_with_the_params() {
+    use crate::guard::GuardInstalled;
+    let t = T::new();
+    let account = t.e.register(
+        MultisigContract,
+        (
+            vec![&t.e, t.owner.clone()],
+            t.agent.clone(),
+            t.guard.address.clone(),
+            t.params.clone(),
+        ),
+    );
+    assert_eq!(
+        t.guard_events(),
+        [t.as_event(GuardInstalled {
+            smart_account: account,
+            context_rule_id: t.agent_rule,
+            params: t.params.clone(),
+        })]
+    );
+}
+
+#[test]
+fn an_open_publishes_channel_approved_with_its_rule_salt_key_and_wait() {
+    use crate::guard::ChannelApproved;
+    let t = T::new();
+    let ch = t.open(USDC);
+    assert_eq!(
+        t.guard_events(),
+        [t.as_event(ChannelApproved {
+            smart_account: t.account.clone(),
+            context_rule_id: t.agent_rule,
+            channel: ch,
+            provider: t.provider.clone(),
+            amount: USDC,
+            spent_today: USDC,
+            salt: BytesN::from_array(&t.e, &[1; 32]),
+            commitment_key: t.commitment_key.clone(),
+            wait: 10,
+        })]
+    );
+}
+
+#[test]
+fn a_top_up_publishes_top_up_approved_with_its_rule() {
+    use crate::guard::TopUpApproved;
+    let t = T::new();
+    let ch = t.open(USDC);
+    t.top_up(&ch, 2 * USDC);
+    assert_eq!(
+        t.guard_events(),
+        [t.as_event(TopUpApproved {
+            smart_account: t.account.clone(),
+            context_rule_id: t.agent_rule,
+            channel: ch,
+            amount: 2 * USDC,
+            spent_today: 3 * USDC,
+        })]
+    );
+}
+
+/// Owner changes carry the rule id as a topic too.
+#[test]
+fn a_freeze_publishes_freeze_changed_with_its_rule() {
+    use crate::guard::FreezeChanged;
+    let t = T::new();
+    t.owner_freezes(true);
+    assert_eq!(
+        t.guard_events(),
+        [t.as_event(FreezeChanged {
+            smart_account: t.account.clone(),
+            context_rule_id: t.agent_rule,
+            frozen: true,
+        })]
+    );
+}
+
 // ------------------------------------------------------------ storage lifetimes
 
 impl T {
