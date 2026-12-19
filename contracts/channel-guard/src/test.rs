@@ -2,13 +2,16 @@
 //! one-way-channel factory and channel, a Stellar Asset Contract token, and
 //! channel-guard. Agent operations use real authorization entries
 //! (`set_auths`), so every call goes through `__check_auth` and the policy.
+//! `mock_all_auths` is used only to set the scene (registering, minting).
 extern crate std;
 
 use core::cell::Cell;
 
 use pepe_account::{MultisigContract, MultisigContractClient};
 use soroban_sdk::{
-    contract, contractimpl, map,
+    auth::{Context, CustomAccountInterface},
+    contract, contractimpl,
+    crypto::Hash,
     testutils::{Address as _, Ledger},
     token::{StellarAssetClient, TokenClient},
     vec,
@@ -16,11 +19,13 @@ use soroban_sdk::{
         InvokeContractArgs, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
         SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, VecM,
     },
-    Address, Bytes, BytesN, Env, IntoVal, TryFromVal, Val, Vec,
+    Address, Bytes, BytesN, Env, IntoVal, Map, String, TryFromVal, Val, Vec,
 };
-use stellar_accounts::smart_account::{AuthPayload, Signer};
+use stellar_accounts::smart_account::{
+    self, AuthPayload, ContextRuleType, Signer, SmartAccountError,
+};
 
-use crate::{ChannelGuard, ChannelGuardClient, GuardParams};
+use crate::{ChannelGuard, ChannelGuardClient, ChannelInfo, GuardParams};
 
 #[allow(clippy::too_many_arguments)] // generated client: `open` takes seven arguments
 mod channel_factory {
@@ -55,6 +60,57 @@ impl MockVerifier {
     }
 }
 
+/// A smart account that runs the OpenZeppelin checks and nothing more: a third-party wallet
+/// with channel-guard attached that does not call `assert_settled` from its `__check_auth`.
+/// Same two rules as Pepe's account.
+#[contract]
+struct PlainAccount;
+
+#[contractimpl]
+impl PlainAccount {
+    pub fn __constructor(
+        e: &Env,
+        owners: Vec<Signer>,
+        agent: Signer,
+        guard: Address,
+        guard_params: GuardParams,
+    ) {
+        smart_account::add_context_rule(
+            e,
+            &ContextRuleType::Default,
+            &String::from_str(e, "owner"),
+            None,
+            &owners,
+            &Map::new(e),
+        );
+        let mut policies = Map::new(e);
+        policies.set(guard, guard_params.into_val(e));
+        smart_account::add_context_rule(
+            e,
+            &ContextRuleType::Default,
+            &String::from_str(e, "agent"),
+            None,
+            &Vec::from_array(e, [agent]),
+            &policies,
+        );
+    }
+}
+
+#[contractimpl]
+impl CustomAccountInterface for PlainAccount {
+    type Error = SmartAccountError;
+    type Signature = AuthPayload;
+
+    fn __check_auth(
+        e: Env,
+        signature_payload: Hash<32>,
+        signatures: AuthPayload,
+        auth_contexts: Vec<Context>,
+    ) -> Result<(), SmartAccountError> {
+        smart_account::do_check_auth(&e, &signature_payload, &signatures, &auth_contexts)
+    }
+}
+
 fn sv<T: IntoVal<Env, Val>>(e: &Env, v: T) -> ScVal {
     ScVal::try_from_val(e, &v.into_val(e)).unwrap()
 }
@@ -83,11 +139,21 @@ fn contexts(inv: &SorobanAuthorizedInvocation) -> u32 {
     1 + inv.sub_invocations.iter().map(contexts).sum::<u32>()
 }
 
+/// Which smart account the agent's key lives in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wallet {
+    /// Pepe's account (`contracts/pepe-account`).
+    Pepe,
+    /// [`PlainAccount`].
+    Plain,
+}
+
 struct T {
     e: Env,
     account: Address,
     account_client: MultisigContractClient<'static>,
     guard: ChannelGuardClient<'static>,
+    verifier: Address,
     factory: Address,
     token: TokenClient<'static>,
     owner: Signer,
@@ -96,12 +162,23 @@ struct T {
     provider: Address,
     mallory: Address,
     commitment_key: BytesN<32>,
+    params: GuardParams,
     nonce: Cell<i64>,
     salt: Cell<u8>,
 }
 
 impl T {
+    /// Pepe's account with channel-guard on its agent rule, holding 100 USDC.
     fn new() -> Self {
+        Self::with(Wallet::Pepe)
+    }
+
+    /// The same set-up in a [`PlainAccount`].
+    fn plain() -> Self {
+        Self::with(Wallet::Plain)
+    }
+
+    fn with(wallet: Wallet) -> Self {
         let e = Env::default();
         e.mock_all_auths();
         e.ledger().set_timestamp(START_TS);
@@ -109,7 +186,7 @@ impl T {
 
         let verifier = e.register(MockVerifier, ());
         let owner = Signer::External(verifier.clone(), Bytes::from_array(&e, &[1; 32]));
-        let agent = Signer::External(verifier, Bytes::from_array(&e, &[2; 32]));
+        let agent = Signer::External(verifier.clone(), Bytes::from_array(&e, &[2; 32]));
         let admin = Address::generate(&e);
         let sac = e.register_stellar_asset_contract_v2(admin);
         let token = TokenClient::new(&e, &sac.address());
@@ -130,15 +207,16 @@ impl T {
             daily_limit: LIMIT,
             max_refund_wait: MAX_WAIT,
         };
-        let account = e.register(
-            MultisigContract,
-            (
-                vec![&e, owner.clone()],
-                agent.clone(),
-                guard_addr.clone(),
-                params.clone(),
-            ),
+        let args = (
+            vec![&e, owner.clone()],
+            agent.clone(),
+            guard_addr.clone(),
+            params.clone(),
         );
+        let account = match wallet {
+            Wallet::Pepe => e.register(MultisigContract, args),
+            Wallet::Plain => e.register(PlainAccount, args),
+        };
         let account_client = MultisigContractClient::new(&e, &account);
         StellarAssetClient::new(&e, &token.address).mint(&account, &(100 * USDC));
         let agent_rule = 1u32;
@@ -149,6 +227,7 @@ impl T {
             account,
             account_client,
             guard,
+            verifier,
             factory,
             token,
             owner,
@@ -156,22 +235,35 @@ impl T {
             agent_rule,
             provider,
             mallory,
+            params,
             nonce: Cell::new(0),
             salt: Cell::new(0),
         }
     }
 
-    /// Installs a signed authorization entry of `signer` under `rule`.
+    /// Installs a signed authorization entry of `signer` under `rule`, for every context.
     fn authorize(&self, signer: &Signer, rule: u32, inv: SorobanAuthorizedInvocation) {
+        let ids: std::vec::Vec<u32> = (0..contexts(&inv)).map(|_| rule).collect();
+        self.authorize_with(&[signer], &ids, inv);
+    }
+
+    /// Installs a signed authorization entry of `signers`, with one rule id per context of
+    /// `inv` in depth-first order (the order `__check_auth` receives them).
+    fn authorize_with(
+        &self,
+        signers: &[&Signer],
+        rule_ids: &[u32],
+        inv: SorobanAuthorizedInvocation,
+    ) {
         let n = self.nonce.get() + 1;
         self.nonce.set(n);
-        let ids = Vec::from_iter(&self.e, (0..contexts(&inv)).map(|_| rule));
+        let mut sigs = Map::new(&self.e);
+        for s in signers {
+            sigs.set((*s).clone(), Bytes::from_array(&self.e, &[9; 64]));
+        }
         let payload = AuthPayload {
-            signers: map![
-                &self.e,
-                (signer.clone(), Bytes::from_array(&self.e, &[9; 64]))
-            ],
-            context_rule_ids: ids,
+            signers: sigs,
+            context_rule_ids: Vec::from_slice(&self.e, rule_ids),
         };
         self.e.set_auths(&[SorobanAuthorizationEntry {
             credentials: SorobanCredentials::Address(SorobanAddressCredentials {
@@ -622,27 +714,34 @@ fn attack_open_with_the_thiefs_own_voucher_key() {
     t.open(USDC);
 }
 
+impl T {
+    /// The owner pins a new voucher key, for example after rotating it.
+    fn owner_pins_key(&self, key: &BytesN<32>) {
+        let e = &self.e;
+        self.authorize(
+            &self.owner,
+            0,
+            call(
+                &self.guard.address,
+                "set_commitment_key",
+                &[
+                    sv(e, key.clone()),
+                    sv(e, self.agent_rule),
+                    sv(e, self.account.clone()),
+                ],
+                &[],
+            ),
+        );
+        self.guard
+            .set_commitment_key(key, &self.agent_rule, &self.account);
+    }
+}
+
 #[test]
 fn owner_rotates_the_voucher_key() {
     let mut t = T::new();
-    let e = &t.e;
-    let new_key = BytesN::from_array(e, &[7; 32]);
-    t.authorize(
-        &t.owner,
-        0,
-        call(
-            &t.guard.address,
-            "set_commitment_key",
-            &[
-                sv(e, new_key.clone()),
-                sv(e, t.agent_rule),
-                sv(e, t.account.clone()),
-            ],
-            &[],
-        ),
-    );
-    t.guard
-        .set_commitment_key(&new_key, &t.agent_rule, &t.account);
+    let new_key = BytesN::from_array(&t.e, &[7; 32]);
+    t.owner_pins_key(&new_key);
     t.commitment_key = new_key;
     let ch = t.open(USDC);
     assert_eq!(t.balance(&ch), USDC);
@@ -985,6 +1084,149 @@ fn an_unused_approval_expires_with_its_ledger() {
     t.next_ledger();
     t.open(USDC);
     assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), 4 * USDC);
+}
+
+// ------------------------------------------- each channel's voucher key and rule (v6)
+
+#[test]
+fn the_guard_records_each_channels_provider_key_salt_and_rule() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    assert_eq!(
+        t.guard.channel_info(&t.account, &ch),
+        Some(ChannelInfo {
+            provider: t.provider.clone(),
+            commitment_key: t.commitment_key.clone(),
+            salt: BytesN::from_array(&t.e, &[1; 32]),
+            rule_id: t.agent_rule,
+        })
+    );
+    assert_eq!(
+        t.guard.channel_provider(&t.account, &ch),
+        Some(t.provider.clone())
+    );
+    assert_eq!(t.guard.channel_info(&t.account, &t.mallory), None);
+}
+
+/// v5 checked the pinned voucher key only at `open`, so after the owner rotated it the
+/// channels opened for the old key (whose vouchers the old key still signs) kept taking money.
+#[test]
+#[should_panic(expected = "Error(Contract, #4115)")] // CommitmentKeyNotApproved
+fn attack_top_up_a_channel_opened_for_a_rotated_key() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    t.owner_pins_key(&BytesN::from_array(&t.e, &[7; 32]));
+    t.top_up(&ch, USDC);
+}
+
+/// The same with the rotation between the approval and the deposit, in one ledger. Only a
+/// wallet without `assert_settled` can leave an approval pending that long.
+#[test]
+#[should_panic(expected = "Error(Contract, #4115)")] // CommitmentKeyNotApproved
+fn attack_deposit_approved_before_a_key_rotation_in_the_same_ledger() {
+    let t = T::plain();
+    let a = t.open(USDC);
+    let b = t.open(USDC);
+    t.close_start_hiding(&b, t.hidden_top_up(&a, USDC));
+    t.owner_pins_key(&BytesN::from_array(&t.e, &[7; 32]));
+    t.agent_transfer(&a, USDC);
+}
+
+/// Rotating the voucher key never traps money: the old channels still close and refund.
+#[test]
+fn channels_of_a_rotated_key_still_close_and_refund() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    t.owner_pins_key(&BytesN::from_array(&t.e, &[7; 32]));
+    let before = t.balance(&t.account);
+    let c = channel::Client::new(&t.e, &ch);
+    t.authorize(&t.agent, t.agent_rule, call(&ch, "close_start", &[], &[]));
+    c.close_start();
+    t.e.ledger()
+        .set_sequence_number(t.e.ledger().sequence() + 11);
+    t.authorize(&t.agent, t.agent_rule, call(&ch, "refund", &[], &[]));
+    c.refund();
+    assert_eq!(t.balance(&t.account), before + USDC);
+}
+
+impl T {
+    /// The owner adds a second agent rule, with its own key and channel-guard on the same terms.
+    fn owner_adds_agent_rule(&self, key_byte: u8) -> (Signer, u32) {
+        let e = &self.e;
+        let signer = Signer::External(self.verifier.clone(), Bytes::from_array(e, &[key_byte; 32]));
+        let name = String::from_str(e, "agent2");
+        let signers = vec![e, signer.clone()];
+        let mut policies: Map<Address, Val> = Map::new(e);
+        policies.set(self.guard.address.clone(), self.params.clone().into_val(e));
+        self.authorize(
+            &self.owner,
+            0,
+            call(
+                &self.account,
+                "add_context_rule",
+                &[
+                    sv(e, ContextRuleType::Default),
+                    sv(e, name.clone()),
+                    sv(e, None::<u32>),
+                    sv(e, signers.clone()),
+                    sv(e, policies.clone()),
+                ],
+                &[],
+            ),
+        );
+        let rule = self.account_client.add_context_rule(
+            &ContextRuleType::Default,
+            &name,
+            &None,
+            &signers,
+            &policies,
+        );
+        (signer, rule.id)
+    }
+
+    /// The `top_up` tree of `ch`, with the deposit under it.
+    fn top_up_tree(&self, ch: &Address, amount: i128) -> SorobanAuthorizedInvocation {
+        let e = &self.e;
+        let transfer = call(
+            &self.token.address,
+            "transfer",
+            &[
+                sv(e, self.account.clone()),
+                sv(e, ch.clone()),
+                sv(e, amount),
+            ],
+            &[],
+        );
+        call(ch, "top_up", &[sv(e, amount)], &[transfer])
+    }
+}
+
+/// Channels belong to the rule that opened them: another agent rule on the same account,
+/// with its own budget, cannot add money to them.
+#[test]
+#[should_panic(expected = "Error(Contract, #4109)")] // UnknownChannel
+fn attack_second_agent_tops_up_a_channel_of_the_first() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    let (agent2, rule2) = t.owner_adds_agent_rule(3);
+    t.authorize(&agent2, rule2, t.top_up_tree(&ch, USDC));
+    channel::Client::new(&t.e, &ch).top_up(&USDC);
+}
+
+/// The deposit re-check looks at the rule too: the `top_up` checked under the channel's rule,
+/// its transfer under the second rule.
+#[test]
+#[should_panic(expected = "Error(Contract, #4109)")] // UnknownChannel
+fn attack_deposit_checked_under_another_rule() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    let (agent2, rule2) = t.owner_adds_agent_rule(3);
+    t.authorize_with(
+        &[&t.agent, &agent2],
+        &[t.agent_rule, rule2],
+        t.top_up_tree(&ch, USDC),
+    );
+    channel::Client::new(&t.e, &ch).top_up(&USDC);
 }
 
 // ------------------------------------------------------------ storage lifetimes

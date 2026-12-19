@@ -10,15 +10,18 @@
 //!    the factory and token are the configured ones, `from` is the smart
 //!    account, `commitment_key` is the voucher key the owner pinned, `to` is an approved provider, `amount` fits in today's budget
 //!    and `wait` is at most the configured maximum. The address of the channel
-//!    the factory is about to deploy is computed here, registered, and the
-//!    deposit is expected next.
+//!    the factory is about to deploy is computed here and recorded with its
+//!    provider, voucher key, salt and rule ([`ChannelInfo`]), and the deposit
+//!    is expected next.
 //! 2. `channel.__constructor(..)` only for the channel expected by step 1.
-//! 3. `channel.top_up(amount)` on a registered channel within today's budget,
-//!    while its provider is still approved.
+//! 3. `channel.top_up(amount)` on a channel this rule opened, within today's
+//!    budget, while its provider is still approved and its voucher key is still
+//!    the pinned one.
 //! 4. `token.transfer(account, channel, amount)` only into the channel and for
-//!    the exact amount expected by step 1 or 3, in the same transaction.
-//! 5. `channel.close_start()` / `channel.refund()` on a registered channel:
-//!    funds can only flow back to the smart account.
+//!    the exact amount expected by step 1 or 3, in the same transaction. The
+//!    provider and the voucher key are checked again here.
+//! 5. `channel.close_start()` / `channel.refund()` on a channel this rule
+//!    opened: funds can only flow back to the smart account.
 //!
 //! While the owner has frozen the rule (`set_frozen`), steps 1, 3 and 4 are
 //! refused and only step 5 works, so money can leave channels but not enter them.
@@ -135,12 +138,29 @@ pub struct Expected {
     /// True once the channel's constructor (or top_up) context was seen.
     pub armed: bool,
     pub ledger: u32,
+    /// The rule whose context wrote it; only contexts of the same rule can use it.
+    pub rule_id: u32,
+}
+
+/// What the policy recorded about a channel it approved, at `open` time.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChannelInfo {
+    /// The channel's recipient (`to`).
+    pub provider: Address,
+    /// The voucher key the channel was opened for. It cannot change: the channel stores it.
+    pub commitment_key: BytesN<32>,
+    /// The salt given to `factory.open`, which fixes the channel's address.
+    pub salt: BytesN<32>,
+    /// The rule that opened the channel. Only contexts of that rule can use the channel.
+    pub rule_id: u32,
 }
 
 #[contracttype]
 pub enum Key {
     Params(Address, u32),
     Spend(Address, u32),
+    /// Every channel the policy approved: (account, channel) -> ChannelInfo.
     Channel(Address, Address),
     Expected(Address),
     /// Owner-set daily cap for one provider: (account, rule, provider) -> i128.
@@ -330,7 +350,7 @@ fn expected(e: &Env, account: &Address) -> Option<Expected> {
     exp.filter(|x| x.ledger == e.ledger().sequence())
 }
 
-fn expect(e: &Env, account: &Address, channel: &Address, amount: i128, armed: bool) {
+fn expect(e: &Env, account: &Address, rule_id: u32, channel: &Address, amount: i128, armed: bool) {
     if expected(e, account).is_some() {
         // One channel operation at a time keeps the accounting exact.
         panic_with_error!(e, GuardError::UnexpectedTransfer)
@@ -343,6 +363,7 @@ fn expect(e: &Env, account: &Address, channel: &Address, amount: i128, armed: bo
             amount,
             armed,
             ledger,
+            rule_id,
         },
     );
 }
@@ -359,10 +380,22 @@ fn not_frozen(e: &Env, account: &Address, rule_id: u32) {
     }
 }
 
-fn is_channel(e: &Env, account: &Address, channel: &Address) -> bool {
-    e.storage()
-        .persistent()
-        .has(&Key::Channel(account.clone(), channel.clone()))
+/// The record of a channel that `rule_id` opened. Channels of other rules count as unknown.
+fn own_channel(e: &Env, account: &Address, rule_id: u32, channel: &Address) -> ChannelInfo {
+    channel_info(e, account, channel)
+        .filter(|c| c.rule_id == rule_id)
+        .unwrap_or_else(|| panic_with_error!(e, GuardError::UnknownChannel))
+}
+
+/// New money may go into a channel only while its provider is still approved and its voucher
+/// key is still the pinned one: the owner may have changed either since the channel was opened.
+fn may_take_money(e: &Env, p: &GuardParams, c: &ChannelInfo) {
+    if !p.providers.contains(&c.provider) {
+        panic_with_error!(e, GuardError::ProviderNotApproved)
+    }
+    if c.commitment_key != p.commitment_key {
+        panic_with_error!(e, GuardError::CommitmentKeyNotApproved)
+    }
 }
 
 /// Address the factory will deploy for `(from, salt)`.
@@ -423,7 +456,7 @@ pub fn enforce(
             panic_with_error!(e, GuardError::WaitTooLong)
         }
         let channel = channel_address(e, &p.factory, account, &salt);
-        if is_channel(e, account, &channel) {
+        if channel_info(e, account, &channel).is_some() {
             // A second `open` for the same channel can never deploy. Allowing it would let the
             // agent change which provider this channel is recorded under.
             panic_with_error!(e, GuardError::ChannelExists)
@@ -431,11 +464,17 @@ pub fn enforce(
         let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
         charge_provider(e, account, context_rule.id, &to, amount);
         let key = Key::Channel(account.clone(), channel.clone());
-        e.storage().persistent().set(&key, &to);
+        let info = ChannelInfo {
+            provider: to.clone(),
+            commitment_key,
+            salt,
+            rule_id: context_rule.id,
+        };
+        e.storage().persistent().set(&key, &info);
         e.storage()
             .persistent()
             .extend_ttl(&key, RECORD_TTL_THRESHOLD, RECORD_TTL_EXTEND);
-        expect(e, account, &channel, amount, false);
+        expect(e, account, context_rule.id, &channel, amount, false);
         ChannelApproved {
             smart_account: account.clone(),
             channel,
@@ -462,10 +501,10 @@ pub fn enforce(
         if !exp.armed || from != *account || to != exp.channel || amount != exp.amount {
             panic_with_error!(e, GuardError::UnexpectedTransfer)
         }
-        // Checked again here: the owner may have removed the provider earlier in this same ledger.
-        if !channel_provider(e, account, &to).is_some_and(|x| p.providers.contains(&x)) {
-            panic_with_error!(e, GuardError::ProviderNotApproved)
-        }
+        // Checked again here: earlier in this same ledger the owner may have removed the
+        // provider or rotated the voucher key.
+        let channel = own_channel(e, account, context_rule.id, &to);
+        may_take_money(e, &p, &channel);
         e.storage()
             .temporary()
             .remove(&Key::Expected(account.clone()));
@@ -476,7 +515,7 @@ pub fn enforce(
     if *fn_name == Symbol::new(e, "__constructor") {
         let mut exp = expected(e, account)
             .unwrap_or_else(|| panic_with_error!(e, GuardError::UnexpectedTransfer));
-        if exp.armed || exp.channel != *contract {
+        if exp.armed || exp.channel != *contract || exp.rule_id != context_rule.id {
             panic_with_error!(e, GuardError::UnexpectedTransfer)
         }
         exp.armed = true;
@@ -486,22 +525,15 @@ pub fn enforce(
         return;
     }
 
-    if !is_channel(e, account, contract) {
-        panic_with_error!(e, GuardError::UnknownChannel)
-    }
+    let channel = own_channel(e, account, context_rule.id, contract);
 
     if *fn_name == Symbol::new(e, "top_up") {
         not_frozen(e, account, context_rule.id);
         let amount: i128 = arg(e, args, 0);
-        let provider = channel_provider(e, account, contract)
-            .unwrap_or_else(|| panic_with_error!(e, GuardError::UnknownChannel));
-        // The owner may have removed the provider after this channel was opened.
-        if !p.providers.contains(&provider) {
-            panic_with_error!(e, GuardError::ProviderNotApproved)
-        }
+        may_take_money(e, &p, &channel);
         let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
-        charge_provider(e, account, context_rule.id, &provider, amount);
-        expect(e, account, contract, amount, true);
+        charge_provider(e, account, context_rule.id, &channel.provider, amount);
+        expect(e, account, context_rule.id, contract, amount, true);
         TopUpApproved {
             smart_account: account.clone(),
             channel: contract.clone(),
@@ -512,6 +544,8 @@ pub fn enforce(
         return;
     }
 
+    // Money can only come back: allowed even while frozen, after the provider was removed or
+    // after the voucher key was rotated.
     if *fn_name == Symbol::new(e, "close_start") || *fn_name == Symbol::new(e, "refund") {
         return;
     }
@@ -693,8 +727,12 @@ pub fn spent_today(e: &Env, rule_id: u32, account: &Address) -> i128 {
     }
 }
 
-pub fn channel_provider(e: &Env, account: &Address, channel: &Address) -> Option<Address> {
+pub fn channel_info(e: &Env, account: &Address, channel: &Address) -> Option<ChannelInfo> {
     e.storage()
         .persistent()
         .get(&Key::Channel(account.clone(), channel.clone()))
+}
+
+pub fn channel_provider(e: &Env, account: &Address, channel: &Address) -> Option<Address> {
+    channel_info(e, account, channel).map(|c| c.provider)
 }

@@ -8,7 +8,7 @@ use stellar_accounts::{
     smart_account::{ContextRule, Signer},
 };
 
-pub use guard::{GuardError, GuardParams};
+pub use guard::{ChannelInfo, GuardError, GuardParams};
 
 #[contract]
 pub struct ChannelGuard;
@@ -130,6 +130,12 @@ impl ChannelGuard {
     /// The provider of a channel this policy approved, if any.
     pub fn channel_provider(e: &Env, smart_account: Address, channel: Address) -> Option<Address> {
         guard::channel_provider(e, &smart_account, &channel)
+    }
+
+    /// What the policy recorded about a channel it approved: provider, voucher key, salt and
+    /// the rule that opened it.
+    pub fn channel_info(e: &Env, smart_account: Address, channel: Address) -> Option<ChannelInfo> {
+        guard::channel_info(e, &smart_account, &channel)
     }
 
     /// The channel address the factory will deploy for this account and salt.
