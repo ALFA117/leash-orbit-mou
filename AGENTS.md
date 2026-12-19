@@ -8,19 +8,25 @@ How to run, test and change Leash Orbit Mou. Written for coding agents and human
 ./scripts/run.sh
 ```
 
-Then open http://localhost:8787. The script installs dependencies, deploys a fresh copy of every contract to Stellar testnet under new local identities (only if `.env.testnet` does not exist yet), and starts the demo: provider, Pepe and the web page in one process.
+Then open http://localhost:8787. The script first checks every prerequisite and lists everything missing at once, each with the command that installs it. Then it installs dependencies, deploys a fresh copy of every contract to Stellar testnet under new local identities (only if `.env.testnet` does not exist yet), and starts the demo: provider, Pepe and the web page in one process.
 
-Requirements: Node 22.12+ with pnpm, Stellar CLI 30+, Rust with `rustup target add wasm32v1-none`.
-For real model output, run `pnpm llm` in another terminal first (Qwen2.5-1.5B with llama.cpp, free and local), or set `LLM_BASE_URL`. Otherwise the provider uses a mock LLM and says so in every answer.
+Requirements: Node 22.12+ and pnpm (without pnpm, run.sh uses `npx -y pnpm@12.23.0`). The first run, which deploys, also needs Stellar CLI 30+, Rust through rustup and curl. `rust-toolchain.toml` pins Rust 1.100.1 with the `wasm32v1-none` target; rustup installs it on first use.
+
+run.sh does not start a model. For real model output, run `pnpm llm` in another terminal first (Qwen2.5-1.5B with llama.cpp, free and local), or set `LLM_BASE_URL`. Otherwise the provider uses a mock LLM and says so in every answer.
+
+To deploy the way a judge on a new machine would, with new identities funded by friendbot, use an empty Stellar config in a clone that has no `.env.testnet` yet: `XDG_CONFIG_HOME=$(mktemp -d) ./scripts/run.sh`. The deploy replaces `deployments/testnet.json`; `git checkout deployments/testnet.json` brings ours back. On 2026-12-19 this took 134 s on a Mac from an empty Stellar config to the demo answering (Rust already installed).
 
 ## Other commands
 
 | Command | What it does |
 |---|---|
-| `cargo test --workspace` | 65 contract tests, 37 of them for channel-guard (real auth entries, no `mock_all_auths`) |
-| `cargo fmt -p channel-guard -- --check` and `cargo clippy -p channel-guard --all-targets -- -D warnings` | style and lint for our policy; CI fails on either |
-| `pnpm test` | 49 TypeScript tests: the OpenAI-style API through the official SDK, voucher binding, Pepe against a dishonest provider, the provider against a hostile agent, the demo's Host/Origin rule, when the provider cashes, how errors are named |
+| `pnpm test:contracts` | builds the wasm the tests import (`stellar contract build --locked`), then `cargo test --locked --workspace`: 65 contract tests, 37 of them for channel-guard (real auth entries, no `mock_all_auths`) |
+| `cargo fmt -p channel-guard -- --check` and `cargo clippy --locked -p channel-guard --all-targets -- -D warnings` | style and lint for our policy; CI fails on either |
+| `pnpm test` | 51 TypeScript tests: the OpenAI-style API through the official SDK, voucher binding, Pepe against a dishonest provider, the provider against a hostile agent, the demo's Host/Origin rule, when the provider cashes, how errors are named, the try-it box |
 | `pnpm typecheck` | strict TypeScript |
+| `pnpm check` | `pnpm typecheck`, then `pnpm test` |
+| `pnpm smoke [url]` | the live product, keyless and read-only: five verdicts from the landing's try-it box (a stranger, an approved provider, over the budget, a thief's payment key, a direct transfer), then `pnpm verify-live`. One PASS or FAIL line each; exit 1 on any surprise |
+| `pnpm verify-live [url]` | the landing serves its files, every transaction and contract the docs link to exists on testnet, and no contract instance or wasm code of the current deployment expires within 10 days (older linked contracts only warn) |
 | `pnpm llm` | open model on this machine, port 8080; the provider finds it alone (start it before the demo) |
 | `pnpm gateway` | OpenAI-style API on http://127.0.0.1:8788/v1, paid by Pepe (needs `pnpm demo` or `pnpm provider` running) |
 | `pnpm example` | a small app written with the official OpenAI SDK, using the gateway |
@@ -28,12 +34,52 @@ For real model output, run `pnpm llm` in another terminal first (Qwen2.5-1.5B wi
 | `pnpm agent "prompt"` | Pepe asks the running provider and pays per token |
 | `pnpm reclaim` | Provider vanished: Pepe closes alone, waits 12 ledgers, takes the rest back |
 | `POST /api/limit?as=owner\|agent&usdc=N[&scope=a\|b]` | demo endpoint: the owner (or, refused, Pepe) sets the daily limit, or with `scope` one provider's limit (0 removes it) |
-| `pnpm approve-provider` | The owner's key adds a provider to channel-guard (with no address it creates a second testnet provider) |
-| `pnpm freeze` / `pnpm unfreeze` | the owner's emergency stop: empties the allowlist, then restores it (`POST /api/freeze?on=1\|0` in the demo) |
+| `pnpm approve-provider` | The owner's key adds a provider to channel-guard (with no address it creates a second testnet provider, funded by friendbot, with a USDC trustline) |
+| `pnpm freeze` / `pnpm unfreeze` | the owner's emergency stop: sets or clears channel-guard's frozen flag (`set_frozen`, since v5). While frozen, Pepe can open no channel and add no money to one (`#4114 Frozen`), but it can still close channels and get its money back. The provider list, the limits and today's spend are untouched (`POST /api/freeze?on=1\|0` in the demo) |
 | `pnpm prove-hidden-call` | on testnet: an approval hidden in a signed call is used after a freeze. v4 refuses it |
 | `pnpm prove-revoke` | on testnet: the owner removes a provider, a top-up to it is refused, Pepe recovers its money, the owner approves it again |
-| `pnpm attacks` | runs the 9 attacks against testnet (needs `pnpm provider` running) |
-| `./scripts/deploy-testnet.sh` | redeploys everything; writes `deployments/testnet.json` and one secrets file per role |
+| `pnpm attacks` | runs the 9 attacks against testnet (needs `pnpm demo` or `pnpm provider` running); exit 1 unless all 9 are blocked |
+| `./scripts/deploy-testnet.sh` | redeploys everything: funds any identity without a testnet account through friendbot (with retries), checks the USDC trustlines, extends the new contracts and their code to 60 days (testnet gives about 7), prints a link for each transaction, writes `deployments/testnet.json` and one secrets file per role |
+
+## Environment
+
+Every variable the code reads. [.env.example](.env.example) has the same list with defaults; nothing loads it by itself. The deploy writes the secrets to the `.env.testnet*` files named below (gitignored); an exported variable with the same name is used only when its file does not set it.
+
+| Name | Default | Read by | Secret |
+|---|---|---|---|
+| `LLM_BASE_URL` | none: llama.cpp on 127.0.0.1:8080 or Ollama on 127.0.0.1:11434 if one answers, else the mock | `src/lib/llm.ts` (provider, demo) | no |
+| `LLM_MODEL` | the first model the server lists | `src/lib/llm.ts` | no |
+| `LLM_API_KEY` | none | `src/lib/llm.ts`, sent only to `LLM_BASE_URL` | yes |
+| `LEASH_LLM` | none; `mock` forces the mock LLM | `src/lib/llm.ts` | no |
+| `LEASH_NETWORK` | `testnet` | `src/lib/config.ts`: picks `deployments/<network>.json` and `.env.<network>*` | no |
+| `LEASH_DATA_DIR` | `data/` in the repo | `src/lib/config.ts` (Pepe's channels, provider vouchers); `deploy-testnet.sh` moves old channel files aside | no |
+| `PORT` | `8787` | demo, provider | no |
+| `HOST` | `127.0.0.1` | demo | no |
+| `GATEWAY_PORT` | `8788` | gateway | no |
+| `PROVIDER_URL` | `ws://localhost:8787` | agent, gateway, attacks | no |
+| `DEPOSIT_USDC` | `0.5` | agent, gateway | no |
+| `MAX_TOKENS` | `300` | agent | no |
+| `LEASH_GATEWAY_KEY` | none (no key required) | gateway, `examples/openai-app.ts` | yes |
+| `OPENAI_BASE_URL` | `http://127.0.0.1:8788/v1` | `examples/openai-app.ts` | no |
+| `DAILY_LIMIT` | `50000000` (5 USDC); public Pepe `5000000` | `deploy-testnet.sh`, `deploy-public-pepe.sh` | no |
+| `MAX_WAIT` | `120` ledgers | `deploy-testnet.sh`, `deploy-public-pepe.sh` | no |
+| `FUND_USDC` | `100000000` (10 USDC); public Pepe `10000000000` | `deploy-testnet.sh`, `deploy-public-pepe.sh` | no |
+| `PNPM` | `pnpm`, else `npx -y pnpm@12.23.0` | `run.sh` sets it for `deploy-testnet.sh` | no |
+| `XDG_CONFIG_HOME` | `~/.config` | the Stellar CLI (identities in `$XDG_CONFIG_HOME/stellar`), not our code | no, but the identities' keys live there |
+| `DEMO_URL` | `http://localhost:8787` | `scripts/record-proof.mjs` | no |
+| `SITE_URL` | `https://leash-orbit-mou.vercel.app` | `scripts/build-site.mjs` | no |
+| `AGENT_SECRET_HEX`, `SUBMITTER_SECRET` | written to `.env.testnet` | Pepe (`loadAgent`) | yes |
+| `COMMITMENT_SECRET_HEX` | written to `.env.testnet.vouchers` | Pepe (`loadAgent`) | yes |
+| `OWNER_SECRET_HEX` | written to `.env.testnet.owner` | demo, owner commands (`loadActors`) | yes |
+| `PROVIDER_SECRET`, `PROVIDER2_SECRET` | written to `.env.testnet.provider` | provider, demo | yes |
+
+`deploy-public-pepe.sh` writes public Pepe's owner and voucher keys to `.env.testnet.public-owner`, which no command reads.
+
+## CI
+
+- `.github/workflows/ci.yml`, on every push to main and every pull request: the contracts (Rust from `rust-toolchain.toml`, `stellar contract build --locked`, the 65 tests, rustfmt, clippy, and the SHA-256 of the built `channel_guard.wasm` against the guard deployed at `channelGuard` in `deployments/testnet.json`), and the client (`pnpm typecheck`, `pnpm test`).
+- `.github/workflows/watch.yml`, hourly, on every push to main and by hand: `pnpm verify-live` against the production landing.
+- `.github/workflows/fresh-deploy.yml`, weekly and by hand: a clean runner with no repository secrets and an empty Stellar config runs `./scripts/run.sh` (a full deploy to testnet), then Pepe pays for one answer with the mock LLM and `pnpm attacks` must block all 9. The run's summary lists the new contracts and transactions.
 
 ## Layout
 
@@ -44,11 +90,14 @@ For real model output, run `pnpm llm` in another terminal first (Qwen2.5-1.5B wi
 - `src/lib`: Soroban client (smart-account Ed25519 signing), channel helpers, protocol, LLM.
 - `src/gateway`: the OpenAI-style API. It spends Pepe's money, so keep its Host, Origin and content-type checks.
 - `src/provider`, `src/agent`, `src/demo`, `web`: provider, Pepe, demo server and page.
+- `src/live`: the landing's try-it box (a Vercel function that only simulates with public Pepe's published key).
 
 ## Rules
 
 - Code under `src/agent` uses `loadAgent()`, never `loadActors()`: Pepe must run without the owner's or the provider's key.
 - Everything read from a WebSocket is untrusted. Check it (`parseAgentMsg`) before use.
-- Never commit `.env.*` (keys) or `data/` (Pepe's channel keys, provider vouchers). Both are gitignored.
+- Never commit `.env.*` (keys; `.env.example` is the exception) or `data/` (Pepe's channel keys, provider vouchers). Both are gitignored.
 - Amounts are i128 / bigint in USDC base units (7 decimals). Never use floats for money outside display.
 - The guard's error codes live in `contracts/channel-guard/src/guard.rs` (4100–4115); `src/lib/explain.ts` maps them for display.
+- A new environment variable goes into `.env.example` and the Environment table above.
+- Changing the Rust version in `rust-toolchain.toml` changes every wasm (they record it), so the deployed channel-guard no longer matches the build until it is redeployed.
