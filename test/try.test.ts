@@ -1,9 +1,44 @@
-/** The "Try to break it" box: what it accepts, and that it never sends anything. */
+/** The "Try to break it" box: what it accepts, that it never sends anything, and that only the leash gives verdicts. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Keypair } from "@stellar/stellar-sdk";
-import { parseTry, publicActors, type PublicPepe } from "../src/live/try.ts";
-import type { Deployment } from "../src/lib/config.ts";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { build } from "esbuild";
+import { ROOT } from "../src/lib/config.ts";
+import { SorobanError } from "../src/lib/soroban.ts";
+import { type Attempt, isVerdict, parseTry, publicActors, type PublicPepe, tryPay } from "../src/live/try.ts";
+import { TRIES_PER_MINUTE, tryHandler } from "../src/live/api.ts";
+
+const contract = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
+const GUARD = contract(1);
+const USDC = contract(2);
+const APPROVED = Keypair.random().publicKey();
+
+/** A public Pepe on an RPC that never answers: nothing in these tests reaches a network. */
+const pub: PublicPepe = {
+  network: "testnet",
+  rpcUrl: "https://127.0.0.1:1",
+  networkPassphrase: "Test SDF Network ; September 2015",
+  usdc: USDC,
+  channelWasmHash: "00",
+  factory: contract(3),
+  ed25519Verifier: contract(4),
+  channelGuard: GUARD,
+  simulationSource: Keypair.random().publicKey(),
+  pepeAccount: contract(5),
+  agentRuleId: 1,
+  agentPublicKey: "11".repeat(32),
+  agentSecretHex: "22".repeat(32),
+  commitmentPublicKey: "33".repeat(32),
+  providers: [APPROVED],
+  dailyLimit: "5000000",
+  maxRefundWait: 120,
+};
+
+/** What a simulation refused by channel-guard looks like. */
+const refused = (code: number, contract = GUARD) => new SorobanError("HostError: Error(Auth, InvalidAction)", undefined, [{ contract, code }]);
 
 test("the box accepts the three actions and sane numbers, and says what is wrong otherwise", () => {
   assert.deepEqual(parseTry({ action: "open", to: "random", usdc: "0.1", wait: "12" }), { action: "open", to: "random", usdc: 0.1, wait: 12, key: "pinned" });
@@ -18,10 +53,158 @@ test("the box accepts the three actions and sane numbers, and says what is wrong
 });
 
 test("public Pepe only simulates: its Soroban client is a dry run with no secret to sign a transaction", () => {
-  const base = { provider: Keypair.random().publicKey(), ed25519Verifier: "CV", networkPassphrase: "Test SDF Network ; September 2015", rpcUrl: "https://rpc.invalid" } as unknown as Deployment;
-  const pub = { pepeAccount: "CP", agentRuleId: 1, agentPublicKey: "ab", agentSecretHex: "cd", commitmentPublicKey: "ef", providers: [], dailyLimit: "1", maxRefundWait: 120 } as PublicPepe;
-  const { sb, dep } = publicActors(base, pub);
+  const { sb, dep } = publicActors(pub);
   assert.equal(sb.dryRun, true);
   assert.equal(sb.submitter.canSign(), false);
-  assert.equal(dep.pepeAccount, "CP");
+  assert.equal(sb.submitter.publicKey(), pub.simulationSource);
+  assert.equal(dep.pepeAccount, pub.pepeAccount);
+  assert.equal(dep.channelGuard, GUARD);
+  assert.equal(dep.rpcUrl, pub.rpcUrl);
+});
+
+test("only a contract or the account's auth check refusing is a verdict", () => {
+  assert.equal(isVerdict(refused(4104)), true);
+  assert.equal(isVerdict(new SorobanError("HostError: Error(Auth, InvalidAction)", undefined, [], ["contract re-entry is not allowed"])), true);
+  assert.equal(isVerdict(new SorobanError("HostError: Error(Contract, #13)")), true);
+  // The host failing for its own reasons, or no simulation at all, says nothing about the leash.
+  assert.equal(isVerdict(new SorobanError("HostError: Error(Budget, ExceededLimit)")), false);
+  assert.equal(isVerdict(new SorobanError("tx ab was not taken before its time bound", undefined, [], [], "TRY_AGAIN_LATER")), false);
+  assert.equal(isVerdict(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { code: "ECONNREFUSED" })), false);
+  assert.equal(isVerdict({ code: 404, message: "not found" }), false);
+});
+
+test("a leash refusal is a verdict, named by its code", async () => {
+  const attempt: Attempt = async () => {
+    throw refused(4104);
+  };
+  const r = await tryPay(pub, parseTry({ action: "open", to: "random" }), attempt);
+  assert.equal(r.allowed, false);
+  assert.equal(r.by, "channel-guard #4104 ProviderNotApproved");
+  assert.equal(r.budgetUsedUp, undefined);
+  assert.match(r.request.to, /^G/); // "random" became a fresh address
+});
+
+/** What the RPC client throws when nothing answers at the RPC address. */
+const NO_ANSWER = /fetch failed|ECONNREFUSED/;
+
+test("when testnet does not answer, tryPay rejects instead of reporting Blocked", async () => {
+  // The real simulation, against an RPC address where nothing listens.
+  await assert.rejects(tryPay(pub, parseTry({ action: "open", to: APPROVED, usdc: "0.1" })), (e: unknown) => !isVerdict(e) && NO_ANSWER.test(String((e as Error).message)));
+  const attempt: Attempt = async () => {
+    throw new Error("socket hang up");
+  };
+  await assert.rejects(tryPay(pub, parseTry({ action: "transfer", to: APPROVED }), attempt), /socket hang up/);
+});
+
+test("refused for the budget even at 0.0000001 USDC: the shared daily budget is used up", async () => {
+  const amounts: bigint[] = [];
+  const attempt: Attempt = async (_a, _req, amount) => {
+    amounts.push(amount);
+    throw refused(4105);
+  };
+  const r = await tryPay(pub, parseTry({ action: "open", to: APPROVED, usdc: "0.1" }), attempt);
+  assert.deepEqual(amounts, [1_000_000n, 1n]); // the same open again, for one stroop
+  assert.equal(r.allowed, false);
+  assert.equal(r.budgetUsedUp, true);
+  assert.equal(r.by, "channel-guard #4105 BudgetExceeded");
+  assert.match(r.detail, /used up today/);
+  assert.match(r.detail, /0\.5 USDC/);
+  assert.match(r.detail, /public on purpose/);
+});
+
+test("over budget only for this amount: a plain BudgetExceeded verdict", async () => {
+  const attempt: Attempt = async (_a, _req, amount) => {
+    if (amount > 1n) throw refused(4105);
+  };
+  const r = await tryPay(pub, parseTry({ action: "open", to: APPROVED, usdc: "6" }), attempt);
+  assert.equal(r.allowed, false);
+  assert.equal(r.budgetUsedUp, undefined);
+  assert.equal(r.by, "channel-guard #4105 BudgetExceeded");
+});
+
+test("a budget probe that gets no answer gives no verdict either", async () => {
+  const attempt: Attempt = async (_a, _req, amount) => {
+    throw amount > 1n ? refused(4105) : new Error("fetch failed");
+  };
+  await assert.rejects(tryPay(pub, parseTry({ action: "open", to: APPROVED, usdc: "0.1" }), attempt), /fetch failed/);
+});
+
+test("the token refusing first is said in words", async () => {
+  const attempt: Attempt = async () => {
+    throw new SorobanError("HostError: Error(Contract, #13)", undefined, [{ contract: USDC, code: 13 }]);
+  };
+  const r = await tryPay(pub, parseTry({ action: "transfer", to: APPROVED }), attempt);
+  assert.equal(r.by, "USDC contract #13: the receiver has no USDC trustline");
+});
+
+test("the old three-argument call still works, and public-pepe.json's own values win", async () => {
+  let seen: PublicPepe | undefined;
+  const base = { ...pub, channelGuard: "COLD", rpcUrl: "https://127.0.0.1:2", provider: APPROVED } as unknown as Parameters<typeof tryPay>[0];
+  // With three arguments the real simulation runs; it gets no answer here, so the call rejects.
+  await assert.rejects(tryPay(base as never, pub, parseTry({ action: "open" })), NO_ANSWER);
+  const attempt: Attempt = async (a) => {
+    seen = a.pub;
+  };
+  await tryPay(pub, parseTry({ action: "open" }), attempt);
+  assert.equal(seen?.channelGuard, GUARD);
+});
+
+/** A fake Vercel request and response. */
+async function call(handler: ReturnType<typeof tryHandler>, method: string, query: Record<string, string>, ip = "203.0.113.7") {
+  let status = 0;
+  let body = "";
+  const res = {
+    statusCode: 0,
+    setHeader() {},
+    end(b: string) {
+      status = this.statusCode;
+      body = b;
+    },
+  };
+  await handler({ method, query, headers: { "x-forwarded-for": `${ip}, 10.0.0.1` }, url: "/api/try" } as never, res as never);
+  return { status, body: JSON.parse(body) as Record<string, unknown> };
+}
+
+test("the API answers 405 to POST and 400 to a bad address", async () => {
+  const handler = tryHandler(pub);
+  assert.equal((await call(handler, "POST", { action: "open" })).status, 405);
+  const bad = await call(handler, "GET", { action: "open", to: "GABC" });
+  assert.equal(bad.status, 400);
+  assert.match(String(bad.body.error), /Stellar address/);
+});
+
+test(`the API answers 429 to the ${TRIES_PER_MINUTE + 1}th call in a minute from one address`, async () => {
+  const handler = tryHandler(pub);
+  for (let i = 0; i < TRIES_PER_MINUTE; i++) assert.equal((await call(handler, "GET", { action: "nope" })).status, 400);
+  assert.equal((await call(handler, "GET", { action: "nope" })).status, 429);
+  // Another visitor still gets through.
+  assert.equal((await call(handler, "GET", { action: "nope" }, "198.51.100.9")).status, 400);
+});
+
+test("the API answers 502 when testnet does not answer, never a verdict", async () => {
+  const r = await call(tryHandler(pub), "GET", { action: "open", to: APPROVED, usdc: "0.1", wait: "12" });
+  assert.equal(r.status, 502);
+  assert.match(String(r.body.error), /^testnet did not answer: /);
+  assert.match(String(r.body.error), NO_ANSWER);
+  assert.equal(r.body.allowed, undefined);
+});
+
+test("the try box never reads deployments/testnet.json", async () => {
+  for (const entry of ["src/live/api.ts", "scripts/try-public.ts"]) {
+    const out = await build({ entryPoints: [join(ROOT, entry)], bundle: true, write: false, metafile: true, platform: "node", format: "esm", packages: "external", logLevel: "silent" });
+    const inputs = Object.keys(out.metafile.inputs).map((f) => relative(ROOT, join(process.cwd(), f)));
+    assert.ok(inputs.includes(join("deployments", "public-pepe.json")), `${entry} should bundle public-pepe.json`);
+    assert.ok(!inputs.some((f) => f.endsWith("testnet.json")), `${entry} bundles ${inputs.join(", ")}`);
+    // Nor does any module it runs load a deployment from disk at run time (comments may name the file).
+    for (const f of inputs.filter((i) => i.endsWith(".ts") && i !== join("src", "lib", "config.ts"))) {
+      const code = readFileSync(join(ROOT, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      assert.doesNotMatch(code, /testnet\.json|loadDeployment\(|loadActors\(/, f);
+    }
+  }
+});
+
+test("pnpm try-public exits 1 when a case gives no verdict", () => {
+  const r = spawnSync(process.execPath, ["--import", "tsx", "scripts/try-public.ts", "open", "Gnope"], { cwd: ROOT, encoding: "utf8", timeout: 60_000 });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /^ERROR {2}no verdict: to must be a Stellar address/);
 });
