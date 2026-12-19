@@ -653,7 +653,8 @@ pub fn enforce(
         }
         // 6. a direct payment. It publishes no event and writes no new entry (the day counter
         // exists since install), so it simulates like a plain token transfer: x402
-        // facilitators refuse payments that emit other events or cost more than a transfer.
+        // facilitators refuse a payment whose simulation emits any event other than the
+        // token's transfer, and cap the fee they pay.
         if !p.merchants.contains(&to) {
             panic_with_error!(e, GuardError::MerchantNotApproved)
         }
