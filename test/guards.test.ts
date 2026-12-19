@@ -2,10 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import type { networkInterfaces } from "node:os";
+import { join } from "node:path";
 import { ROOT, secretsFile } from "../src/lib/config.ts";
 import { sameSite } from "../src/lib/same-site.ts";
 import { shouldCash } from "../src/provider/provider.ts";
-import { explain } from "../src/lib/explain.ts";
+import { explain, GUARD_CODES } from "../src/lib/explain.ts";
 import { SorobanError } from "../src/lib/soroban.ts";
 
 test("the demo answers its own page and local tools", () => {
@@ -31,9 +33,58 @@ test("the demo refuses DNS rebinding (a foreign Host)", () => {
   assert.equal(sameSite({}, 8787), false);
 });
 
-test("bound to another interface on purpose, only the Origin rule applies", () => {
-  assert.equal(sameSite({ host: "demo.lan:8787" }, 8787, "0.0.0.0"), true);
-  assert.equal(sameSite({ host: "demo.lan:8787", origin: "https://evil.example" }, 8787, "0.0.0.0"), false);
+/** A machine with a LAN address and a link-local IPv6 one, as os.networkInterfaces() reports them. */
+const nics = {
+  lo0: [{ address: "127.0.0.1", family: "IPv4" }, { address: "::1", family: "IPv6" }],
+  en0: [{ address: "192.168.1.20", family: "IPv4" }, { address: "fe80::1c2b:3cff:fe4d:5e6f%en0", family: "IPv6" }],
+} as unknown as ReturnType<typeof networkInterfaces>;
+const none = { allowedHosts: "", interfaces: nics };
+
+test("bound to 127.0.0.1 (the default), only this machine's own names are answered", () => {
+  for (const host of ["localhost:8787", "127.0.0.1:8787", "[::1]:8787"]) assert.equal(sameSite({ host }, 8787, "127.0.0.1", none), true, host);
+  // A rebinding page: evil.example now resolves to 127.0.0.1, but the browser still sends its name.
+  assert.equal(sameSite({ host: "evil.example:8787" }, 8787, "127.0.0.1", none), false);
+  // Bound to loopback, the LAN address cannot reach it, so it is no name of this server.
+  assert.equal(sameSite({ host: "192.168.1.20:8787" }, 8787, "127.0.0.1", none), false);
+});
+
+test("bound to 0.0.0.0, this machine's addresses are answered and any other name is refused", () => {
+  assert.equal(sameSite({ host: "192.168.1.20:8787" }, 8787, "0.0.0.0", none), true); // a phone on the same Wi-Fi
+  assert.equal(sameSite({ host: "localhost:8787" }, 8787, "0.0.0.0", none), true);
+  assert.equal(sameSite({ host: "[fe80::1c2b:3cff:fe4d:5e6f]:8787" }, 8787, "0.0.0.0", none), true);
+  // The hole this closes: bound to all interfaces, a rebinding name used to pass with no Origin.
+  assert.equal(sameSite({ host: "demo.lan:8787" }, 8787, "0.0.0.0", none), false);
+  assert.equal(sameSite({ host: "rebind.evil.example:8787" }, 8787, "0.0.0.0", none), false);
+  assert.equal(sameSite({ host: "192.168.1.20:9999" }, 8787, "0.0.0.0", none), false);
+});
+
+test("bound to ::, the same rule holds for IPv6", () => {
+  assert.equal(sameSite({ host: "[::1]:8787" }, 8787, "::", none), true);
+  assert.equal(sameSite({ host: "192.168.1.20:8787" }, 8787, "::", none), true);
+  assert.equal(sameSite({ host: "evil.example:8787" }, 8787, "::", none), false);
+});
+
+test("bound to one LAN address, that address is answered as well", () => {
+  assert.equal(sameSite({ host: "192.168.1.20:8787" }, 8787, "192.168.1.20", none), true);
+  assert.equal(sameSite({ host: "10.0.0.7:8787" }, 8787, "192.168.1.20", none), false);
+  assert.equal(sameSite({ host: "[fe80::1]:8787" }, 8787, "fe80::1", none), true);
+});
+
+test("a name of this machine is answered once it is in ALLOWED_HOSTS", () => {
+  const o = { allowedHosts: "demo.lan, My-Mac.local:8787, [fd00::5]", interfaces: nics };
+  assert.equal(sameSite({ host: "demo.lan:8787" }, 8787, "0.0.0.0", o), true);
+  assert.equal(sameSite({ host: "my-mac.local:8787" }, 8787, "0.0.0.0", o), true);
+  assert.equal(sameSite({ host: "[fd00::5]:8787" }, 8787, "0.0.0.0", o), true);
+  assert.equal(sameSite({ host: "demo.lan:9999" }, 8787, "0.0.0.0", o), false);
+  assert.equal(sameSite({ host: "other.lan:8787" }, 8787, "0.0.0.0", o), false);
+});
+
+test("an allowed Host still needs a matching Origin when one is sent", () => {
+  const o = { allowedHosts: "demo.lan", interfaces: nics };
+  assert.equal(sameSite({ host: "demo.lan:8787", origin: "http://demo.lan:8787" }, 8787, "0.0.0.0", o), true);
+  assert.equal(sameSite({ host: "demo.lan:8787", origin: "https://evil.example" }, 8787, "0.0.0.0", o), false);
+  assert.equal(sameSite({ host: "192.168.1.20:8787", origin: "http://localhost:8787" }, 8787, "0.0.0.0", o), false);
+  assert.equal(sameSite({ host: "192.168.1.20:8787", origin: "null" }, 8787, "0.0.0.0", o), false);
 });
 
 const v = (amount: bigint) => ({ amount });
@@ -84,11 +135,32 @@ test("a forged voucher is reported as a failed ed25519 check", () => {
   assert.equal(explain(e, GUARD).by, "channel contract: ed25519 voucher check failed");
 });
 
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+test("every channel-guard error in guard.rs has its name here", () => {
+  const rs = readFileSync(join(ROOT, "contracts/channel-guard/src/guard.rs"), "utf8");
+  const body = rs.match(/pub enum GuardError \{([^}]*)\}/)?.[1];
+  assert.ok(body, "GuardError enum not found in guard.rs");
+  const inRust = Object.fromEntries([...body.matchAll(/^\s*(\w+)\s*=\s*(\d+),/gm)].map((m) => [Number(m[2]), m[1]]));
+  assert.ok(Object.keys(inRust).length >= 16, "expected at least 16 codes in guard.rs");
+  assert.deepEqual({ ...GUARD_CODES }, inRust);
+  // And each is what the try box shows.
+  for (const [code, name] of Object.entries(inRust)) {
+    const e = new SorobanError("HostError: Error(Auth, InvalidAction)", undefined, [{ contract: GUARD, code: Number(code) }]);
+    assert.equal(explain(e, GUARD).by, `channel-guard #${code} ${name}`);
+  }
+});
 
-
+test("a transaction the network refused names its result code", () => {
+  const seq = new SorobanError("send failed: txBadSeq", undefined, [], [], "txBadSeq");
+  assert.equal(explain(seq, GUARD).by, "Stellar network: txBadSeq");
+  assert.match(explain(seq, GUARD).detail, /^send failed: txBadSeq: another transaction from the same fee account/);
+  const busy = new SorobanError("tx ab was not taken before its time bound", undefined, [], [], "TRY_AGAIN_LATER");
+  assert.match(explain(busy, GUARD).detail, /too busy/);
+  const trapped = new SorobanError("tx ab failed: txFailed (invokeHostFunctionTrapped)", "ab", [], [], "txFailed (invokeHostFunctionTrapped)");
+  assert.equal(explain(trapped, GUARD).by, "Stellar network: txFailed (invokeHostFunctionTrapped)");
+  // A contract's own code still wins over the transaction's.
+  const guard = new SorobanError("tx ab failed: txFailed", "ab", [{ contract: GUARD, code: 4114 }], [], "txFailed (invokeHostFunctionTrapped)");
+  assert.equal(explain(guard, GUARD).by, "channel-guard #4114 Frozen");
+});
 
 test("running Pepe never loads the owner's or the provider's key", () => {
   for (const f of ["src/agent/cli.ts", "src/agent/reclaim-cli.ts", "src/agent/pepe.ts"]) {
