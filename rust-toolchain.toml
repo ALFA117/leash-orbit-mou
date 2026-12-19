@@ -1,0 +1,8 @@
+# The Rust that builds the contracts. Every wasm records it (contract meta `rsver`), so rebuilding
+# the deployed channel-guard byte for byte needs this exact version; CI checks that it matches.
+# rustup installs it on first use, with the target and components below.
+[toolchain]
+channel = "1.100.1"
+targets = ["wasm32v1-none"]
+components = ["rustfmt", "clippy"]
+profile = "minimal"
