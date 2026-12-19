@@ -162,6 +162,19 @@ send "fund Pepe's smart account with USDC" stellar contract invoke --id "$USDC" 
 echo -n "account USDC balance: "
 stellar contract invoke --id "$USDC" --source lom-funder --network $NET --send=no -- balance --id "$ACCOUNT"
 
+say "Keep the contracts and their code on the ledger for 60 days (testnet gives new entries about 7)"
+# An entry past its TTL is archived and every call that needs it fails; pnpm verify-live fails under 10 days.
+# Not fatal: the deployment works without it for about a week, and the command to run later is printed.
+TTL_LEDGERS=1036800 # 60 days at 5 s a ledger
+for c in "$FACTORY" "$VERIFIER" "$GUARD" "$ACCOUNT"; do
+  send "extend contract ${c:0:8}…" stellar contract extend --id "$c" --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
+    echo "  not extended; later run  stellar contract extend --id $c --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
+done
+for w in channel channel_factory ed25519_verifier channel_guard pepe_account; do
+  send "extend $w.wasm code" stellar contract extend --wasm $W/$w.wasm --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
+    echo "  not extended; later run  stellar contract extend --wasm $W/$w.wasm --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
+done
+
 mkdir -p deployments
 cat > deployments/testnet.json <<EOF
 {
