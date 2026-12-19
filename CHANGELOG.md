@@ -9,6 +9,7 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 - **New look, chosen from three drawn options:** black and yellow, the Figtree type family, and a new logo (a planet with a ring and a moon: the owner, the leash and Pepe). The landing opens with the message and the demo video right under it. Same data, same transactions.
 - New share image and icons.
 - `pnpm verify-live` checks that the landing, the video and every transaction and contract linked in the docs exist on testnet; GitHub Actions runs it every hour. `docs/AI-USE.md` says how AI was used. SECURITY, CONTRIBUTING and a code of conduct.
+- **Try it in the browser (2026-12-18):** a second smart account, *public Pepe*, on the same channel-guard, with its agent key published on purpose and 1,000 testnet USDC. The landing's new box signs any payment you pick with that key and simulates it on testnet through a Vercel function that holds no secret. Checked every hour by `pnpm verify-live`.
 - **Fixes from a judge-style audit of 20 use cases:**
   - The demo server also refuses cross-site requests that send no `Origin` (an `<img>` pointing at `/api/reclaim`), using `Sec-Fetch-Site`.
   - Pepe refuses a provider that asks more than the list price per token, before paying anything.

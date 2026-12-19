@@ -12,13 +12,14 @@ Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testne
 
 **Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count with stellar.expert links, and the 8 attacks with the errors they really returned. A blocked attack never reaches the ledger, so it has no link. The live demo signs with testnet keys, so it runs on your machine with the command below.
 
-## Check it in 6 minutes
+## Check it in 7 minutes
 
 | Time | Do this | You see |
 |---|---|---|
 | 3 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
-| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 49 tests, including hostile agents and hostile providers |
+| 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): pick a receiver and an amount | channel-guard answering on testnet, with a key that is public on purpose |
+| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 52 tests, including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
 
 To run everything yourself, with your own contracts on testnet:
@@ -214,6 +215,8 @@ Other runs: first channel opened through the guard [`82f3c149…`](https://stell
 
 ## Attacks, 8 of 8 stopped
 
+**Try it yourself, no setup.** The landing's [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) box asks a second smart account, *public Pepe*, to pay whoever and however much you choose. Its agent key is published in [deployments/public-pepe.json](deployments/public-pepe.json) on purpose, and it holds 1,000 testnet USDC under a 0.5 USDC daily budget. The request is signed with that key and simulated in enforcing mode by a small Vercel function ([src/live/try.ts](src/live/try.ts)), so channel-guard answers on testnet and nothing is sent. The function holds no secret of ours. From the command line: `pnpm try-public open random 0.1 12`.
+
 `pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. The contracts refuse seven. The eighth is stopped off-chain by the provider.
 
 | # | Attacker | Attempt | Stopped by |
@@ -251,7 +254,7 @@ We tested v4 from a clean clone on 2026-12-14. One command deployed a new accoun
 
 **Landing page.** `node scripts/record-proof.mjs` runs the 8 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
-More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (60, including 32 for channel-guard that build real authorization trees; in those tests a stand-in verifier accepts the signatures, and the real Ed25519 verifier is exercised on testnet) and `pnpm test` (49).
+More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (60, including 32 for channel-guard that build real authorization trees; in those tests a stand-in verifier accepts the signatures, and the real Ed25519 verifier is exercised on testnet) and `pnpm test` (52).
 
 ## Honest notes
 
