@@ -1,0 +1,120 @@
+name: Fresh deploy
+
+# What a judge does on a new machine, from nothing. A clean runner, with no repository secrets and an empty
+# Stellar config, runs the README's one command (./scripts/run.sh): friendbot funds new identities, every
+# contract is deployed again to Stellar testnet (a testnet DEX swap turns friendbot XLM into test USDC), and
+# the demo starts with a mock LLM. Then Pepe pays for one answer and `pnpm attacks` must block all 9.
+# The run's summary lists the new contracts and transactions with stellar.expert links.
+# Testnet only: nothing here has value, no key leaves the runner, nothing is committed back.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 6 * * 1" # Mondays, 06:41 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fresh-deploy
+  cancel-in-progress: false
+
+jobs:
+  fresh-deploy:
+    name: One-command deploy, a paid answer and the 9 attacks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The provider inside the demo answers with labeled mock text: no model to download.
+      LEASH_LLM: mock
+      PORT: "8787"
+      PROVIDER_URL: ws://localhost:8787
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rust from rust-toolchain.toml (1.100.1, wasm32v1-none)
+        run: |
+          rustup toolchain install
+          rustc --version
+      - name: stellar-cli 30.0.1
+        run: |
+          curl -sSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz | tar xz -C /usr/local/bin stellar
+          stellar --version
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: An empty Stellar config and a new data folder
+        run: |
+          mkdir -p "$RUNNER_TEMP/xdg" "$RUNNER_TEMP/logs"
+          {
+            echo "XDG_CONFIG_HOME=$RUNNER_TEMP/xdg"
+            echo "LEASH_DATA_DIR=$RUNNER_TEMP/leash-data"
+            echo "LOGS=$RUNNER_TEMP/logs"
+            echo "STARTED=$(date +%s)"
+          } >> "$GITHUB_ENV"
+      - name: ./scripts/run.sh (checks, install, deploy to testnet, then the demo)
+        run: |
+          ./scripts/run.sh > "$LOGS/run.log" 2>&1 &
+          pid=$!
+          # The first build of the contracts takes most of the wait.
+          for _ in $(seq 1 300); do
+            curl -sf --max-time 30 "http://127.0.0.1:$PORT/api/state" >/dev/null && break
+            kill -0 "$pid" 2>/dev/null || { cat "$LOGS/run.log"; echo "::error::run.sh stopped before the demo answered"; exit 1; }
+            sleep 5
+          done
+          cat "$LOGS/run.log"
+          curl -sf --max-time 30 "http://127.0.0.1:$PORT/api/state" >/dev/null || { echo "::error::the demo did not answer within 25 minutes"; exit 1; }
+          echo "READY=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Pepe pays for one answer
+        run: pnpm agent "In one sentence, why does paying per token need payment channels?" 2>&1 | tee "$LOGS/agent.log"
+      - name: The 9 attacks (fails unless every one is blocked)
+        run: pnpm attacks 2>&1 | tee "$LOGS/attacks.log"
+      - name: Summary with the new contracts and transactions
+        if: always()
+        run: |
+          if git diff --quiet -- deployments/testnet.json; then
+            echo "No new deployment: see the logs of the run.sh step." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node --input-type=module - >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          import { existsSync, readFileSync } from "node:fs";
+          const X = "https://stellar.expert/explorer/testnet";
+          const dep = JSON.parse(readFileSync("deployments/testnet.json", "utf8"));
+          const log = (f) => (existsSync(`${process.env.LOGS}/${f}`) ? readFileSync(`${process.env.LOGS}/${f}`, "utf8") : "");
+          const mins = process.env.READY ? `${Math.round((process.env.READY - process.env.STARTED) / 60)} min` : "unknown time";
+          const out = [
+            `## Fresh deploy on Stellar testnet, ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
+            "",
+            `Clean runner, empty Stellar config, no repository secrets: \`./scripts/run.sh\` deployed everything and started the demo in ${mins}. Testnet only.`,
+            "",
+            "| Contract | ID |",
+            "|---|---|",
+            ...[["channel-guard", dep.channelGuard], ["Pepe's smart account", dep.pepeAccount], ["Channel factory", dep.factory], ["Ed25519 verifier", dep.ed25519Verifier], ["USDC (Circle testnet SAC)", dep.usdc]].map(
+              ([name, id]) => `| ${name} | [\`${id}\`](${X}/contract/${id}) |`,
+            ),
+            `| Channel wasm hash | \`${dep.channelWasmHash}\` |`,
+            ...[["Provider A", dep.provider], ["Provider B", dep.provider2]].filter(([, g]) => g).map(([name, g]) => `| ${name} | [\`${g}\`](${X}/account/${g}) |`),
+            "",
+            "| Step | Transaction |",
+            "|---|---|",
+          ];
+          const seen = new Set();
+          for (const line of [log("run.log"), log("agent.log"), log("attacks.log")].join("\n").split("\n")) {
+            const m = line.match(/^(.*?)(?::\s*https:\/\/stellar\.expert\/explorer\/testnet\/tx\/|[\s,]+tx\s+|\s+in\s+)([0-9a-f]{64})\b/);
+            if (!m || seen.has(m[2])) continue;
+            seen.add(m[2]);
+            const label = m[1].replace(/^[\s·]+/, "").replace(/[\s,:]+$/, "").replace(/\|/g, "/");
+            out.push(`| ${label} | [\`${m[2].slice(0, 8)}…\`](${X}/tx/${m[2]}) |`);
+          }
+          const last = (text, re) => text.split("\n").filter((l) => re.test(l)).pop()?.replace(/^[\s·]+/, "") ?? "not run";
+          out.push("", `**Paid answer:** ${last(log("agent.log"), /tokens,.*vouchers/)}`, "", `**Attacks:** ${last(log("attacks.log"), /attacks blocked/)}`);
+          console.log(out.join("\n"));
+          EOF
+      - name: Stop the demo
+        if: always()
+        run: pkill -f "src/demo/server.ts" || true
