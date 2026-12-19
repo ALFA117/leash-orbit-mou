@@ -2,15 +2,15 @@
 
 # Leash Orbit Mou
 
-**Pay-per-token AI agents on an on-chain leash.**
+**Your AI agent pays per token. You set the limit, on-chain.**
 
-Pepe is an AI agent that buys AI inference and pays for every token as it streams in. It pays through Stellar one-way payment channels, so a thousand tokens cost two transactions instead of a thousand (plus one per top-up, when a channel runs low). It pays from a smart account whose rules are enforced by our own Soroban policy, **channel-guard**. Even if someone takes over Pepe's key through prompt injection, they cannot pay anyone the owner did not approve, spend more than the daily budget, or move money outside a channel.
+Give an AI agent a wallet, and one prompt injection can spend all of it. Paying per token on-chain would also mean one transaction per token. Leash Orbit Mou fixes both on Stellar:
 
-Built for **Stellar Hacks: Full Orbit**. Everything below runs on Stellar testnet today.
+- **Pay per token, off-chain.** Pepe, our agent, signs a voucher for every batch of tokens it receives, in about 1 ms. A thousand tokens cost two transactions instead of a thousand.
+- **An on-chain leash.** Pepe pays from an OpenZeppelin smart account guarded by our Soroban policy, **channel-guard**. Even with Pepe's key, nobody can pay a provider the owner did not approve, go over the daily budget, or move money outside a payment channel.
+- **Try to break it yourself.** A second Pepe's key is [public on purpose](deployments/public-pepe.json). Ask it to pay anyone [from the landing page](https://leash-orbit-mou.vercel.app/#try) and channel-guard answers on testnet.
 
-**Demo video (3:08, narrated): [docs/demo.mp4](docs/demo.mp4)**. A 12-second intro on the problem, then an uncut screen recording of the live demo on testnet. Captions: [docs/demo.vtt](docs/demo.vtt).
-
-**Landing page: https://leash-orbit-mou.vercel.app**. It shows a recorded testnet run: the open and settle transactions, the voucher count with stellar.expert links, and the 8 attacks with the errors they really returned. A blocked attack never reaches the ledger, so it has no link. The live demo signs with testnet keys, so it runs on your machine with the command below.
+**[Watch the 3-minute video](docs/demo.mp4)** · **[Landing page](https://leash-orbit-mou.vercel.app)** · **[Submission text](SUBMISSION.md)** · Built for Stellar Hacks: Full Orbit, testnet only.
 
 ## Check it in 7 minutes
 
@@ -79,6 +79,8 @@ We use the same channel contracts as MPP, so channel-guard can protect that kind
 
 ## Built during the submission period
 
+<details><summary>Show the table of what was built from 2026-12-14</summary>
+
 The first version was written on 13 December, the day before the period opened. From 14 December:
 
 | New | Where |
@@ -91,6 +93,8 @@ The first version was written on 13 December, the day before the period opened. 
 | CI, a guide to reuse the policy, the video and the recorded proof | `.github`, `docs/` |
 
 [CHANGELOG.md](CHANGELOG.md) has the details and the commits.
+
+</details>
 
 ## What we built
 
