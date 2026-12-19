@@ -14,7 +14,7 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 
 - Code: https://github.com/ALFA117/leash-orbit-mou
 - Landing page with the recorded testnet run: https://leash-orbit-mou.vercel.app
-- Demo video (2:56, uncut, testnet): https://leash-orbit-mou.vercel.app/demo.mp4 (also `docs/demo.mp4`; upload it to YouTube if the form asks for a YouTube link)
+- Demo video (3:08, narrated; the demo part is uncut, on testnet): https://leash-orbit-mou.vercel.app/demo.mp4 (also `docs/demo.mp4`; upload it to YouTube if the form asks for a YouTube link)
 - Run it: `./scripts/run.sh`, then open http://localhost:8787. The first run deploys your own copy to testnet; we tested it from a clean clone.
 
 ## Description

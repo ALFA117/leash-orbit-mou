@@ -197,6 +197,8 @@
     .atk { padding: 18px; gap: 6px 12px; }
   }
   @media (max-width: 350px) { .nav a { display: none; } .stats b { font-size: 26px; } }
+
+  .sub a { padding: 12px 0; } /* bigger tap area for links inside a line, no layout change */
 </style>
 </head>
 <body>
@@ -248,9 +250,10 @@
     <section id="video" data-static aria-label="Demo video">
       <video controls preload="none" playsinline poster="/demo-poster.jpg">
         <source src="/demo.mp4" type="video/mp4">
+        <track kind="captions" src="/demo.vtt" srclang="en" label="English">
         <a href="/demo.mp4">Download the demo video (MP4)</a>
       </video>
-      <p class="small">The live demo on Stellar testnet, uncut, in 2:56. It runs on your own machine, because it signs with keys.</p>
+      <p class="small">3:08, narrated: the problem in 12 seconds, then the live demo on Stellar testnet, uncut. The demo runs on your own machine, because it signs with keys.</p>
     </section>
 
     <section id="how" data-static aria-labelledby="t-how">

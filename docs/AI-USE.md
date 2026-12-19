@@ -17,6 +17,7 @@ Two different things use AI here, and they are not the same:
 | Docs (README, SUBMISSION, CHANGELOG, this file) | First drafts | Decides what is published; every number comes from a run on testnet |
 | Design (landing, demo page, logo, icons) | Three directions drawn side by side, then the chosen one built | Picked the direction (black and yellow, planet and orbit) and rejected earlier versions that were hard to read |
 | Demo video | A Playwright script that drives the live demo on testnet and adds captions | Approved each take. Takes where the small model said something false on screen were thrown away and recorded again |
+| Video narration | The script, and the voice: synthetic, generated on this Mac with the open model Qwen3-TTS (no cloud service, no real person's voice). Each line was checked with Whisper against the script | Asked for the voiceover; the narration only describes what is on screen |
 
 ## How the claims are checked
 

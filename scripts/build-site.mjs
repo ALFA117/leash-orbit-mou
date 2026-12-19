@@ -21,7 +21,7 @@ writeFileSync(out + "index.html", html);
 
 for (const f of ["proof.json", "icon.svg", "apple-icon.png", "og.png", "manifest.webmanifest"]) cpSync(root + "web/" + f, out + f);
 cpSync(root + "node_modules/motion/dist/motion.js", out + "vendor/motion.js");
-for (const f of ["demo.mp4", "demo-poster.jpg"]) if (existsSync(root + "docs/" + f)) cpSync(root + "docs/" + f, out + f);
+for (const f of ["demo.mp4", "demo-poster.jpg", "demo.vtt"]) if (existsSync(root + "docs/" + f)) cpSync(root + "docs/" + f, out + f);
 // The "Try to break it" box: one function, bundled, that signs with public Pepe's published key and only simulates.
 if (existsSync(root + "deployments/public-pepe.json")) {
   await build({ entryPoints: [root + "src/live/api.ts"], bundle: true, platform: "node", target: "node22", format: "cjs", outfile: out + "api/try.js", logLevel: "warning" });

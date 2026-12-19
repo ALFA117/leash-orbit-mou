@@ -1,0 +1,70 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:04.373
+Give an AI agent a wallet, and one prompt injection can spend all of it.
+
+00:00:05.000 --> 00:00:09.169
+And paying per token on-chain would mean one transaction per token.
+
+00:00:09.800 --> 00:00:14.853
+Leash Orbit Mou fixes both. Here it is, live on Stellar testnet.
+
+00:00:15.233 --> 00:00:19.373
+Pepe is an AI agent, leashed by our policy, channel-guard.
+
+00:00:19.733 --> 00:00:23.760
+Pepe asks a question, and pays for every token as it arrives.
+
+00:00:24.233 --> 00:00:30.637
+Each batch of tokens gets a signed voucher, off-chain. Dozens of payments, no transactions.
+
+00:00:30.933 --> 00:00:35.905
+The provider cashes the last voucher: one transaction. The rest goes back to Pepe.
+
+00:00:37.333 --> 00:00:48.474
+Already have an app? Point the OpenAI SDK at Pepe's gateway. Your app asks as usual, and Pepe pays per token, inside the same on-chain limits.
+
+00:00:51.033 --> 00:00:53.816
+The app gets its answer, with the tokens and the cost.
+
+00:00:56.033 --> 00:00:59.486
+Now, suppose Pepe's key is stolen by prompt injection.
+
+00:01:01.033 --> 00:01:11.794
+We sign eight attacks with the real keys: pay a stranger, overspend, pay directly, rewrite the leash, forge vouchers. The contracts refuse seven. The provider cuts off the eighth.
+
+00:01:14.733 --> 00:01:17.728
+Eight of eight blocked, each one with its own reason.
+
+00:01:22.233 --> 00:01:27.291
+Can a hijacked Pepe loosen its own leash? No. Only the owner's key can change the limit.
+
+00:01:29.533 --> 00:01:33.577
+The owner signs, and today's limit goes up to six USDC.
+
+00:01:38.033 --> 00:01:44.262
+The owner also approved a second provider. Pepe pays Provider B from the same daily budget.
+
+00:01:51.733 --> 00:02:01.327
+Pepe can always close a channel on its own. The provider gets twelve ledgers to cash the last voucher, and it is watching. Pepe's money is never held hostage.
+
+00:02:11.033 --> 00:02:15.462
+Seconds later, the provider is paid for what Pepe got, and Pepe gets the rest.
+
+00:02:17.233 --> 00:02:24.036
+The owner can also cap a single provider. Provider B now gets at most zero point four USDC a day.
+
+00:02:28.233 --> 00:02:34.353
+Pepe asks Provider B again. The smart account blocks it: that provider's cap is used up.
+
+00:02:36.233 --> 00:02:42.328
+If the key is stolen, the owner freezes Pepe. No new channels, and no new money into open ones.
+
+00:02:48.733 --> 00:02:53.892
+Pepe's key tries to lift the freeze. Refused. Only the owner can unfreeze.
+
+00:02:56.533 --> 00:02:59.644
+Frozen, Pepe cannot open a new channel.
+
+00:03:01.133 --> 00:03:06.233
+Your agent pays. You set the limit. Try it yourself on the landing page.
