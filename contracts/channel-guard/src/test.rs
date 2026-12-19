@@ -152,6 +152,8 @@ enum Wallet {
 struct T {
     e: Env,
     account: Address,
+    /// The smart account's own functions (`add_context_rule`, `remove_policy`, ...). Only Pepe's
+    /// account has them: [`PlainAccount`] implements `__check_auth` and nothing else.
     account_client: MultisigContractClient<'static>,
     guard: ChannelGuardClient<'static>,
     verifier: Address,
