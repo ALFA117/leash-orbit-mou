@@ -4,13 +4,13 @@
  *
  *   GATEWAY_PORT (8788), PROVIDER_URL (ws://localhost:8787),
  *   DEPOSIT_USDC (0.5: how much each channel opening or top-up locks),
+ *   LEASH_IDLE_MS (30000: a provider silent this long is dropped, so the next request is served),
  *   LEASH_GATEWAY_KEY (if set, apps must send it as their API key)
  */
 import { Pepe } from "../agent/pepe.ts";
 import { loadAgent } from "../lib/actors.ts";
 import { explain } from "../lib/explain.ts";
-import { LIST_PRICE } from "../lib/protocol.ts";
-import { createGateway } from "./gateway.ts";
+import { createGateway, payWithPepe } from "./gateway.ts";
 
 const port = Number(process.env.GATEWAY_PORT ?? 8788);
 const url = process.env.PROVIDER_URL ?? "ws://localhost:8787";
@@ -20,10 +20,7 @@ const pepe = new Pepe(a);
 
 createGateway({
   apiKey: process.env.LEASH_GATEWAY_KEY || undefined,
-  async pay(messages, maxTokens, onText, signal) {
-    const c = await pepe.ensureChannel(deposit, undefined, (s) => console.log(`· ${s}`), BigInt(maxTokens) * LIST_PRICE);
-    return pepe.ask(url, c, messages, maxTokens, { onText, signal });
-  },
+  pay: payWithPepe(pepe, url, deposit, (s) => console.log(`· ${s}`)),
   describe(e) {
     const { by } = explain(e, a.dep.channelGuard);
     if (by.startsWith("channel-guard")) return { status: 402, message: `Pepe's leash refused to pay: ${by}` };

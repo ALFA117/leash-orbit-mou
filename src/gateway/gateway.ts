@@ -14,12 +14,25 @@
 import { randomUUID, createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { CancelledError, type AskResult } from "../agent/pepe.ts";
-import { MAX_PROMPT_CHARS, type ChatMessage } from "../lib/protocol.ts";
+import { CancelledError, type AskResult, type Pepe } from "../agent/pepe.ts";
+import { LIST_PRICE, MAX_PROMPT_CHARS, type ChatMessage } from "../lib/protocol.ts";
 import { sameSite } from "../lib/same-site.ts";
 
 /** Pays for one answer. Streams its text through `onText`. */
 export type Pay = (messages: ChatMessage[], maxTokens: number, onText: (text: string) => void, signal: AbortSignal) => Promise<AskResult>;
+
+/**
+ * Pays through Pepe: makes sure its channel to the provider can cover the answer,
+ * then asks. An app that hung up while the channel was being opened or topped up
+ * gets nothing sent and nothing signed.
+ */
+export function payWithPepe(pepe: Pick<Pepe, "ensureChannel" | "ask">, url: string, deposit: bigint, log: (s: string) => void = () => {}): Pay {
+  return async (messages, maxTokens, onText, signal) => {
+    const c = await pepe.ensureChannel(deposit, undefined, log, BigInt(maxTokens) * LIST_PRICE);
+    if (signal.aborted) throw new CancelledError();
+    return pepe.ask(url, c, messages, maxTokens, { onText, signal });
+  };
+}
 
 export interface GatewayOptions {
   pay: Pay;
@@ -157,7 +170,7 @@ export function createGateway(o: GatewayOptions): Server {
       });
     } catch (e) {
       // The app hung up mid-answer: what already arrived was paid for, so it still counts.
-      if (e instanceof CancelledError) count(e.partial);
+      if (e instanceof CancelledError && (e.partial.paid > 0n || e.partial.tokens > 0)) count(e.partial);
       throw e;
     } finally {
       waiting--;
