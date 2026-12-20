@@ -1,0 +1,136 @@
+{
+  "note": "Stellar testnet only. Test money. Every hash was confirmed on Horizon testnet by the script that wrote it.",
+  "gateA": {
+    "date": "2026-12-20T03:58:16Z",
+    "settled": true,
+    "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+    "payer": "GAWNAL7LX2U7634H2FKPWSCCX2AKS3JCW44VN6MME2LZDZDXG54KF6HQ",
+    "merchant": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK",
+    "amount": "100000",
+    "asset": "USDC (CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA)",
+    "transaction": "1fa58d37d600f00590be904348c253a3b1d2ad58eb7bb0a1ce45f7e6e3eb5d64",
+    "explorer": "https://stellar.expert/explorer/testnet/tx/1fa58d37d600f00590be904348c253a3b1d2ad58eb7bb0a1ce45f7e6e3eb5d64",
+    "horizon": {
+      "successful": true,
+      "ledger": 6343088,
+      "fee_charged_stroops": 11834,
+      "fee_source": "GC5OLUZ4WANPN6VT7YGTK2SRMZG762KOVKJXHWIO4K57UBASO2FMNRET"
+    },
+    "facilitatorFeeCeilingStroops": {
+      "value": 50000,
+      "source": "default of @x402/stellar 2.34.0 ExactStellarScheme (facilitator); the public facilitator does not publish its own setting"
+    },
+    "merchantUsdc": {
+      "before": "0.0000000",
+      "after": "0.0100000"
+    },
+    "paidResponse": {
+      "summary": "Leash Orbit Mou: an AI agent pays per token for answers over Stellar payment channels, from a smart account whose spending rule is enforced on chain by channel-guard.",
+      "paid": {
+        "scheme": "exact",
+        "network": "stellar:testnet",
+        "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        "amount": "100000",
+        "payTo": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK"
+      },
+      "note": "Stellar testnet only. Test money, test data."
+    },
+    "attempts": [
+      {
+        "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+        "ok": true,
+        "status": 200,
+        "body": "(see paidResponse)",
+        "settlement": {
+          "success": true,
+          "payer": "GAWNAL7LX2U7634H2FKPWSCCX2AKS3JCW44VN6MME2LZDZDXG54KF6HQ",
+          "transaction": "1fa58d37d600f00590be904348c253a3b1d2ad58eb7bb0a1ce45f7e6e3eb5d64",
+          "network": "stellar:testnet"
+        }
+      }
+    ],
+    "setupTransactions": [
+      {
+        "role": "merchant",
+        "what": "friendbot funding",
+        "hash": "96cd847329cb6e83f3de2df233545dec6c7f0a2885da50a5076d4b99aa99aa6f"
+      },
+      {
+        "role": "client",
+        "what": "friendbot funding",
+        "hash": "a9ffd4e8b37eaf123472f52cf652553ae8a3ec61180cdde60c2a66e6ea68590c"
+      },
+      {
+        "role": "facilitator",
+        "what": "friendbot funding",
+        "hash": "8949cadebd336f717a3910fdc149fd9cd4b3de94ca3c49af35c0993b73805944"
+      },
+      {
+        "role": "merchant",
+        "what": "USDC trustline",
+        "hash": "817f92d53fae43a187757930aa837c1c4644b8a76ca97b76390128efb088b788"
+      },
+      {
+        "role": "client",
+        "what": "USDC trustline",
+        "hash": "9f12d6778c5e5b5f6c679fbe9c8da72e7a5b5e7445104685b76b486537e67876"
+      },
+      {
+        "role": "client",
+        "what": "path payment strict send 5 XLM -> USDC",
+        "hash": "f9b4bacd58ba221c0ace53cf5212d88c96bb39317fe6675cc1c4e68e15d10095"
+      }
+    ]
+  },
+  "gateA_localFacilitator": {
+    "date": "2026-12-20T03:58:31Z",
+    "settled": true,
+    "facilitator": "local facilitator (http://127.0.0.1:9143)",
+    "payer": "GAWNAL7LX2U7634H2FKPWSCCX2AKS3JCW44VN6MME2LZDZDXG54KF6HQ",
+    "merchant": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK",
+    "amount": "100000",
+    "asset": "USDC (CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA)",
+    "transaction": "64645e9be23d8a14c9305ca7e4ada2c2914e2b33cb0febdcb5c896cfeb9fb35f",
+    "explorer": "https://stellar.expert/explorer/testnet/tx/64645e9be23d8a14c9305ca7e4ada2c2914e2b33cb0febdcb5c896cfeb9fb35f",
+    "horizon": {
+      "successful": true,
+      "ledger": 6343091,
+      "fee_charged_stroops": 11734,
+      "fee_source": "GBZSWULBXZWR5TFTASVWKRXZ5AALUKIOLMKGCF7S2TKY7JD7U5W3BCLY"
+    },
+    "facilitatorFeeCeilingStroops": {
+      "value": 50000,
+      "source": "default of @x402/stellar 2.34.0 ExactStellarScheme (facilitator); the public facilitator does not publish its own setting"
+    },
+    "merchantUsdc": {
+      "before": "0.0100000",
+      "after": "0.0200000"
+    },
+    "paidResponse": {
+      "summary": "Leash Orbit Mou: an AI agent pays per token for answers over Stellar payment channels, from a smart account whose spending rule is enforced on chain by channel-guard.",
+      "paid": {
+        "scheme": "exact",
+        "network": "stellar:testnet",
+        "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        "amount": "100000",
+        "payTo": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK"
+      },
+      "note": "Stellar testnet only. Test money, test data."
+    },
+    "attempts": [
+      {
+        "facilitator": "local facilitator (http://127.0.0.1:9143)",
+        "ok": true,
+        "status": 200,
+        "body": "(see paidResponse)",
+        "settlement": {
+          "success": true,
+          "payer": "GAWNAL7LX2U7634H2FKPWSCCX2AKS3JCW44VN6MME2LZDZDXG54KF6HQ",
+          "transaction": "64645e9be23d8a14c9305ca7e4ada2c2914e2b33cb0febdcb5c896cfeb9fb35f",
+          "network": "stellar:testnet"
+        }
+      }
+    ],
+    "setupTransactions": []
+  }
+}

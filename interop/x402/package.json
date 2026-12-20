@@ -1,0 +1,36 @@
+{
+  "name": "leash-orbit-mou-x402-interop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "x402 payments on Stellar testnet: a local seller, a local facilitator, a G-account payer and a leashed smart-account payer.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "check": "pnpm typecheck && pnpm test",
+    "setup": "tsx src/setup.ts",
+    "seller": "tsx src/seller.ts",
+    "facilitator": "tsx src/local-facilitator.ts",
+    "pay-g": "tsx src/pay-g.ts",
+    "pay-leashed": "tsx src/pay-leashed.ts"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.4.0",
+    "@x402/core": "2.34.0",
+    "@x402/express": "2.34.0",
+    "@x402/fetch": "2.34.0",
+    "@x402/stellar": "2.34.0",
+    "express": "5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "26.6.12",
+    "tsx": "4.23.16",
+    "typescript": "7.0.2"
+  },
+  "packageManager": "pnpm@12.23.0"
+}
