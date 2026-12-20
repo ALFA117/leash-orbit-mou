@@ -1,4 +1,4 @@
-/** Standalone provider: `pnpm provider` (WebSocket on PORT, default 8787). */
+/** Standalone provider: `pnpm provider` (WebSocket on HOST:PORT, default 127.0.0.1:8787). */
 import { Keypair } from "@stellar/stellar-sdk";
 import { loadDeployment, loadSecrets, need } from "../lib/config.ts";
 import { pickLlm } from "../lib/llm.ts";
@@ -14,5 +14,9 @@ const provider = new Provider(dep, Keypair.fromSecret(need(loadSecrets("provider
 provider.watch();
 
 const port = Number(process.env.PORT ?? 8787);
-// Agents may connect from other machines; the routes that list or close channels answer this machine only.
-createProviderServer(provider).listen(port, () => console.log(`provider ${provider.address} on ws://localhost:${port}  model: ${provider.llm.name}`));
+// This machine only by default. Agents on other machines need HOST=0.0.0.0 (or this machine's
+// address); the routes that list or close channels answer this machine only either way.
+const host = process.env.HOST ?? "127.0.0.1";
+createProviderServer(provider, { bindHost: host }).listen(port, host, () =>
+  console.log(`provider ${provider.address} on ws://${host.includes(":") ? `[${host}]` : host}:${port}  model: ${provider.llm.name}`),
+);

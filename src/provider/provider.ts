@@ -68,6 +68,8 @@ export interface ProviderOptions {
   closing?: (channel: string) => Promise<boolean>;
   /** A channel the RPC does not know is looked up once more after this many ms: it may have just been opened. */
   recheckMs?: number;
+  /** After "done", the socket is closed this many ms later if the agent has not hung up. Default 5,000. */
+  afterDoneMs?: number;
   /** For the provider's own transactions (cashing vouchers). Tests pass a fake RPC. */
   soroban?: SorobanOptions;
 }
@@ -127,6 +129,7 @@ export class Provider {
   private readonly read: (channel: string) => Promise<ChannelState>;
   private readonly closing: (channel: string) => Promise<boolean>;
   private readonly recheckMs: number;
+  private readonly afterDoneMs: number;
 
   constructor(
     readonly dep: Deployment,
@@ -142,6 +145,7 @@ export class Provider {
     // Between windows of credit only a close matters, and the channel's storage says it in one call.
     this.closing = options.closing ?? (read ? async (c) => isClosing(await read(c)) : (c) => closeStarted(this.sb, c));
     this.recheckMs = options.recheckMs ?? 1_000;
+    this.afterDoneMs = options.afterDoneMs ?? VOUCHER_TIMEOUT_MS;
     // One voucher book per provider; the first keeps its original file name.
     this.file = join(dataDir(), keypair.publicKey() === dep.provider ? "provider-vouchers.json" : `provider-vouchers-${keypair.publicKey().slice(0, 8)}.json`);
     this.load();
@@ -354,7 +358,14 @@ export class Provider {
     // admit() has just read the channel: the first window of credit needs no other look.
     let checkedUpTo = CREDIT_TOKENS;
     let full = false;
-    const finish = (outputTokens: number, why: Finish = "stop") => send(ws, { type: "done", outputTokens, owed: s.owed.toString(), finish: why });
+    const finish = (outputTokens: number, why: Finish = "stop") => {
+      send(ws, { type: "done", outputTokens, owed: s.owed.toString(), finish: why });
+      // One socket serves one answer. Pepe hangs up after "done"; a client that keeps the socket
+      // (and the channel) has as long as a voucher takes to send its last one.
+      setTimeout(() => {
+        if (ws.readyState === ws.OPEN) ws.close();
+      }, this.afterDoneMs).unref();
+    };
     try {
       const result = await this.llm.stream(
         msg.prompt,
@@ -414,7 +425,10 @@ export class Provider {
     if (method === "close") this.markClosing(channel);
     try {
       const tx = await settleWith(this.sb, method, book.best);
-      if (method === "settle" && (await this.closing(channel).catch(() => true))) this.markClosing(channel);
+      // A settle leaves the channel open (the contract only pays out). If the check that follows
+      // fails, nothing is decided here: the watcher's next pass and the check before each credit
+      // window still look, and the latter stops a live answer when it cannot.
+      if (method === "settle" && (await this.closing(channel).catch(() => false))) this.markClosing(channel);
       return tx;
     } catch (e) {
       // Nothing changed on-chain: the channel may be served again.

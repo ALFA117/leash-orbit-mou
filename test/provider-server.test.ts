@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { randomBytes } from "node:crypto";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
@@ -15,6 +17,7 @@ import { Provider } from "../src/provider/provider.ts";
 
 process.env.LEASH_DATA_DIR = mkdtempSync(join(tmpdir(), "leash-provider-server-"));
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const silent: Llm = { name: "test", stream: async () => ({ outputTokens: 0, model: "test" }) };
 
 async function start(o: ProviderServerOptions = {}) {
@@ -33,11 +36,12 @@ async function start(o: ProviderServerOptions = {}) {
       ws.once("unexpected-response", (_req, res) => resolve({ ws, status: res.statusCode ?? 0 }));
       ws.once("error", () => {});
     });
+  const closed = (ws: WebSocket) => new Promise<number>((r) => (ws.readyState === ws.CLOSED ? r(-1) : ws.once("close", (code) => r(code))));
   const stop = async () => {
     for (const s of sockets) s.terminate();
     await new Promise((r) => server.close(r));
   };
-  return { port, open, stop };
+  return { port, open, closed, stop };
 }
 
 test("a 1 MiB WebSocket message closes the socket with code 1009", async () => {
@@ -108,6 +112,71 @@ test("the local routes answer only this machine's own page or tools", async () =
     assert.deepEqual(await ok.json(), []);
     const cross = await fetch(`http://127.0.0.1:${s.port}/channels`, { headers: { origin: "https://evil.example" } });
     assert.equal(cross.status, 403);
+  } finally {
+    await s.stop();
+  }
+});
+
+test("a socket that never sends an open is closed and frees its slot", async () => {
+  const s = await start({ maxSockets: 1, helloMs: 100 });
+  try {
+    const { ws, status } = await s.open();
+    assert.equal(status, "open");
+    assert.equal((await s.open()).status, 503);
+    assert.equal(await s.closed(ws), 1008);
+    await sleep(20);
+    assert.equal((await s.open()).status, "open");
+  } finally {
+    await s.stop();
+  }
+});
+
+test("one address may hold only so many sockets at once", async () => {
+  const s = await start({ socketsPerAddress: 2 });
+  try {
+    const first = await s.open();
+    assert.equal(first.status, "open");
+    assert.equal((await s.open()).status, "open");
+    assert.equal((await s.open()).status, 429);
+    first.ws.close();
+    await s.closed(first.ws);
+    await sleep(20);
+    assert.equal((await s.open()).status, "open");
+  } finally {
+    await s.stop();
+  }
+});
+
+test("a peer that does not answer pings is cut off", async () => {
+  const s = await start({ pingMs: 50, helloMs: 60_000 });
+  // A raw TCP client completes the WebSocket handshake and then never answers anything.
+  const sock = connect(s.port, "127.0.0.1");
+  try {
+    await new Promise<void>((r) => sock.once("connect", () => r()));
+    sock.write(
+      `GET / HTTP/1.1\r\nHost: 127.0.0.1:${s.port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+        `Sec-WebSocket-Key: ${randomBytes(16).toString("base64")}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+    );
+    const head = await new Promise<string>((r) => sock.once("data", (d) => r(String(d))));
+    assert.match(head, /^HTTP\/1\.1 101/);
+    const ended = new Promise<void>((r) => sock.once("close", () => r()));
+    const t0 = Date.now();
+    await ended;
+    assert.ok(Date.now() - t0 < 2_000);
+  } finally {
+    sock.destroy();
+    await s.stop();
+  }
+});
+
+test("full WebSocket slots do not lock this machine out of its routes", async () => {
+  const s = await start({ maxSockets: 2 });
+  try {
+    assert.equal((await s.open()).status, "open");
+    assert.equal((await s.open()).status, "open");
+    assert.equal((await s.open()).status, 503);
+    const r = await fetch(`http://127.0.0.1:${s.port}/channels`);
+    assert.equal(r.status, 200);
   } finally {
     await s.stop();
   }

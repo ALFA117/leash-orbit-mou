@@ -391,6 +391,69 @@ test("the watcher cashes the best voucher during Pepe's refund wait", async () =
   }
 });
 
+test("a settle whose follow-up check fails leaves the channel served", async () => {
+  const rpc = fakeRpc();
+  let checks = 0;
+  const closing = async () => {
+    checks++;
+    throw new Error("fetch failed");
+  };
+  // maxTokens stays under one credit window, so only the check after the settle runs.
+  const s = setup({}, { options: { closing, soroban: { server: rpc.server, pollMs: 5 } } });
+  try {
+    const c = await s.connect({ pay: true });
+    c.say({ ...open, maxTokens: 10 });
+    await c.until("done");
+    c.ws.close();
+    await sleep(50);
+    const tx = await s.provider.close(channel, "settle");
+    assert.match(tx.hash, /^[0-9a-f]{64}$/);
+    assert.equal(checks, 1);
+    const again = await s.connect({ pay: true });
+    again.say({ ...open, maxTokens: 5 });
+    await again.until("done");
+  } finally {
+    s.close();
+  }
+});
+
+test("a settle that finds a close started marks the channel closing", async () => {
+  const rpc = fakeRpc();
+  let closed = false;
+  const s = setup({}, { options: { closing: async () => closed, soroban: { server: rpc.server, pollMs: 5 } } });
+  try {
+    const c = await s.connect({ pay: true });
+    c.say({ ...open, maxTokens: 10 });
+    await c.until("done");
+    c.ws.close();
+    await sleep(50);
+    closed = true;
+    await s.provider.close(channel, "settle");
+    const again = await s.connect();
+    again.say(open);
+    assert.equal(reason(await again.until("error")), "channel rejected: channel is closing");
+  } finally {
+    s.close();
+  }
+});
+
+test("after done, a client that keeps the socket open is hung up on", async () => {
+  const s = setup({}, { options: { afterDoneMs: 50 } });
+  try {
+    const c = await s.connect({ pay: true });
+    const closed = new Promise<void>((r) => c.ws.once("close", () => r()));
+    c.say({ ...open, maxTokens: 5 });
+    await c.until("done");
+    await closed;
+    // The channel is free again for the next request.
+    const again = await s.connect({ pay: true });
+    again.say({ ...open, maxTokens: 5 });
+    await again.until("done");
+  } finally {
+    s.close();
+  }
+});
+
 test("closeStarted reads only the channel's storage, in one RPC call", async () => {
   const instance = (keys: string[]) => ({
     val: xdr.LedgerEntryData.contractData(

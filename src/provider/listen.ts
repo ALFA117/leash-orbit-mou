@@ -4,11 +4,13 @@
  *
  * Every connection is untrusted, so each is small and they are few: a WebSocket
  * message is at most 64 KiB (an open with a 20,000-character conversation fits),
- * at most 64 sockets are open at once, and one address may open only so many a minute.
+ * at most 64 sockets are open at once and 8 per address, one address may open only
+ * so many a minute, and a socket that holds a slot without using it is closed: no
+ * "open" within 10 s, or no answer to a ping within 30 s.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { WebSocketServer } from "ws";
+import { type WebSocket, WebSocketServer } from "ws";
 import { sameSite } from "../lib/same-site.ts";
 import type { Provider } from "./provider.ts";
 
@@ -20,8 +22,14 @@ export interface ProviderServerOptions {
   bindHost?: string;
   /** Sockets open at once. Default 64. */
   maxSockets?: number;
+  /** Sockets open at once from one address. Default 8. */
+  socketsPerAddress?: number;
   /** New sockets per address per minute. Default 120. */
   opensPerMinute?: number;
+  /** A socket must send its first message within this many ms. Default 10,000. */
+  helloMs?: number;
+  /** Every socket is pinged this often, and closed if it did not answer the last ping. Default 30,000. */
+  pingMs?: number;
 }
 
 /** At most `limit` events per key in any `windowMs`. Forgets everyone when it tracks too many keys. */
@@ -48,7 +56,13 @@ const isLocal = (ip?: string) => ip === "127.0.0.1" || ip === "::1" || ip === ":
 
 export function createProviderServer(provider: Provider, o: ProviderServerOptions = {}): Server {
   const maxSockets = o.maxSockets ?? 64;
+  const perAddress = o.socketsPerAddress ?? 8;
+  const helloMs = o.helloMs ?? 10_000;
+  const pingMs = o.pingMs ?? 30_000;
   const opens = new RateLimit(o.opensPerMinute ?? 120);
+  /** Sockets open now, per remote address. */
+  const held = new Map<string, number>();
+  const addressOf = (req: IncomingMessage) => req.socket.remoteAddress ?? "?";
   const http = createServer(async (req, res) => {
     const port = (http.address() as AddressInfo).port;
     if (!isLocal(req.socket.remoteAddress) || !sameSite(req.headers, port, o.bindHost)) return void res.writeHead(403).end();
@@ -64,17 +78,57 @@ export function createProviderServer(provider: Provider, o: ProviderServerOption
       res.writeHead(400).end((e as Error).message);
     }
   });
-  // Connections that never become a WebSocket count too, so a flood of them cannot pile up.
-  http.maxConnections = maxSockets + 16;
+  // No cap on plain HTTP connections, so idle ones can never lock the owner out of /close.
+  // Instead a connection that is slow to send its request is dropped.
+  http.headersTimeout = 10_000;
+  http.requestTimeout = 30_000;
   const wss = new WebSocketServer({
     server: http,
     maxPayload: MAX_MESSAGE_BYTES,
     verifyClient: (info: { req: IncomingMessage }, done: (ok: boolean, code?: number, message?: string) => void) => {
+      const ip = addressOf(info.req);
       if (wss.clients.size >= maxSockets) return done(false, 503, "the provider is busy, try again soon");
-      if (!opens.allow(info.req.socket.remoteAddress ?? "?")) return done(false, 429, "too many connections from this address");
+      if ((held.get(ip) ?? 0) >= perAddress) return done(false, 429, "too many open connections from this address");
+      if (!opens.allow(ip)) return done(false, 429, "too many connections from this address");
       done(true);
     },
   });
-  wss.on("connection", (ws) => provider.handle(ws));
+  /** Closes the socket, and cuts it off if the peer does not answer the close. */
+  const drop = (ws: WebSocket, code: number, reason: string) => {
+    ws.close(code, reason);
+    setTimeout(() => ws.terminate(), 1_000).unref();
+  };
+  const alive = new WeakMap<WebSocket, boolean>();
+  wss.on("connection", (ws, req) => {
+    const ip = addressOf(req);
+    const count = (held.get(ip) ?? 0) + 1;
+    held.set(ip, count);
+    ws.once("close", () => {
+      const left = (held.get(ip) ?? 1) - 1;
+      if (left > 0) held.set(ip, left);
+      else held.delete(ip);
+    });
+    // Two upgrades from one address can pass verifyClient together: the count here is exact.
+    if (count > perAddress || wss.clients.size > maxSockets) return drop(ws, 1013, "too many connections");
+    const hello = setTimeout(() => drop(ws, 1008, "no open message in time"), helloMs);
+    hello.unref();
+    ws.once("message", () => clearTimeout(hello));
+    ws.once("close", () => clearTimeout(hello));
+    alive.set(ws, true);
+    ws.on("pong", () => alive.set(ws, true));
+    provider.handle(ws);
+  });
+  const pinger = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!alive.get(ws)) {
+        ws.terminate();
+        continue;
+      }
+      alive.set(ws, false);
+      ws.ping();
+    }
+  }, pingMs);
+  pinger.unref();
+  http.on("close", () => clearInterval(pinger));
   return http;
 }
