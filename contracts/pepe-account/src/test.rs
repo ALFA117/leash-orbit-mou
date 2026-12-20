@@ -12,9 +12,9 @@ use soroban_sdk::{
         InvokeContractArgs, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
         SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, VecM,
     },
-    Address, Bytes, BytesN, Env, IntoVal, TryFromVal, Val, Vec,
+    Address, Bytes, BytesN, Env, IntoVal, Map, String, TryFromVal, Val, Vec,
 };
-use stellar_accounts::smart_account::{AuthPayload, ContextRule, Signer};
+use stellar_accounts::smart_account::{AuthPayload, ContextRule, ContextRuleType, Signer};
 
 use crate::{GuardParams, Leash, MultisigContract, MultisigContractClient};
 
@@ -205,5 +205,45 @@ fn only_the_agent_rule_asks_the_guard_to_confirm_settlement() {
     s.ping_as(&account, &owner, 0);
     assert_eq!(s.settled_calls(), 0);
     s.ping_as(&account, &agent, 1);
+    assert_eq!(s.settled_calls(), 1);
+}
+
+impl S {
+    /// The owner adds a rule with `key` as signer and `policy` as its only policy (set-up only,
+    /// with mocked auth).
+    fn add_rule(&self, account: &Address, key: &Signer, policy: &Address) -> u32 {
+        let e = &self.e;
+        e.mock_all_auths();
+        let mut policies: Map<Address, Val> = Map::new(e);
+        policies.set(policy.clone(), self.params.clone().into_val(e));
+        MultisigContractClient::new(e, account)
+            .add_context_rule(
+                &ContextRuleType::Default,
+                &String::from_str(e, "agent2"),
+                &None,
+                &vec![e, key.clone()],
+                &policies,
+            )
+            .id
+    }
+}
+
+/// A second rule that carries the same channel-guard is leashed the same way: the account asks
+/// the guard to confirm settlement when that rule signs. A rule with another policy is not.
+#[test]
+fn every_rule_with_the_guard_asks_it_to_confirm_settlement() {
+    let s = setup();
+    let (owner, agent) = (s.key(&[1; 32]), s.key(&[2; 32]));
+    let account = s.account(vec![&s.e, owner.clone()], agent);
+    let (agent2, agent3) = (s.key(&[3; 32]), s.key(&[4; 32]));
+    let rule2 = s.add_rule(&account, &agent2, &s.guard);
+    let other_policy = s.e.register(MockGuard, ());
+    let rule3 = s.add_rule(&account, &agent3, &other_policy);
+
+    s.ping_as(&account, &agent3, rule3);
+    assert_eq!(s.settled_calls(), 0);
+    s.ping_as(&account, &agent2, rule2);
+    assert_eq!(s.settled_calls(), 1);
+    s.ping_as(&account, &owner, 0);
     assert_eq!(s.settled_calls(), 1);
 }

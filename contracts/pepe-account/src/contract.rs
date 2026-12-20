@@ -10,9 +10,10 @@
 //! * The constructor creates the owner rule and the agent rule (with
 //!   channel-guard as its only policy), and refuses an agent signer that is
 //!   also an owner (`AgentIsOwner`, 4200).
-//! * `__check_auth` asks channel-guard to confirm that nothing the agent's rule
+//! * `__check_auth` asks channel-guard to confirm that nothing a guarded rule
 //!   approved is left pending (`assert_settled`), so every channel approval is
-//!   used inside the signed tree that wrote it.
+//!   used inside the signed tree that wrote it. A guarded rule is the agent
+//!   rule or any other rule whose policies include the same channel-guard.
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
     contract, contractclient, contracterror, contractimpl, contracttype,
@@ -160,14 +161,16 @@ impl CustomAccountInterface for MultisigContract {
     /// * `Ok(())` if authorization succeeds
     /// * `Err(SmartAccountError)` if authorization fails
     ///
-    /// Leash Orbit Mou change: when the agent's rule signed any of the contexts,
-    /// channel-guard must also confirm that every approval it wrote while
-    /// checking them was used by them (`assert_settled`). The agent could
+    /// Leash Orbit Mou change: when a guarded rule (the agent rule, or any other
+    /// rule whose policies include the same channel-guard, for example a second
+    /// agent the owner added with `add_context_rule`) signed any of the
+    /// contexts, channel-guard must also confirm that every approval it wrote
+    /// while checking them was used by them (`assert_settled`). The agent could
     /// otherwise sign an `open` or a `top_up` that the transaction never makes,
     /// hidden under another call, and use the approval later in the ledger
-    /// with a bare token transfer. Not called for the owner's rule: the owner's
-    /// calls to channel-guard's setters run with the guard on the stack, and
-    /// calling it again would be refused as re-entry.
+    /// with a bare token transfer. Not called when only unguarded rules signed
+    /// (the owner's): the owner's calls to channel-guard's setters run with the
+    /// guard on the stack, and calling it again would be refused as re-entry.
     fn __check_auth(
         e: Env,
         signature_payload: Hash<32>,
@@ -178,12 +181,35 @@ impl CustomAccountInterface for MultisigContract {
         // `None` only for an account upgraded from a version without a leash record.
         let leash: Option<Leash> = e.storage().instance().get(&PepeKey::Leash);
         if let Some(leash) = leash {
-            if signatures.context_rule_ids.contains(leash.agent_rule_id) {
+            if a_guarded_rule_signed(&e, &leash, &signatures.context_rule_ids) {
                 GuardClient::new(&e, &leash.guard).assert_settled(&e.current_contract_address());
             }
         }
         Ok(())
     }
+}
+
+/// Whether any of `rule_ids` is the agent rule or another rule with the leash's
+/// channel-guard among its policies. `do_check_auth` has already loaded every one
+/// of these rules, so they exist.
+fn a_guarded_rule_signed(e: &Env, leash: &Leash, rule_ids: &Vec<u32>) -> bool {
+    let mut seen: Vec<u32> = Vec::new(e);
+    for id in rule_ids.iter() {
+        if id == leash.agent_rule_id {
+            return true;
+        }
+        if seen.contains(id) {
+            continue;
+        }
+        seen.push_back(id);
+        if smart_account::get_context_rule(e, id)
+            .policies
+            .contains(&leash.guard)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether `signer` is one of `signers`. External signers of the same verifier
