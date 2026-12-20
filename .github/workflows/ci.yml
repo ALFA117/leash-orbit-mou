@@ -55,7 +55,10 @@ jobs:
           echo "built    $built  target/wasm32v1-none/release/channel_guard.wasm (this commit)"
           echo "deployed $deployed  $guard (testnet)"
           if [ "$built" != "$deployed" ]; then
-            echo "::error::channel-guard built from this commit differs from the one deployed at $guard. Redeploy (./scripts/deploy-testnet.sh) and commit deployments/testnet.json."
+            msg="channel-guard built from this commit differs from the one deployed at $guard. Redeploy (./scripts/deploy-testnet.sh) and commit deployments/testnet.json."
+            # A pull request may change the contract before its redeploy lands: warn there, fail on main.
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo "::warning::$msg"; exit 0; fi
+            echo "::error::$msg"
             exit 1
           fi
           echo "same bytes"

@@ -77,7 +77,7 @@ Every variable the code reads. [.env.example](.env.example) has the same list wi
 
 ## CI
 
-- `.github/workflows/ci.yml`, on every push to main and every pull request: the contracts (Rust from `rust-toolchain.toml`, `stellar contract build --locked`, the 65 tests, rustfmt, clippy, and the SHA-256 of the built `channel_guard.wasm` against the guard deployed at `channelGuard` in `deployments/testnet.json`), and the client (`pnpm typecheck`, `pnpm test`).
+- `.github/workflows/ci.yml`, on every push to main and every pull request: the contracts (Rust from `rust-toolchain.toml`, `stellar contract build --locked`, the 65 tests, rustfmt, clippy, and the SHA-256 of the built `channel_guard.wasm` against the guard deployed at `channelGuard` in `deployments/testnet.json`: a mismatch fails on main and only warns on a pull request, so a contract change can be reviewed before its redeploy), and the client (`pnpm typecheck`, `pnpm test`).
 - `.github/workflows/watch.yml`, hourly, on every push to main and by hand: `pnpm verify-live` against the production landing.
 - `.github/workflows/fresh-deploy.yml`, weekly and by hand: a clean runner with no repository secrets and an empty Stellar config runs `./scripts/run.sh` (a full deploy to testnet), then Pepe pays for one answer with the mock LLM and `pnpm attacks` must block all 9. The run's summary lists the new contracts and transactions.
 
