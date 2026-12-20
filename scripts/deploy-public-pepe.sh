@@ -2,7 +2,8 @@
 # Deploys "public Pepe": a second smart account on the same channel-guard, whose
 # agent key is published on purpose (deployments/public-pepe.json), so anyone can
 # try to make it overspend. The owner key stays private (.env.testnet.public-owner).
-# It holds little testnet USDC and a small daily budget. Reuses deployments/testnet.json.
+# It holds little testnet USDC and a small daily budget. Reuses deployments/testnet.json and
+# copies its network and contract fields, so public-pepe.json stands alone (the try box reads only it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -d "$HOME/.cargo/bin" ] && PATH="$HOME/.cargo/bin:$PATH"
@@ -20,6 +21,11 @@ get() {
 }
 USDC=$(get usdc); FACTORY=$(get factory); VERIFIER=$(get ed25519Verifier); GUARD=$(get channelGuard)
 P1=$(get provider); P2=$(get provider2)
+NETWORK=$(get network); RPC_URL=$(get rpcUrl); PASSPHRASE=$(get networkPassphrase); CHANNEL_WASM=$(get channelWasmHash)
+# The try box simulates public Pepe's calls from a funded G account (it never signs with it): the first provider.
+SIM_SOURCE=$P1
+curl -fsS "https://horizon-testnet.stellar.org/accounts/$SIM_SOURCE" >/dev/null ||
+  { echo "simulation source $SIM_SOURCE (the provider in $D) is not a funded testnet account" >&2; exit 1; }
 DAILY_LIMIT=${DAILY_LIMIT:-5000000}    # 0.5 USDC
 MAX_WAIT=${MAX_WAIT:-120}
 FUND_USDC=${FUND_USDC:-10000000000}    # 1,000 USDC, so large amounts reach channel-guard instead of a balance error
@@ -62,6 +68,15 @@ umask 022
 cat > deployments/public-pepe.json <<JSON
 {
   "note": "Public on purpose: this agent key is leashed by channel-guard. Try to make it pay someone the owner did not approve, or more than the daily budget.",
+  "network": "$NETWORK",
+  "rpcUrl": "$RPC_URL",
+  "networkPassphrase": "$PASSPHRASE",
+  "channelGuard": "$GUARD",
+  "factory": "$FACTORY",
+  "ed25519Verifier": "$VERIFIER",
+  "usdc": "$USDC",
+  "channelWasmHash": "$CHANNEL_WASM",
+  "simulationSource": "$SIM_SOURCE",
   "pepeAccount": "$ACCOUNT",
   "agentRuleId": 1,
   "ownerRuleId": 0,
