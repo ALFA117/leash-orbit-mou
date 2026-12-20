@@ -2,8 +2,8 @@
  * One-way payment channel helpers: local commitment bytes (no RPC round trip),
  * signing/verifying vouchers, reading channel state, and the on-chain calls.
  */
-import { Address, Keypair, StrKey, hash, nativeToScVal, xdr, scValToNative } from "@stellar/stellar-sdk";
-import { randomBytes } from "node:crypto";
+import { Address, Keypair, hash, nativeToScVal, xdr, scValToNative } from "@stellar/stellar-sdk";
+import { createPublicKey, randomBytes, verify as cryptoVerify } from "node:crypto";
 import type { Soroban, SmartAccountAuth, TxResult } from "./soroban.ts";
 
 /**
@@ -49,9 +49,54 @@ export class CommitmentSigner {
   }
 }
 
+/** DER prefix of an ed25519 SubjectPublicKeyInfo; the 32 raw key bytes follow. */
+const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+/** Order of the ed25519 prime-order subgroup (RFC 8032 section 5.1, L). */
+const ED25519_L = 2n ** 252n + 27742317777372353535851937790883648493n;
+/**
+ * Every encoding of a small-order point (order 1, 2, 4 or 8), sign bit cleared: the five canonical
+ * ones and the non-canonical y = p and y = p + 1. The same list libsodium blocks.
+ */
+const SMALL_ORDER = [
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+];
+function isSmallOrderEncoding(point: Buffer): boolean {
+  const p = Buffer.from(point);
+  p[31] = p[31]! & 0x7f;
+  return SMALL_ORDER.includes(p.toString("hex"));
+}
+
+/**
+ * Checks a voucher with the rules the channel contract applies (the Soroban host's
+ * ed25519 `verify_strict`), so the provider never counts as paid a voucher the chain would refuse
+ * at close. A cofactored check (stellar-sdk's Keypair.verify) accepts signatures whose nonce point
+ * has a small-order component; the host rejects them. Here:
+ * - node:crypto (OpenSSL) checks S < L and the group equation without clearing the cofactor, and
+ *   compares the nonce point's encoding byte for byte;
+ * - the nonce point and the key must not be small-order, as verify_strict and the MPP SDK's
+ *   verifyStrict also require.
+ * Malformed input yields false.
+ */
 export function verifyVoucher(v: Voucher, commitmentKeyHex: string, passphrase: string): boolean {
-  const kp = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(Buffer.from(commitmentKeyHex, "hex")));
-  return kp.verify(commitmentBytes(v.channel, v.amount, passphrase), Buffer.from(v.sig, "hex"));
+  const key = Buffer.from(commitmentKeyHex, "hex");
+  const sig = Buffer.from(v.sig, "hex");
+  if (key.length !== 32 || sig.length !== 64 || !/^[0-9a-f]{128}$/i.test(v.sig)) return false;
+  if (isSmallOrderEncoding(key) || isSmallOrderEncoding(sig.subarray(0, 32))) return false;
+  let s = 0n;
+  for (let i = 63; i >= 32; i--) s = (s << 8n) | BigInt(sig[i]!);
+  if (s >= ED25519_L) return false;
+  try {
+    const pub = createPublicKey({ key: Buffer.concat([ED25519_SPKI_PREFIX, key]), format: "der", type: "spki" });
+    return cryptoVerify(null, commitmentBytes(v.channel, v.amount, passphrase), pub, sig);
+  } catch {
+    return false;
+  }
 }
 
 export interface ChannelState {

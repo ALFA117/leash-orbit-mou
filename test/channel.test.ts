@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Keypair, Networks, StrKey } from "@stellar/stellar-sdk";
 import { CommitmentSigner, commitmentBytes, verifyVoucher } from "../src/lib/channel.ts";
 import { estimateTokens } from "../src/lib/llm.ts";
+import * as Ed from "./ed25519-torsion.ts";
 
 const P = Networks.TESTNET;
 const chanA = StrKey.encodeContract(Buffer.alloc(32, 1));
@@ -37,6 +38,67 @@ test("a signature by any other key is rejected", () => {
   const other = Keypair.random();
   const sig = Buffer.from(other.sign(commitmentBytes(chanA, 1_000n, P))).toString("hex");
   assert.equal(verifyVoucher({ channel: chanA, amount: 1_000n, sig }, s.publicHex, P), false);
+});
+
+/** A point of order 8 (with the order-2 point (0, -1), the torsion a cheating payer can add). */
+const ORDER_8 = Ed.decode(Buffer.from("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a", "hex"));
+
+test("the test's ed25519 arithmetic signs exactly like the product's signer", () => {
+  assert.ok(Ed.eq(Ed.mul(8n, ORDER_8), Ed.IDENTITY) && !Ed.eq(Ed.mul(4n, ORDER_8), Ed.IDENTITY));
+  assert.ok(Ed.eq(Ed.mul(2n, Ed.ORDER_2), Ed.IDENTITY));
+  const s = CommitmentSigner.random();
+  for (const amount of [1n, 32_000n, 500_000n]) {
+    const honest = Ed.signWithTorsion(Buffer.from(s.secretHex, "hex"), commitmentBytes(chanA, amount, P));
+    assert.equal(honest.toString("hex"), s.sign(chanA, amount, P).sig);
+  }
+});
+
+// A payer who adds a small-order point T to the nonce point R makes a signature that passes a
+// cofactored check but not the channel contract's ed25519 verify_strict (on testnet, close with one
+// fails with Error(Crypto, InvalidInput)). A provider that accepted it would stream for free.
+test("a torsion-malleated voucher is refused, as the channel contract refuses it", () => {
+  const s = CommitmentSigner.random();
+  const kp = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(Buffer.from(s.publicHex, "hex")));
+  for (const torsion of [Ed.ORDER_2, ORDER_8, Ed.mul(3n, ORDER_8)]) {
+    for (const amount of [1_000n, 96_000n, 500_000n]) {
+      const msg = commitmentBytes(chanA, amount, P);
+      const sig = Ed.signWithTorsion(Buffer.from(s.secretHex, "hex"), msg, torsion);
+      // The attack is real: stellar-sdk's cofactored Keypair.verify (the old check) accepts it.
+      assert.equal(kp.verify(msg, sig), true);
+      assert.equal(verifyVoucher({ channel: chanA, amount, sig: sig.toString("hex") }, s.publicHex, P), false);
+      // The honest voucher for the same amount still passes.
+      assert.equal(verifyVoucher(s.sign(chanA, amount, P), s.publicHex, P), true);
+    }
+  }
+});
+
+test("a small-order voucher key is refused, whatever the signature", () => {
+  let tried = 0;
+  for (let j = 1n; j < 8n; j++) {
+    const keyPoint = Ed.mul(j, ORDER_8);
+    for (let amount = 1n; amount <= 40n; amount++) {
+      const sig = Ed.forgeForSmallOrderKey(keyPoint, commitmentBytes(chanA, amount, P));
+      if (!sig) continue;
+      tried++;
+      assert.equal(verifyVoucher({ channel: chanA, amount, sig: sig.toString("hex") }, Ed.encode(keyPoint).toString("hex"), P), false);
+    }
+  }
+  assert.ok(tried > 20);
+});
+
+test("malformed vouchers are refused without throwing", () => {
+  const s = CommitmentSigner.random();
+  const v = s.sign(chanA, 1_000n, P);
+  assert.equal(verifyVoucher({ ...v, sig: v.sig.slice(2) }, s.publicHex, P), false);
+  assert.equal(verifyVoucher({ ...v, sig: `${v.sig.slice(0, 126)}zz` }, s.publicHex, P), false);
+  assert.equal(verifyVoucher(v, s.publicHex.slice(2), P), false);
+  // S + L: the same point equation, but a non-canonical scalar, which the host refuses.
+  const sig = Buffer.from(v.sig, "hex");
+  let n = 0n;
+  for (let i = 63; i >= 32; i--) n = (n << 8n) | BigInt(sig[i]!);
+  n += Ed.L;
+  for (let i = 32; i < 64; i++, n >>= 8n) sig[i] = Number(n & 0xffn);
+  assert.equal(verifyVoucher({ ...v, sig: sig.toString("hex") }, s.publicHex, P), false);
 });
 
 test("commitment bytes are a sorted ScVal map with the chancmmt domain", () => {
