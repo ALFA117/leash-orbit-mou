@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["run.ts"]
+  "include": ["run.ts", "strict.test.ts"]
 }

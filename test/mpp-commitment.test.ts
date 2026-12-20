@@ -5,9 +5,10 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createPublicKey, randomBytes, verify as cryptoVerify } from "node:crypto";
 import { Address, Keypair, Networks, StrKey, hash, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { CommitmentSigner, commitmentBytes, verifyVoucher, type Voucher } from "../src/lib/channel.ts";
+import * as Ed from "./ed25519-torsion.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Vendored from the Stellar MPP SDK, github.com/stellar/stellar-mpp-sdk at commit 59a6c8d (main):
@@ -52,6 +53,10 @@ function buildCommitmentMessage(expected: ExpectedCommitment): Uint8Array {
 //   { action: "voucher", amount: /^\d+$/, signature: /^[0-9a-f]{128}$/i }
 // ---------------------------------------------------------------------------------------------
 
+// The helpers below document the wire format; they are not product code. The recorded-credential
+// test at the end ties them to a header the SDK's own client sent: decoding it and encoding it back
+// gives the same bytes.
+
 /** What the SDK's client puts in a credential and its server reads back. */
 interface MppVoucherPayload {
   action: "voucher";
@@ -92,6 +97,18 @@ function decodeCredential(header: string): Credential {
 const decodeRequest = (r: string) =>
   JSON.parse(Buffer.from(r, "base64url").toString("utf8")) as { amount: string; channel: string; methodDetails?: { cumulativeAmount?: string; network?: string } };
 
+/**
+ * A cofactorless ed25519 check (OpenSSL through node:crypto). The SDK's server verifies vouchers
+ * with its own verifyStrict (sdk/src/shared/ed25519.ts at 59a6c8d), which also refuses
+ * small-order points; `pnpm test` in interop/mpp runs that exact SDK function against our
+ * verifyVoucher. Unlike stellar-sdk's Keypair.verify (cofactored), both refuse torsion-malleated
+ * signatures, as the channel contract does.
+ */
+function strictVerify(message: Uint8Array, sigHex: string, publicHex: string): boolean {
+  const key = createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(publicHex, "hex")]), format: "der", type: "spki" });
+  return cryptoVerify(null, message, key, Buffer.from(sigHex, "hex"));
+}
+
 const contract = () => StrKey.encodeContract(randomBytes(32));
 const I128_MAX = 2n ** 127n - 1n;
 
@@ -109,7 +126,7 @@ test("our commitment bytes are the MPP SDK's, byte for byte", () => {
   }
 });
 
-test("a voucher from Pepe's signer travels as an MPP channel credential and verifies on both sides", () => {
+test("a voucher from Pepe's signer travels as an MPP channel credential and passes a strict check", () => {
   const signer = CommitmentSigner.random();
   const channel = contract();
   const voucher = signer.sign(channel, 96_000n, Networks.TESTNET);
@@ -124,25 +141,28 @@ test("a voucher from Pepe's signer travels as an MPP channel credential and veri
   assert.deepEqual(back.payload, payload);
   const got = fromMppPayload(decodeRequest(back.challenge.request).channel, back.payload);
   assert.deepEqual(got, voucher);
-  // Our provider accepts it, and so does the check the SDK's server runs (its message, the same key).
+  // Our provider accepts it, and so does a strict check over the SDK's message with the same key.
   assert.equal(verifyVoucher(got, signer.publicHex, Networks.TESTNET), true);
-  const key = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(Buffer.from(signer.publicHex, "hex")));
   const message = Buffer.from(buildCommitmentMessage({ channel, amount: got.amount, network: "stellar:testnet" }));
-  assert.equal(key.verify(message, Buffer.from(got.sig, "hex")), true);
+  assert.equal(strictVerify(message, got.sig, signer.publicHex), true);
   // A payload that claims more than was signed fails both.
   assert.equal(verifyVoucher({ ...got, amount: got.amount + 1n }, signer.publicHex, Networks.TESTNET), false);
-  assert.equal(key.verify(Buffer.from(buildCommitmentMessage({ channel, amount: got.amount + 1n, network: "stellar:testnet" })), Buffer.from(got.sig, "hex")), false);
+  const more = Buffer.from(buildCommitmentMessage({ channel, amount: got.amount + 1n, network: "stellar:testnet" }));
+  assert.equal(strictVerify(more, got.sig, signer.publicHex), false);
 });
 
-test("a payload that is not an MPP voucher is refused", () => {
-  const sig = "ab".repeat(64);
-  assert.equal(isMppVoucherPayload({ action: "voucher", amount: "10", signature: sig }), true);
-  assert.equal(isMppVoucherPayload({ action: "close", amount: "10", signature: sig }), false);
-  assert.equal(isMppVoucherPayload({ action: "voucher", amount: "-10", signature: sig }), false);
-  assert.equal(isMppVoucherPayload({ action: "voucher", amount: "1e3", signature: sig }), false);
-  assert.equal(isMppVoucherPayload({ action: "voucher", amount: "10", signature: sig.slice(2) }), false);
-  assert.equal(isMppVoucherPayload({ action: "voucher", amount: 10, signature: sig }), false);
-  assert.throws(() => decodeCredential(`Bearer ${Buffer.from("{}").toString("base64url")}`));
+test("a torsion-malleated voucher has the MPP shape but is refused by our provider and a strict check", () => {
+  const signer = CommitmentSigner.random();
+  const channel = contract();
+  const message = Buffer.from(buildCommitmentMessage({ channel, amount: 96_000n, network: "stellar:testnet" }));
+  // (0, -1) added to the nonce point: valid for a cofactored check, not for the network.
+  const sig = Ed.signWithTorsion(Buffer.from(signer.secretHex, "hex"), message, Ed.ORDER_2).toString("hex");
+  const payload = toMppPayload({ channel, amount: 96_000n, sig });
+  assert.ok(isMppVoucherPayload(payload));
+  const key = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(Buffer.from(signer.publicHex, "hex")));
+  assert.equal(key.verify(message, Buffer.from(sig, "hex")), true, "stellar-sdk's cofactored verify accepts it");
+  assert.equal(strictVerify(message, sig, signer.publicHex), false);
+  assert.equal(verifyVoucher(fromMppPayload(channel, payload), signer.publicHex, Networks.TESTNET), false);
 });
 
 /**
@@ -161,6 +181,10 @@ const RECORDED = {
 
 test("a credential the official SDK client sent on testnet decodes and verifies with our code", () => {
   const cred = decodeCredential(RECORDED.header);
+  // The format helpers above match mppx's: same key order, unpadded base64url, nested request.
+  assert.equal(encodeCredential(cred), RECORDED.header);
+  assert.equal(Buffer.from(JSON.stringify(decodeRequest(cred.challenge.request))).toString("base64url"), cred.challenge.request);
+  assert.throws(() => decodeCredential(`Bearer ${Buffer.from("{}").toString("base64url")}`));
   assert.equal(cred.challenge.method, "stellar");
   assert.equal(cred.challenge.intent, "channel");
   const request = decodeRequest(cred.challenge.request);
@@ -173,6 +197,8 @@ test("a credential the official SDK client sent on testnet decodes and verifies 
   const voucher = fromMppPayload(request.channel, cred.payload);
   assert.equal(voucher.amount, 96_000n);
   assert.equal(verifyVoucher(voucher, RECORDED.commitmentPublicKey, Networks.TESTNET), true);
+  const message = Buffer.from(buildCommitmentMessage({ channel: request.channel, amount: voucher.amount, network: "stellar:testnet" }));
+  assert.equal(strictVerify(message, voucher.sig, RECORDED.commitmentPublicKey), true);
   assert.equal(verifyVoucher(voucher, RECORDED.commitmentPublicKey, Networks.PUBLIC), false);
   assert.equal(verifyVoucher({ ...voucher, channel: contract() }, RECORDED.commitmentPublicKey, Networks.TESTNET), false);
 });

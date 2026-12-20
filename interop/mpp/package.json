@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "tsx run.ts",
+    "test": "node --import tsx --test strict.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
