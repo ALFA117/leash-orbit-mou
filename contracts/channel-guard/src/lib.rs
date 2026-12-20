@@ -90,6 +90,13 @@ impl ChannelGuard {
         guard::assert_settled(e, &smart_account)
     }
 
+    /// Anyone, no authorization (the caller pays the rent): renew the rule's params and freeze
+    /// flag to 90 days and its day counter to 30 days. Direct payments renew nothing, so an
+    /// agent that only pays merchants is kept alive by the owner or a keeper calling this.
+    pub fn keep_alive(e: &Env, smart_account: Address, context_rule_id: u32) {
+        guard::keep_alive(e, &smart_account, context_rule_id)
+    }
+
     /// Owner only (through the smart account): change the channel factory, the token and the
     /// longest refund wait the agent may accept. Providers, limits, today's spend and the
     /// freeze stay as they are.

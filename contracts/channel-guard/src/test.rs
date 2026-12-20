@@ -169,7 +169,7 @@ struct T {
     commitment_key: BytesN<32>,
     params: GuardParams,
     nonce: Cell<i64>,
-    salt: Cell<u8>,
+    salt: Cell<u32>,
 }
 
 impl T {
@@ -285,22 +285,37 @@ impl T {
         }]);
     }
 
+    /// Salts `[1; 32]`, `[2; 32]`, ... and, past 255, the counter in the first four bytes.
     fn next_salt(&self) -> BytesN<32> {
-        self.salt.set(self.salt.get() + 1);
-        BytesN::from_array(&self.e, &[self.salt.get(); 32])
+        let n = self.salt.get() + 1;
+        self.salt.set(n);
+        let mut bytes = [n as u8; 32];
+        if n > 255 {
+            bytes[..4].copy_from_slice(&n.to_be_bytes());
+        }
+        BytesN::from_array(&self.e, &bytes)
     }
 
-    /// The agent opens a channel to `to` funded with `amount`, through the agent rule.
-    fn open_with(&self, token: &Address, to: &Address, amount: i128, wait: u32) -> Address {
+    /// The signed tree of an honest `open`: the factory call, the channel's constructor under
+    /// it and the deposit under that.
+    #[allow(clippy::too_many_arguments)]
+    fn open_tree(
+        &self,
+        salt: &BytesN<32>,
+        token: &Address,
+        to: &Address,
+        amount: i128,
+        wait: u32,
+        key: &BytesN<32>,
+    ) -> SorobanAuthorizedInvocation {
         let e = &self.e;
-        let salt = self.next_salt();
         let ch = self
             .guard
-            .channel_address(&self.factory, &self.account, &salt);
+            .channel_address(&self.factory, &self.account, salt);
         let ctor_args = [
             sv(e, token.clone()),
             sv(e, self.account.clone()),
-            sv(e, self.commitment_key.clone()),
+            sv(e, key.clone()),
             sv(e, to.clone()),
             sv(e, amount),
             sv(e, wait),
@@ -318,10 +333,49 @@ impl T {
         let ctor = call(&ch, "__constructor", &ctor_args, &[transfer]);
         let mut open_args = std::vec![sv(e, salt.clone())];
         open_args.extend_from_slice(&ctor_args);
+        call(&self.factory, "open", &open_args, &[ctor])
+    }
+
+    /// `signer` opens a channel to `to` under `rule`, for voucher key `key`. `Err` if refused.
+    #[allow(clippy::too_many_arguments)]
+    fn try_open_by(
+        &self,
+        signer: &Signer,
+        rule: u32,
+        token: &Address,
+        to: &Address,
+        amount: i128,
+        wait: u32,
+        key: &BytesN<32>,
+    ) -> Result<Address, ()> {
+        let salt = self.next_salt();
+        self.authorize(
+            signer,
+            rule,
+            self.open_tree(&salt, token, to, amount, wait, key),
+        );
+        match channel_factory::Client::new(&self.e, &self.factory).try_open(
+            &salt,
+            token,
+            &self.account,
+            key,
+            to,
+            &amount,
+            &wait,
+        ) {
+            Ok(Ok(ch)) => Ok(ch),
+            _ => Err(()),
+        }
+    }
+
+    /// The agent opens a channel to `to` funded with `amount`, through the agent rule.
+    fn open_with(&self, token: &Address, to: &Address, amount: i128, wait: u32) -> Address {
+        let e = &self.e;
+        let salt = self.next_salt();
         self.authorize(
             &self.agent,
             self.agent_rule,
-            call(&self.factory, "open", &open_args, &[ctor]),
+            self.open_tree(&salt, token, to, amount, wait, &self.commitment_key),
         );
         channel_factory::Client::new(e, &self.factory).open(
             &salt,
@@ -2013,4 +2067,389 @@ fn channel_records_and_day_counters_live_30_days_and_params_90() {
     t.top_up(&ch, USDC);
     assert_eq!(t.ttl(&spend), 29 * DAY);
     assert_eq!(t.ttl(&record), 29 * DAY);
+}
+
+/// Direct payments renew nothing (they must add no rent to the transfer), while `open` and
+/// `top_up` renew the channel record and the day counter, and owner setters the params.
+/// Ledgers 24 and 48 days in are opens, which renew the day counter only (the params still
+/// have more than 30 days); at day 72 both are under their renewal threshold, and a merchant
+/// payment leaves both as they are.
+#[test]
+fn a_direct_payment_extends_no_ttl() {
+    use crate::guard::Key;
+    const DAY: u32 = 17_280; // ledgers
+    let t = T::new();
+    let spend = Key::Spend(t.account.clone(), t.agent_rule);
+    let params = Key::Params(t.account.clone(), t.agent_rule);
+    for day in [24u64, 48] {
+        t.e.ledger().set_sequence_number(1_000 + day as u32 * DAY);
+        t.e.ledger()
+            .set_timestamp(START_TS + day * crate::guard::DAY);
+        t.open(USDC);
+    }
+    t.e.ledger().set_sequence_number(1_000 + 72 * DAY);
+    t.e.ledger()
+        .set_timestamp(START_TS + 72 * crate::guard::DAY);
+    assert_eq!(t.ttl(&spend), 6 * DAY);
+    assert_eq!(t.ttl(&params), 18 * DAY);
+    t.agent_transfer(&t.merchant, USDC);
+    assert_eq!(t.balance(&t.merchant), USDC);
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), USDC);
+    assert_eq!(t.ttl(&spend), 6 * DAY);
+    assert_eq!(t.ttl(&params), 18 * DAY);
+
+    // A channel operation renews both.
+    t.open(USDC);
+    assert_eq!(t.ttl(&spend), 30 * DAY);
+    assert_eq!(t.ttl(&params), 90 * DAY);
+}
+
+/// `top_up` renews the channel record too, so a channel in use does not expire.
+#[test]
+fn a_top_up_renews_its_channel_record() {
+    use crate::guard::Key;
+    const DAY: u32 = 17_280; // ledgers
+    let t = T::new();
+    let ch = t.open(USDC);
+    let record = Key::Channel(t.account.clone(), ch.clone());
+    t.e.ledger().set_sequence_number(1_000 + 24 * DAY);
+    t.e.ledger()
+        .set_timestamp(START_TS + 24 * crate::guard::DAY);
+    assert_eq!(t.ttl(&record), 6 * DAY);
+    t.top_up(&ch, USDC);
+    assert_eq!(t.ttl(&record), 30 * DAY);
+}
+
+/// Anyone can keep a merchant-only agent's entries alive, with no signature: `keep_alive`
+/// renews the params and the freeze flag to 90 days and the day counter to 30.
+#[test]
+fn keep_alive_renews_params_freeze_and_day_counter_for_anyone() {
+    use crate::guard::Key;
+    use crate::GuardError;
+    const DAY: u32 = 17_280; // ledgers
+    let t = T::new();
+    t.owner_freezes(true);
+    t.e.ledger().set_sequence_number(1_000 + 20 * DAY);
+    let (params, frozen, spend) = (
+        Key::Params(t.account.clone(), t.agent_rule),
+        Key::Frozen(t.account.clone(), t.agent_rule),
+        Key::Spend(t.account.clone(), t.agent_rule),
+    );
+    assert_eq!(t.ttl(&params), 70 * DAY);
+    assert_eq!(t.ttl(&frozen), 70 * DAY);
+    assert_eq!(t.ttl(&spend), 10 * DAY);
+
+    t.e.set_auths(&[]); // no signature at all
+    t.guard.keep_alive(&t.account, &t.agent_rule);
+    assert_eq!(t.ttl(&params), 90 * DAY);
+    assert_eq!(t.ttl(&frozen), 90 * DAY);
+    assert_eq!(t.ttl(&spend), 30 * DAY);
+    assert!(t.guard.frozen(&t.agent_rule, &t.account));
+
+    assert_eq!(
+        t.guard.try_keep_alive(&t.mallory, &t.agent_rule),
+        Err(Ok(GuardError::NotInstalled.into()))
+    );
+}
+
+// --------------------------------------- the owner's `execute` route (audit check 3)
+
+impl T {
+    /// `signer` asks the account to call `guard.<name>(args)` through `execute`.
+    fn try_execute_on_guard(&self, signer: &Signer, rule: u32, name: &str, args: Vec<Val>) -> bool {
+        let e = &self.e;
+        let target_fn = soroban_sdk::Symbol::new(e, name);
+        self.authorize(
+            signer,
+            rule,
+            call(
+                &self.account,
+                "execute",
+                &[
+                    sv(e, self.guard.address.clone()),
+                    sv(e, target_fn.clone()),
+                    sv(e, args.clone()),
+                ],
+                &[],
+            ),
+        );
+        self.account_client
+            .try_execute(&self.guard.address, &target_fn, &args)
+            .is_ok()
+    }
+}
+
+/// `execute` makes the account the direct caller of the guard, so the setter's
+/// `require_auth` is met without a new signature. Only the `execute` call itself is
+/// authorized, and the agent rule's policy refuses it; the owner's rule allows it.
+#[test]
+fn the_agent_cannot_unfreeze_itself_through_execute_but_the_owner_can() {
+    let t = T::new();
+    let e = &t.e;
+    t.owner_freezes(true);
+    let unfreeze: Vec<Val> = vec![
+        e,
+        false.into_val(e),
+        t.agent_rule.into_val(e),
+        t.account.into_val(e),
+    ];
+    assert!(!t.try_execute_on_guard(&t.agent, t.agent_rule, "set_frozen", unfreeze.clone()));
+    assert!(t.guard.frozen(&t.agent_rule, &t.account));
+
+    let merchants: Vec<Val> = vec![
+        e,
+        vec![e, t.mallory.clone()].into_val(e),
+        LIMIT.into_val(e),
+        t.agent_rule.into_val(e),
+        t.account.into_val(e),
+    ];
+    assert!(!t.try_execute_on_guard(&t.agent, t.agent_rule, "set_merchants", merchants));
+    let terms: Vec<Val> = vec![
+        e,
+        t.factory.into_val(e),
+        t.token.address.into_val(e),
+        u32::MAX.into_val(e),
+        t.agent_rule.into_val(e),
+        t.account.into_val(e),
+    ];
+    assert!(!t.try_execute_on_guard(&t.agent, t.agent_rule, "set_terms", terms));
+    assert_eq!(t.guard.params(&t.agent_rule, &t.account), t.params);
+
+    assert!(t.try_execute_on_guard(&t.owner, 0, "set_frozen", unfreeze));
+    assert!(!t.guard.frozen(&t.agent_rule, &t.account));
+    t.open(USDC);
+}
+
+/// The refusal comes from the agent rule's policy: `account.execute` is not a call it admits.
+#[test]
+#[should_panic(expected = "Error(Contract, #4109)")] // UnknownChannel: not a channel it opened
+fn attack_agent_unfreezes_itself_through_execute() {
+    let t = T::new();
+    let e = &t.e;
+    t.owner_freezes(true);
+    let args: Vec<Val> = vec![
+        e,
+        false.into_val(e),
+        t.agent_rule.into_val(e),
+        t.account.into_val(e),
+    ];
+    let target_fn = soroban_sdk::Symbol::new(e, "set_frozen");
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        call(
+            &t.account,
+            "execute",
+            &[
+                sv(e, t.guard.address.clone()),
+                sv(e, target_fn.clone()),
+                sv(e, args.clone()),
+            ],
+            &[],
+        ),
+    );
+    t.account_client
+        .execute(&t.guard.address, &target_fn, &args);
+}
+
+// ------------------------------- a second guarded rule on Pepe's account (audit check 4)
+
+impl T {
+    /// `signer` pays the merchant under `rule`, with `extra` hidden under the transfer.
+    fn pay_hiding(&self, signer: &Signer, rule: u32, extra: SorobanAuthorizedInvocation) {
+        let e = &self.e;
+        self.authorize(
+            signer,
+            rule,
+            call(
+                &self.token.address,
+                "transfer",
+                &[
+                    sv(e, self.account.clone()),
+                    sv(e, self.merchant.clone()),
+                    sv(e, 1i128),
+                ],
+                &[extra],
+            ),
+        );
+        self.token.transfer(&self.account, &self.merchant, &1);
+    }
+}
+
+/// The rule the owner attaches later is leashed like the first: its own budget, its own
+/// channels, no payment outside the merchants, and the install published.
+#[test]
+fn a_guard_attached_to_a_new_rule_leashes_it_with_its_own_budget() {
+    use crate::guard::GuardInstalled;
+    let t = T::new();
+    t.open(4 * USDC);
+    let (agent2, rule2) = t.owner_adds_agent_rule(3);
+    assert_eq!(
+        t.guard_events(),
+        [t.as_event(GuardInstalled {
+            smart_account: t.account.clone(),
+            context_rule_id: rule2,
+            params: t.params.clone(),
+        })]
+    );
+    assert_eq!(t.guard.params(&rule2, &t.account), t.params);
+    assert_eq!(t.guard.spent_today(&rule2, &t.account), 0);
+
+    let (token, provider, key) = (
+        t.token.address.clone(),
+        t.provider.clone(),
+        t.commitment_key.clone(),
+    );
+    let ch = t
+        .try_open_by(&agent2, rule2, &token, &provider, 4 * USDC, 10, &key)
+        .unwrap();
+    assert_eq!(t.balance(&ch), 4 * USDC);
+    assert_eq!(
+        t.guard.channel_info(&t.account, &ch).unwrap().rule_id,
+        rule2
+    );
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), 4 * USDC);
+    assert_eq!(t.guard.spent_today(&rule2, &t.account), 4 * USDC);
+
+    // Over its own budget, to a stranger, or over the wait: refused.
+    assert!(t
+        .try_open_by(&agent2, rule2, &token, &provider, 2 * USDC, 10, &key)
+        .is_err());
+    assert!(t
+        .try_open_by(&agent2, rule2, &token, &t.mallory.clone(), USDC, 10, &key)
+        .is_err());
+    let e = &t.e;
+    t.authorize(
+        &agent2,
+        rule2,
+        call(
+            &token,
+            "transfer",
+            &[
+                sv(e, t.account.clone()),
+                sv(e, t.mallory.clone()),
+                sv(e, USDC),
+            ],
+            &[],
+        ),
+    );
+    assert!(t.token.try_transfer(&t.account, &t.mallory, &USDC).is_err());
+    assert_eq!(t.balance(&t.mallory), 0);
+    assert_eq!(t.guard.spent_today(&rule2, &t.account), 4 * USDC);
+}
+
+/// F1 of the review: Pepe's account settles approvals for every rule that carries the guard,
+/// not only the agent rule of its constructor. The second agent hides an armed `open` under a
+/// merchant payment; the hiding call is refused whole.
+#[test]
+#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer (assert_settled)
+fn attack_second_guarded_rule_hides_an_open_on_pepes_account() {
+    let t = T::new();
+    let (agent2, rule2) = t.owner_adds_agent_rule(3);
+    let salt = t.next_salt();
+    t.pay_hiding(
+        &agent2,
+        rule2,
+        t.hidden_open_armed(&salt, &t.provider, 3 * USDC),
+    );
+}
+
+/// After that refusal nothing is pending: the parked transfer is refused, nothing moved, and
+/// the first agent's honest open in the same ledger works (one pending approval per account
+/// could otherwise block the other rule until the ledger ends).
+#[test]
+fn a_second_rules_refused_hidden_open_parks_nothing_and_blocks_nobody() {
+    let t = T::new();
+    let (agent2, rule2) = t.owner_adds_agent_rule(3);
+    let salt = t.next_salt();
+    let parked = t.guard.channel_address(&t.factory, &t.account, &salt);
+    let before = t.balance(&t.account);
+    let e = &t.e;
+    t.authorize(
+        &agent2,
+        rule2,
+        call(
+            &t.token.address,
+            "transfer",
+            &[
+                sv(e, t.account.clone()),
+                sv(e, t.merchant.clone()),
+                sv(e, 1i128),
+            ],
+            &[t.hidden_open_armed(&salt, &t.provider, 3 * USDC)],
+        ),
+    );
+    assert!(t.token.try_transfer(&t.account, &t.merchant, &1).is_err());
+    t.authorize(
+        &agent2,
+        rule2,
+        call(
+            &t.token.address,
+            "transfer",
+            &[
+                sv(e, t.account.clone()),
+                sv(e, parked.clone()),
+                sv(e, 3 * USDC),
+            ],
+            &[],
+        ),
+    );
+    assert!(t
+        .token
+        .try_transfer(&t.account, &parked, &(3 * USDC))
+        .is_err());
+    assert_eq!(t.balance(&parked), 0);
+    assert_eq!(t.balance(&t.account), before);
+    assert_eq!(t.guard.channel_info(&t.account, &parked), None);
+    assert_eq!(t.guard.spent_today(&rule2, &t.account), 0);
+
+    let ch = t.open(USDC); // same ledger
+    assert_eq!(t.balance(&ch), USDC);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4109)")] // UnknownChannel
+fn attack_second_agent_closes_a_channel_of_the_first() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    let (agent2, rule2) = t.owner_adds_agent_rule(3);
+    t.authorize(&agent2, rule2, call(&ch, "close_start", &[], &[]));
+    channel::Client::new(&t.e, &ch).close_start();
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #4109)")] // UnknownChannel
+fn attack_second_agent_refunds_a_channel_of_the_first() {
+    let t = T::new();
+    let ch = t.open(USDC);
+    let c = channel::Client::new(&t.e, &ch);
+    t.authorize(&t.agent, t.agent_rule, call(&ch, "close_start", &[], &[]));
+    c.close_start();
+    t.e.ledger()
+        .set_sequence_number(t.e.ledger().sequence() + 11);
+    let (agent2, rule2) = t.owner_adds_agent_rule(3);
+    t.authorize(&agent2, rule2, call(&ch, "refund", &[], &[]));
+    c.refund();
+}
+
+/// An approval belongs to the rule that wrote it: the first rule's `open`, its constructor
+/// checked under the second rule, is refused.
+#[test]
+#[should_panic(expected = "Error(Contract, #4110)")] // UnexpectedTransfer
+fn attack_second_agent_arms_the_first_agents_approval() {
+    let t = T::new();
+    let (agent2, rule2) = t.owner_adds_agent_rule(3);
+    let salt = t.next_salt();
+    let (token, provider, key) = (
+        t.token.address.clone(),
+        t.provider.clone(),
+        t.commitment_key.clone(),
+    );
+    t.authorize_with(
+        &[&t.agent, &agent2],
+        &[t.agent_rule, rule2, t.agent_rule],
+        t.open_tree(&salt, &token, &provider, USDC, 10, &key),
+    );
+    channel_factory::Client::new(&t.e, &t.factory)
+        .open(&salt, &token, &t.account, &key, &provider, &USDC, &10);
 }

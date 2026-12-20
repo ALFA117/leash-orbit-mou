@@ -24,8 +24,11 @@
 //! 5. `channel.close_start()` / `channel.refund()` on a channel this rule
 //!    opened: funds can only flow back to the smart account.
 //! 6. `token.transfer(account, merchant, amount)` to an approved merchant, up
-//!    to `max_payment` per payment, within today's budget. No event, no new
-//!    storage entry: it simulates like a plain transfer (x402 "exact").
+//!    to `max_payment` per payment, within today's budget. The guard publishes
+//!    no event, creates no storage entry and extends no TTL on this path, so
+//!    it adds no event and no rent to the transfer (x402 "exact"). The
+//!    account's own `__check_auth` may still renew the account's entries.
+//!    [`keep_alive`] renews the rule's entries for a merchant-only agent.
 //!
 //! While the owner has frozen the rule (`set_frozen`), steps 1, 3, 4 and 6 are
 //! refused and only step 5 works, so money can leave channels but not the account.
@@ -44,11 +47,14 @@
 //! calls the transaction never makes. Steps 1 and 3 therefore write an
 //! approval that step 4 consumes, and it is valid only in the ledger that
 //! wrote it. Approvals, channels and day counters are kept per smart account,
-//! and every use checks the rule id that wrote them. Pepe's account
+//! and every use checks the rule id that wrote them. There is one pending
+//! approval per account, not per rule. Pepe's account
 //! (`contracts/pepe-account`) also calls [`assert_settled`] at the end of its
-//! `__check_auth` for the agent's rule, so there an approval must be used in
-//! the same signed tree that wrote it. A wallet that does not make that call
-//! keeps the weaker per-ledger guarantee; see `docs/USE-CHANNEL-GUARD.md`.
+//! `__check_auth` whenever a rule that carries this guard signed, so there an
+//! approval must be used in the same signed tree that wrote it. A wallet that
+//! does not make that call keeps the weaker per-ledger guarantee, and there one
+//! rule's pending approval also blocks the other rules' channel operations
+//! until the ledger ends; see `docs/USE-CHANNEL-GUARD.md`.
 //!
 //! ## Errors
 //!
@@ -100,10 +106,12 @@ const LEDGERS_PER_DAY: u32 = 17_280;
 // transaction pays for the restore). So records that are written often get a short lifetime and
 // are extended only when it runs low, instead of paying 90 days of rent on every open.
 
-/// Owner settings (`Params`, provider limits, the freeze flag): 90 days, renewed below 30.
+/// Owner settings (`Params`, provider limits, the freeze flag): 90 days, renewed below 30 by
+/// channel operations and setters, never by direct payments.
 const SETTINGS_TTL_EXTEND: u32 = 90 * LEDGERS_PER_DAY;
 const SETTINGS_TTL_THRESHOLD: u32 = 30 * LEDGERS_PER_DAY;
-/// Channel records and day counters: 30 days, renewed only below 7.
+/// Channel records and day counters: 30 days, renewed only below 7, by `open` and `top_up`
+/// (never by direct payments, `close_start` or `refund`).
 const RECORD_TTL_EXTEND: u32 = 30 * LEDGERS_PER_DAY;
 const RECORD_TTL_THRESHOLD: u32 = 7 * LEDGERS_PER_DAY;
 
@@ -371,16 +379,26 @@ pub struct DailyLimitChanged {
 
 // ------------------------------------------------------------------ helpers
 
-fn params(e: &Env, account: &Address, rule_id: u32) -> GuardParams {
-    let key = Key::Params(account.clone(), rule_id);
-    let p: GuardParams = e
-        .storage()
-        .persistent()
-        .get(&key)
-        .unwrap_or_else(|| panic_with_error!(e, GuardError::NotInstalled));
+/// The rule's params, without touching their lifetime (the direct-payment path).
+fn read_params(e: &Env, account: &Address, rule_id: u32) -> GuardParams {
     e.storage()
         .persistent()
-        .extend_ttl(&key, SETTINGS_TTL_THRESHOLD, SETTINGS_TTL_EXTEND);
+        .get(&Key::Params(account.clone(), rule_id))
+        .unwrap_or_else(|| panic_with_error!(e, GuardError::NotInstalled))
+}
+
+/// Renews the params when fewer than 30 days are left.
+fn renew_params(e: &Env, account: &Address, rule_id: u32) {
+    e.storage().persistent().extend_ttl(
+        &Key::Params(account.clone(), rule_id),
+        SETTINGS_TTL_THRESHOLD,
+        SETTINGS_TTL_EXTEND,
+    );
+}
+
+fn params(e: &Env, account: &Address, rule_id: u32) -> GuardParams {
+    let p = read_params(e, account, rule_id);
+    renew_params(e, account, rule_id);
     p
 }
 
@@ -407,8 +425,24 @@ fn today(e: &Env) -> u64 {
     e.ledger().timestamp() / DAY
 }
 
+/// Lifetime policy for an entry a check writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Renew {
+    /// Extend to 30 days when fewer than 7 are left (channel operations).
+    Yes,
+    /// Never extend (direct payments: they must cost no more than a plain transfer).
+    No,
+}
+
 /// Charges `amount` to today's budget and returns the new total.
-fn charge(e: &Env, account: &Address, rule_id: u32, limit: i128, amount: i128) -> i128 {
+fn charge(
+    e: &Env,
+    account: &Address,
+    rule_id: u32,
+    limit: i128,
+    amount: i128,
+    renew: Renew,
+) -> i128 {
     if amount <= 0 {
         panic_with_error!(e, GuardError::InvalidAmount)
     }
@@ -430,10 +464,13 @@ fn charge(e: &Env, account: &Address, rule_id: u32, limit: i128, amount: i128) -
         panic_with_error!(e, GuardError::BudgetExceeded)
     }
     s.spent = total;
+    // Writing an existing entry keeps its TTL; only `extend_ttl` pays rent.
     e.storage().persistent().set(&key, &s);
-    e.storage()
-        .persistent()
-        .extend_ttl(&key, RECORD_TTL_THRESHOLD, RECORD_TTL_EXTEND);
+    if renew == Renew::Yes {
+        e.storage()
+            .persistent()
+            .extend_ttl(&key, RECORD_TTL_THRESHOLD, RECORD_TTL_EXTEND);
+    }
     total
 }
 
@@ -555,7 +592,9 @@ pub fn enforce(
     if authenticated_signers.is_empty() {
         panic_with_error!(e, GuardError::NoSigner)
     }
-    let p = params(e, account, context_rule.id);
+    // Read without renewing: a direct payment must not pay rent (see step 6). Every other
+    // admitted call renews the params below.
+    let p = read_params(e, account, context_rule.id);
 
     let Context::Contract(ContractContext {
         contract,
@@ -565,6 +604,9 @@ pub fn enforce(
     else {
         panic_with_error!(e, GuardError::NotAllowed)
     };
+    if *contract != p.token {
+        renew_params(e, account, context_rule.id);
+    }
 
     // 1. open a channel through the factory
     if *contract == p.factory && *fn_name == Symbol::new(e, "open") {
@@ -594,7 +636,14 @@ pub fn enforce(
             // agent change which provider this channel is recorded under.
             panic_with_error!(e, GuardError::ChannelExists)
         }
-        let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
+        let spent = charge(
+            e,
+            account,
+            context_rule.id,
+            p.daily_limit,
+            amount,
+            Renew::Yes,
+        );
         charge_provider(e, account, context_rule.id, &to, amount);
         let key = Key::Channel(account.clone(), channel.clone());
         let info = ChannelInfo {
@@ -651,10 +700,12 @@ pub fn enforce(
                 .remove(&Key::Expected(account.clone()));
             return;
         }
-        // 6. a direct payment. It publishes no event and writes no new entry (the day counter
-        // exists since install), so it simulates like a plain token transfer: x402
-        // facilitators refuse a payment whose simulation emits any event other than the
-        // token's transfer, and cap the fee they pay.
+        // 6. a direct payment. It publishes no event, writes no new entry (the day counter
+        // exists since install) and extends no TTL, so the guard adds no event and no rent to
+        // the transfer: x402 facilitators refuse a payment whose simulation emits any event
+        // other than the token's transfer, and cap the fee they pay. The params of a
+        // merchant-only agent are kept alive with `keep_alive`, or by any channel operation
+        // or owner setter.
         if !p.merchants.contains(&to) {
             panic_with_error!(e, GuardError::MerchantNotApproved)
         }
@@ -664,7 +715,14 @@ pub fn enforce(
         if p.max_payment == 0 || amount > p.max_payment {
             panic_with_error!(e, GuardError::PaymentTooLarge)
         }
-        charge(e, account, context_rule.id, p.daily_limit, amount);
+        charge(
+            e,
+            account,
+            context_rule.id,
+            p.daily_limit,
+            amount,
+            Renew::No,
+        );
         return;
     }
 
@@ -688,8 +746,21 @@ pub fn enforce(
         not_frozen(e, account, context_rule.id);
         let amount: i128 = arg(e, args, 0);
         may_take_money(e, &p, &channel);
-        let spent = charge(e, account, context_rule.id, p.daily_limit, amount);
+        let spent = charge(
+            e,
+            account,
+            context_rule.id,
+            p.daily_limit,
+            amount,
+            Renew::Yes,
+        );
         charge_provider(e, account, context_rule.id, &channel.provider, amount);
+        // A channel in use stays alive: renewed with the same threshold as at `open`.
+        e.storage().persistent().extend_ttl(
+            &Key::Channel(account.clone(), contract.clone()),
+            RECORD_TTL_THRESHOLD,
+            RECORD_TTL_EXTEND,
+        );
         expect(e, account, context_rule.id, contract, amount, true);
         TopUpApproved {
             smart_account: account.clone(),
@@ -802,6 +873,28 @@ pub fn frozen(e: &Env, rule_id: u32, account: &Address) -> bool {
 pub fn assert_settled(e: &Env, account: &Address) {
     if expected(e, account).is_some() {
         panic_with_error!(e, GuardError::UnexpectedTransfer)
+    }
+}
+
+/// Anyone, no authorization: renew the rule's params and freeze flag to 90 days and its day
+/// counter to 30 days. The caller pays the rent. Direct payments never renew anything, so an
+/// agent that only pays merchants needs the owner or a keeper to call this now and then;
+/// otherwise its entries are archived, and the next transaction that touches them pays the
+/// restore fee, which can exceed an x402 facilitator's fee cap.
+pub fn keep_alive(e: &Env, account: &Address, rule_id: u32) {
+    let params = Key::Params(account.clone(), rule_id);
+    if !e.storage().persistent().has(&params) {
+        panic_with_error!(e, GuardError::NotInstalled)
+    }
+    let p = e.storage().persistent();
+    p.extend_ttl(&params, SETTINGS_TTL_EXTEND, SETTINGS_TTL_EXTEND);
+    let frozen = Key::Frozen(account.clone(), rule_id);
+    if p.has(&frozen) {
+        p.extend_ttl(&frozen, SETTINGS_TTL_EXTEND, SETTINGS_TTL_EXTEND);
+    }
+    let spend = Key::Spend(account.clone(), rule_id);
+    if p.has(&spend) {
+        p.extend_ttl(&spend, RECORD_TTL_EXTEND, RECORD_TTL_EXTEND);
     }
 }
 
