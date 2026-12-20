@@ -2,7 +2,7 @@
 
 Pepe opened a payment channel through channel-guard. The official [Stellar MPP SDK](https://github.com/stellar/stellar-mpp-sdk), unmodified, then served it, took Pepe's vouchers and closed it on-chain.
 
-> **Testnet only. Recorded data:** one run on 2026-12-19, with an SDK commit that is not released yet. Every hash below comes from that run and was confirmed successful on Horizon testnet.
+> **Testnet only. Recorded data:** two runs, on 2026-12-19 and 2026-12-20 (UTC), with an SDK commit that is not released yet. Every hash below comes from those runs and was confirmed successful on Horizon testnet.
 
 ## What ran
 
@@ -59,6 +59,19 @@ The amounts come from Horizon's effects and from the contract events in the RPC'
 
 **The daily budget.** channel-guard counted the 0.05 deposit against Pepe's daily limit of 5 USDC. Its `channel_approved` event reports `spent_today` at 3.05 USDC after this deposit. The guard limits deposits per UTC day, so the 0.0404 that came back does not lower it.
 
+## The second run, 2026-12-20 (testnet)
+
+After the review fixes (the price check on the paying side, the recovery of an unconfirmed open, the strict voucher check in `src/lib/channel.ts`), the same `pnpm start` ran again, end to end, with the same result: three answers paid, then the SDK's close.
+
+**Channel:** [`CC45UM6RFTR6MYCF7WZAWY566MMBKH2QKLUBF5Z4MQCPVIXMTPV7XMNE`](https://stellar.expert/explorer/testnet/contract/CC45UM6RFTR6MYCF7WZAWY566MMBKH2QKLUBF5Z4MQCPVIXMTPV7XMNE)
+
+| Step | Transaction | What Horizon shows |
+|---|---|---|
+| Open, through channel-guard | [`2e012125dc7ac6e048635d0bc550bfef2722b6ae882f575e9922046690ac0a09`](https://stellar.expert/explorer/testnet/tx/2e012125dc7ac6e048635d0bc550bfef2722b6ae882f575e9922046690ac0a09) | Ledger 6343076, 03:57:16 UTC. 0.0500000 USDC from Pepe's smart account to the channel. Fee 0.2867579 XLM, paid by Pepe's submitter. |
+| Close, by the SDK | [`cf7bc3506bae44e7f409c18571d6a281c9712642bda5562099abf3a4762bee6b`](https://stellar.expert/explorer/testnet/tx/cf7bc3506bae44e7f409c18571d6a281c9712642bda5562099abf3a4762bee6b) | Ledger 6343078, 03:57:26 UTC. 0.0096000 USDC to Provider A, 0.0404000 back to Pepe's smart account. Fee 0.0087312 XLM, paid by Provider A. |
+
+The three challenges asked 32000 base units each, the agreed price, and the vouchers were 32000, 64000 and 96000. The receipts had status `success` (references `2cab633e…`, `ed69953b…`, `774d183f…`).
+
 ## What it proves
 
 - **A guarded channel is a normal channel to the SDK.** Pepe opened the channel from a smart account through a policy, and the SDK did not need to know that.
@@ -70,8 +83,12 @@ The amounts come from Horizon's effects and from the contract events in the RPC'
 - **Same voucher bytes.** `test/mpp-commitment.test.ts` runs with `pnpm test` and needs no network.
   - It compares our `commitmentBytes()` with the SDK's `buildCommitmentMessage`, byte for byte. That function is vendored from this exact SDK commit (MIT). The test covers ten amounts up to i128::MAX, three channels, and testnet and mainnet.
   - It builds an MPP credential `{action: "voucher", amount, signature}` from our voucher, then encodes and decodes it.
-  - It decodes the third credential the SDK's client sent in this run and verifies it with our code.
-- **Same voucher semantics.** The SDK's client signs cumulative amounts (32000, 64000, 96000), as Pepe does. The close pays the latest one.
+  - It decodes the third credential the SDK's client sent in the first run, checks that encoding it back gives the same header, and verifies it with our code.
+  - A torsion-malleated voucher (see below) has a valid MPP shape but is refused by our check and by a strict one.
+- **Same rule for accepting a voucher.** `pnpm test` in `interop/mpp` runs the SDK's own `verifyStrict` (from its build at the pinned commit) next to our `verifyVoucher`: both accept honest vouchers, both refuse torsion-malleated ones and forgeries under a small-order key.
+  - This was not true before the review. Our `verifyVoucher` used stellar-sdk's `Keypair.verify`, a cofactored check that accepts signatures with a small-order component added to the nonce point. The SDK's server (`verifyStrict`, since #97) and the channel contract (the Soroban host's `verify_strict`) refuse them; a read-only simulation of `close` on testnet failed with `Error(Crypto, InvalidInput)` for one. A payer could have streamed from our provider with vouchers that could never be cashed.
+  - `verifyVoucher` now checks with node:crypto (cofactorless, canonical S) and refuses small-order nonce points and keys. `test/channel.test.ts` builds such vouchers and expects them refused.
+- **Same voucher format.** The SDK's client signs cumulative amounts (32000, 64000, 96000), as Pepe does. The close pays the latest one.
 
 ## Limits
 
@@ -79,7 +96,8 @@ The amounts come from Horizon's effects and from the contract events in the RPC'
 - **Unreleased SDK.** The run uses an SDK commit that no release contains yet. Its CHANGELOG lists breaking changes under Unreleased, so the API may change before the next release.
   - Installing builds it from GitHub, which needs network access to GitHub.
   - pnpm also fetches the SDK's own pnpm (10.33.0) to run its `prepare` script.
-- **Testnet only.** One recorded run.
+- **The payer trusts the server's price.** The SDK's client signs whatever price each challenge asks, on top of what it already signed. Pepe's own checks per token do not apply on this path. `run.ts` adds one on the paying side: it aborts before signing if a challenge asks anything other than 32000 base units or would go past the deposit. Beyond that, only channel-guard's deposit and daily limit bound the payer.
+- **Testnet only.** Two recorded runs.
 - **One machine plays both sides,** as in the demo. The server listens on 127.0.0.1 only. Provider A's key is used only for the close.
 - **One direction only.** Our provider does not accept MPP credentials. The reverse direction, the SDK's client paying our provider at a `GET /mpp` route, was not built.
 - **Shared account.** The demo shares Pepe's account, so the balance changes `run.ts` prints may include other activity. The exact amounts are the close's effects on Horizon.
@@ -88,13 +106,16 @@ The amounts come from Horizon's effects and from the contract events in the RPC'
 
 You need:
 - Node 22.23.4 or later (the SDK's `engines`) and pnpm 12;
-- the testnet key files at the repo root: `.env.testnet`, `.env.testnet.vouchers` and `.env.testnet.provider`;
+- the root dependencies: `run.ts` imports the repo's own `src/`, which resolves `@stellar/stellar-sdk` and `ws` from the root `node_modules`;
+- the testnet key files at the repo root: `.env.testnet`, `.env.testnet.vouchers` and `.env.testnet.provider`. A clone has none: `./scripts/deploy-testnet.sh` writes them, with a deployment of your own (and its own `deployments/testnet.json`);
 - 0.05 USDC in Pepe's smart account and 0.05 left in its daily limit.
 
 ```bash
+pnpm install --frozen-lockfile   # at the repo root first
 cd interop/mpp
 pnpm install --frozen-lockfile   # builds @stellar/mpp from GitHub at the pinned commit
 pnpm typecheck
+pnpm test                        # the SDK's verifyStrict and our verifyVoucher agree; no network
 pnpm start                       # sends 2 testnet transactions
 ```
 
@@ -107,7 +128,9 @@ pnpm start                       # sends 2 testnet transactions
 - if a voucher was accepted, it closes with the latest voucher;
 - otherwise, Pepe starts the close and takes the deposit back.
 
-If that fails too, it prints the command to run from the repo root:
+If the open was sent but its confirmation failed, no channel record exists yet. `run.ts` then prints where to find the open; take the channel address from its `open` event and run `MPP_RECOVER_CHANNEL=<channel> pnpm start` in `interop/mpp` (same `LEASH_DATA_DIR`). It checks that the channel is Pepe's to Provider A with the pinned key, saves the record and has Pepe take the deposit back.
+
+If a recovery fails, it prints the command to run from the repo root:
 
 ```bash
 LEASH_DATA_DIR=<the data dir it printed> pnpm reclaim
