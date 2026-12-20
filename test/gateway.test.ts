@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { Keypair, Networks, StrKey } from "@stellar/stellar-sdk";
 import OpenAI from "openai";
 import { WebSocketServer } from "ws";
-import { Pepe, type AskResult } from "../src/agent/pepe.ts";
+import { Pepe, type AskResult, type SavedChannel } from "../src/agent/pepe.ts";
 import { createGateway, MAX_WAITING, parseChatRequest, type GatewayOptions, type Pay } from "../src/gateway/gateway.ts";
 import type { AgentActors } from "../src/lib/actors.ts";
 import { CommitmentSigner, type ChannelState } from "../src/lib/channel.ts";
@@ -57,8 +57,9 @@ async function paidSetup(run: (pay: Pay, see: { prompts: Prompt[]; provider: Pro
   const provider = new Provider(dep, key, {}, llm, async () => state);
   const wss = new WebSocketServer({ port: 0 });
   wss.on("connection", (ws) => provider.handle(ws));
-  const pepe = new Pepe({ sb: { passphrase: Networks.TESTNET }, dep: { provider: key.publicKey() } } as unknown as AgentActors);
-  const first = { channel, provider: key.publicKey(), commitmentSecretHex: signer.secretHex, signed: "0", openTx: "t" };
+  const pepe = new Pepe({ sb: { passphrase: Networks.TESTNET }, dep: { provider: key.publicKey() }, commitment: signer } as unknown as AgentActors);
+  const first: SavedChannel = { channel, provider: key.publicKey(), commitmentPublicHex: signer.publicHex, signed: "0", status: "open", openTx: "t", createdAt: Date.now() };
+  pepe.book.put(first);
   try {
     await run((m, max, onText, signal) => pepe.ask(`ws://localhost:${(wss.address() as AddressInfo).port}`, pepe.current() ?? first, m, max, { onText, signal }), { prompts, provider, channel });
   } finally {

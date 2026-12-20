@@ -104,7 +104,9 @@ async function state(prov = providers[0]!) {
   };
 }
 
+/** One thing at a time uses Pepe's channel: an answer, an attack or a reclaim. */
 let busy = false;
+const BUSY = "busy: an answer, an attack or a reclaim is using Pepe's channel right now; try again when it ends";
 
 /** Static files the page needs. A fixed list, so no path from the request ever reaches the disk. */
 const STATIC: Record<string, [string, string]> = {
@@ -133,19 +135,24 @@ const http = createServer(async (req, res) => {
       json(res, 200, ATTACKS.map(({ id, title, who }) => ({ id, title, who })));
     } else if (req.method === "GET" && url.pathname === "/api/ask") {
       // Server-sent events: text, voucher, info, done, error.
-      if (busy) return json(res, 409, { error: "busy" });
+      if (busy) return json(res, 409, { error: BUSY });
       busy = true;
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
       const emit = (event: string, data: unknown) =>
         res.write(`event: ${event}\ndata: ${JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}\n\n`);
+      // The page closed or lost the stream: stop paying for an answer nobody reads.
+      // (The response's "close", not the request's: a GET's request closes as soon as it is read.)
+      const gone = new AbortController();
+      res.on("close", () => gone.abort());
       try {
         const prompt = (url.searchParams.get("prompt") || "What is a payment channel?").slice(0, 500);
         const maxTokens = Math.min(Number(url.searchParams.get("max") ?? 300), 1500);
         const prov = pick(url);
         const before = pepe.current(prov.p.address)?.openTx;
         const c = await pepe.ensureChannel(5_000_000n, prov.p.address, (s) => emit("info", s));
-        if (c.openTx !== before) recordTx(`Pepe opens a channel to ${prov.label} (through channel-guard)`, c.openTx);
+        if (c.openTx && c.openTx !== before) recordTx(`Pepe opens a channel to ${prov.label} (through channel-guard)`, c.openTx);
         const r = await pepe.ask(`ws://localhost:${PORT}${prov.path}`, c, prompt, maxTokens, {
+          signal: gone.signal,
           onText: (t) => emit("text", t),
           onVoucher: (amount, tokens, ms) => {
             stats.vouchersSigned++;
@@ -165,14 +172,22 @@ const http = createServer(async (req, res) => {
     } else if (req.method === "POST" && url.pathname.startsWith("/api/attack/")) {
       const atk = ATTACKS.find((x) => x.id === url.pathname.split("/").pop());
       if (!atk) return json(res, 404, { error: "unknown attack" });
-      const c = await pepe.ensureChannel(5_000_000n);
-      const r = await atk.run(a, { channel: c.channel, commitmentSecretHex: c.commitmentSecretHex, providerUrl: `ws://localhost:${PORT}` });
-      // The attack leaves tokens unpaid on Pepe's real channel: its next question settles them.
-      if (r.unpaid) pepe.acknowledge(c.provider, BigInt(r.unpaid));
-      json(res, 200, r);
+      // An attack uses Pepe's channel too: run while an answer streams, the provider would refuse it
+      // ("channel already in use") and the attack would prove nothing.
+      if (busy) return json(res, 409, { error: BUSY });
+      busy = true;
+      try {
+        const c = await pepe.ensureChannel(5_000_000n);
+        const r = await atk.run(a, { channel: c.channel, providerUrl: `ws://localhost:${PORT}` });
+        // The attack leaves tokens unpaid on Pepe's real channel: its next question settles them.
+        if (r.unpaid) pepe.acknowledge(c.provider, BigInt(r.unpaid));
+        json(res, 200, r);
+      } finally {
+        busy = false;
+      }
     } else if (req.method === "GET" && url.pathname === "/api/reclaim") {
       // Server-sent events: info, done, error. Takes about a minute (the refund waiting period).
-      if (busy) return json(res, 409, { error: "busy" });
+      if (busy) return json(res, 409, { error: BUSY });
       busy = true;
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
       const emit = (event: string, data: unknown) =>

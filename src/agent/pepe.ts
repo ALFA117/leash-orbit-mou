@@ -5,29 +5,26 @@
  * for tokens it never got or above its per-request cap.
  */
 import { join } from "node:path";
+import { randomBytes } from "node:crypto";
 import WebSocket from "ws";
+import { Address, xdr } from "@stellar/stellar-sdk";
 import { dataDir } from "../lib/config.ts";
 import type { AgentActors } from "../lib/actors.ts";
-import { CommitmentSigner, closeStart, openChannel, readChannel, refund, topUp } from "../lib/channel.ts";
-import { Address } from "@stellar/stellar-sdk";
+import { channelAddress, closeStart, openChannel, readChannel, refund, topUp, type ChannelState } from "../lib/channel.ts";
+import { SorobanError } from "../lib/soroban.ts";
 import { estimateTokens } from "../lib/llm.ts";
-import { send, type Finish, type Prompt, type ProviderMsg, LIST_PRICE } from "../lib/protocol.ts";
-import { readJson, writeJson } from "../lib/json-file.ts";
+import { parseProviderMsg, send, type Finish, type Prompt, type ProviderMsg, LIST_PRICE } from "../lib/protocol.ts";
+import { ChannelBook, type SavedChannel } from "./book.ts";
 
-interface SavedChannel {
-  channel: string;
-  provider: string;
-  commitmentSecretHex: string;
-  /** Highest amount Pepe has signed so far. */
-  signed: string;
-  openTx: string;
-}
+export type { SavedChannel, ChannelStatus } from "./book.ts";
 
 export interface AskEvents {
   /** Aborting ends the stream. Tokens already on their way are still signed for, so the channel stays usable. */
   signal?: AbortSignal;
   onText?(text: string): void;
   onVoucher?(amount: bigint, tokens: number, signMs: number): void;
+  /** How long the provider may stay silent before Pepe gives up. Defaults to LEASH_IDLE_MS, else 30 s. */
+  idleMs?: number;
 }
 
 export interface AskResult {
@@ -42,7 +39,7 @@ export interface AskResult {
 
 /** A cancelled answer still paid for the tokens that arrived; `paid` says how much. */
 export class CancelledError extends Error {
-  constructor(readonly partial: AskResult) {
+  constructor(readonly partial: AskResult = { text: "", tokens: 0, vouchers: 0, paid: 0n, model: "", finish: "stop" }) {
     super("the request was cancelled");
     this.name = "CancelledError";
   }
@@ -57,10 +54,22 @@ export interface ReclaimResult {
   refunded: bigint;
   /** What the provider cashed during the waiting period (0 if it never showed up). */
   providerTook: bigint;
+  /** One entry per channel reclaimed, when there were several (the first one is the one above). */
+  channels?: ReclaimResult[];
 }
 
+/** How long an open can still land after it was sent: the transaction is valid 120 s, Pepe waits 130 s. */
+export const PENDING_MS = 180_000;
+/** The wait Pepe asks for when it opens a channel (ledgers). */
+const REFUND_WAIT = 12;
+
+const notFound = (e: unknown) => (e as { code?: number }).code === 404;
+const usdc = (n: bigint) => Number(n) / 1e7;
+
 export class Pepe {
-  private readonly file = join(dataDir(), "pepe-channels.json");
+  readonly book = new ChannelBook(join(dataDir(), "pepe-channels.json"));
+  /** One ensureChannel at a time per provider, so concurrent calls never open two channels. */
+  private readonly locks = new Map<string, Promise<unknown>>();
 
   /** The most Pepe pays per token (in stroops of USDC). A provider asking more is refused before any token. */
   constructor(
@@ -68,168 +77,324 @@ export class Pepe {
     readonly maxPricePerToken = LIST_PRICE,
   ) {}
 
-  private loadAll(): Record<string, SavedChannel> {
-    return readJson<Record<string, SavedChannel>>(this.file) ?? {};
-  }
-
-  private saveOne(c: SavedChannel): void {
-    writeJson(this.file, { ...this.loadAll(), [c.provider]: c });
-  }
-
+  /** The channel Pepe pays this provider through: the newest open one. */
   current(provider = this.a.dep.provider): SavedChannel | undefined {
-    return this.loadAll()[provider];
+    return this.book
+      .all()
+      .filter((c) => c.provider === provider && c.status === "open")
+      .pop();
+  }
+
+  /** Every channel Pepe has written down for this provider, closed ones included, oldest first. */
+  channels(provider = this.a.dep.provider): SavedChannel[] {
+    return this.book.all().filter((c) => c.provider === provider);
+  }
+
+  private serial<T>(provider: string, job: () => Promise<T>): Promise<T> {
+    const run = (this.locks.get(provider) ?? Promise.resolve()).then(job, job);
+    const tail = run.catch(() => {});
+    this.locks.set(provider, tail);
+    void tail.then(() => {
+      if (this.locks.get(provider) === tail) this.locks.delete(provider);
+    });
+    return run;
+  }
+
+  /** The voucher key channel-guard lets Pepe open channels for (hex). The owner can change it. */
+  async pinnedKey(): Promise<string> {
+    const p = (await this.a.sb.read(this.a.dep.channelGuard, "params", xdr.ScVal.scvU32(this.a.dep.agentRuleId), new Address(this.a.dep.pepeAccount).toScVal())) as {
+      commitment_key?: Uint8Array;
+    };
+    if (!p?.commitment_key) throw new Error("channel-guard pins no voucher key (a deployment older than v5?)");
+    return Buffer.from(p.commitment_key).toString("hex");
+  }
+
+  /**
+   * Settles records whose open may or may not have landed: one found on chain is open,
+   * one still missing after the open could have landed is closed. Network errors leave it pending.
+   */
+  async reconcile(provider?: string, log: (s: string) => void = () => {}): Promise<void> {
+    for (const c of this.book.all()) {
+      if (c.status !== "pending" || (provider !== undefined && c.provider !== provider)) continue;
+      try {
+        await readChannel(this.a.sb, c.channel);
+        this.book.patch(c.channel, { status: "open" });
+        log(`found channel ${c.channel} on chain: its open landed although its answer was lost`);
+      } catch (e) {
+        if (notFound(e) && Date.now() - c.createdAt > PENDING_MS) this.book.patch(c.channel, { status: "closed" });
+      }
+    }
   }
 
   /**
    * Reuses the open channel to this provider if it still has balance, else opens a new one.
    * With `atLeast`, a channel with less than that left is topped up with `deposit` first, so a
    * long answer is not cut. channel-guard counts top-ups in the same daily budget.
+   * A channel whose voucher key is no longer the one the owner pins is never topped up: Pepe
+   * leaves it for `reclaim` and opens a new one.
    */
-  async ensureChannel(deposit: bigint, provider = this.a.dep.provider, log: (s: string) => void = () => {}, atLeast = 0n): Promise<SavedChannel> {
+  ensureChannel(deposit: bigint, provider = this.a.dep.provider, log: (s: string) => void = () => {}, atLeast = 0n): Promise<SavedChannel> {
+    return this.serial(provider, () => this.ensureNow(deposit, provider, log, atLeast));
+  }
+
+  private async ensureNow(deposit: bigint, provider: string, log: (s: string) => void, atLeast: bigint): Promise<SavedChannel> {
+    await this.reconcile(provider, log);
+    const inFlight = this.channels(provider).find((c) => c.status === "pending");
+    if (inFlight) {
+      // Another process (or a lost answer) may still land this open. A second one would lock a second deposit.
+      throw new Error(`an open of channel ${inFlight.channel} to this provider may still land; try again in a few minutes`);
+    }
     const saved = this.current(provider);
+    const [st, pinned] = await Promise.all([
+      saved
+        ? readChannel(this.a.sb, saved.channel).catch((e: unknown) => {
+            // Only "this contract does not exist" justifies a new channel. On a network error,
+            // opening one would lock a second deposit.
+            if (notFound(e)) return undefined;
+            throw new Error(`cannot read Pepe's channel right now: ${(e as Error).message}`);
+          })
+        : undefined,
+      this.pinnedKey(),
+    ]);
     if (saved) {
-      const st = await readChannel(this.a.sb, saved.channel).catch((e: unknown) => {
-        // Only "this contract does not exist" justifies a new channel. On a network error,
-        // opening one would lock a second deposit and forget the first.
-        if ((e as { code?: number }).code === 404) return undefined;
-        throw new Error(`cannot read Pepe's channel right now: ${(e as Error).message}`);
-      });
-      if (st && st.closeEffectiveAt === undefined && st.balance > 0n) {
-        const left = st.deposited - BigInt(saved.signed);
-        if (left > 0n && left >= atLeast) return saved;
-        if (atLeast > 0n) {
-          try {
-            const tx = await topUp(this.a.sb, this.a.agent, saved.channel, deposit);
-            log(`topped the channel up with ${Number(deposit) / 1e7} USDC (checked by channel-guard), tx ${tx.hash}`);
-          } catch (e) {
-            // Refused (budget spent, or frozen): what is already in the channel can still be used.
-            if (left <= 0n) throw e;
-            log(`no top-up (${(e as Error).message.split("\n")[0]}); ${Number(left) / 1e7} USDC left in the channel`);
-          }
-          return saved;
-        }
-      }
+      const reuse = await this.reuse(saved, st, pinned, deposit, log, atLeast);
+      if (reuse) return reuse;
     }
     const commitment = this.a.commitment;
-    log(`opening a channel with ${provider.slice(0, 6)}… for ${Number(deposit) / 1e7} USDC (checked by channel-guard)`);
-    const { channel, tx } = await openChannel(this.a.sb, this.a.agent, {
-      provider,
-      amount: deposit,
-      refundWaitingPeriod: 12,
-      commitment,
-    });
-    const c: SavedChannel = { channel, provider, commitmentSecretHex: commitment.secretHex, signed: "0", openTx: tx.hash };
-    this.saveOne(c);
+    if (commitment.publicHex !== pinned) {
+      throw new Error(
+        `the owner pinned voucher key ${pinned.slice(0, 8)}… in channel-guard, but Pepe's COMMITMENT_SECRET_HEX is for ${commitment.publicHex.slice(0, 8)}…: ` +
+          "install the new voucher key before Pepe opens a channel",
+      );
+    }
+    const salt = randomBytes(32);
+    const predicted = channelAddress(this.a.dep.factory, this.a.dep.pepeAccount, salt, this.a.sb.passphrase);
+    // Written down before the open is sent: if the answer is lost, Pepe still knows where its money went.
+    const rec: SavedChannel = { channel: predicted, provider, commitmentPublicHex: commitment.publicHex, signed: "0", status: "pending", salt: salt.toString("hex"), createdAt: Date.now() };
+    this.book.put(rec);
+    log(`opening a channel with ${provider.slice(0, 6)}… for ${usdc(deposit)} USDC (checked by channel-guard)`);
+    let opened: Awaited<ReturnType<typeof openChannel>>;
+    try {
+      opened = await openChannel(this.a.sb, this.a.agent, { provider, amount: deposit, refundWaitingPeriod: REFUND_WAIT, commitment, salt });
+    } catch (e) {
+      const landed = await readChannel(this.a.sb, predicted).then(
+        () => true,
+        (r: unknown) => (notFound(r) ? false : undefined),
+      );
+      if (landed) {
+        log(`the open's answer was lost, but channel ${predicted} is on chain`);
+        return this.book.patch(predicted, { status: "open" })!;
+      }
+      // Refused or failed for sure (a contract error, or the transaction expired): nothing was locked.
+      if (landed === false && e instanceof SorobanError) this.book.patch(predicted, { status: "closed" });
+      throw e;
+    }
+    const { channel, tx } = opened;
+    if (channel !== predicted) {
+      // Never expected (the address follows from the salt), but the chain's answer wins.
+      this.book.put({ ...rec, channel, status: "open", openTx: tx.hash, salt: undefined });
+      this.book.patch(predicted, { status: "closed" });
+    } else this.book.patch(channel, { status: "open", openTx: tx.hash });
     log(`channel ${channel} open, tx ${tx.hash}`);
-    return c;
+    return this.book.get(channel)!;
+  }
+
+  /** The saved channel if Pepe can keep paying through it (topped up if needed), else undefined. */
+  private async reuse(saved: SavedChannel, st: ChannelState | undefined, pinned: string, deposit: bigint, log: (s: string) => void, atLeast: bigint): Promise<SavedChannel | undefined> {
+    if (!st) {
+      log(`channel ${saved.channel} is not on chain any more; Pepe leaves it for reclaim`);
+      this.book.patch(saved.channel, { status: "closing" });
+      return undefined;
+    }
+    if (st.closeEffectiveAt !== undefined || st.balance === 0n) {
+      this.book.patch(saved.channel, { status: st.balance === 0n ? "closed" : "closing" });
+      return undefined;
+    }
+    const key = st.commitmentKey || saved.commitmentPublicHex;
+    if (key !== pinned) {
+      // The owner rotated the voucher key: money must not go on into a channel the old key controls.
+      log(`channel ${saved.channel} checks an old voucher key; Pepe stops using it (pnpm reclaim takes the rest back) and opens a new one`);
+      this.book.patch(saved.channel, { status: "closing" });
+      return undefined;
+    }
+    const left = st.deposited - BigInt(saved.signed);
+    if (left > 0n && left >= atLeast) return saved;
+    if (atLeast > 0n) {
+      try {
+        const tx = await topUp(this.a.sb, this.a.agent, saved.channel, deposit);
+        log(`topped the channel up with ${usdc(deposit)} USDC (checked by channel-guard), tx ${tx.hash}`);
+      } catch (e) {
+        // Refused (budget spent, or frozen): what is already in the channel can still be used.
+        if (left <= 0n) throw e;
+        log(`no top-up (${(e as Error).message.split("\n")[0]}); ${usdc(left)} USDC left in the channel`);
+      }
+      return this.book.get(saved.channel) ?? saved;
+    }
+    // All of it is signed away: the provider cashes it when the channel closes. Pepe opens a new one.
+    this.book.patch(saved.channel, { status: "closing" });
+    return undefined;
   }
 
   /**
    * The provider vanished, or Pepe is done with it: get the money back without
-   * the provider's help. Pepe starts the close, the provider gets the refund
-   * waiting period to cash Pepe's last voucher (that is the provider's
-   * protection), then Pepe takes back everything left. channel-guard allows
-   * both calls only on channels it saw Pepe open.
+   * the provider's help. For every channel to this provider that is not closed,
+   * Pepe starts the close, the provider gets the refund waiting period to cash
+   * Pepe's last voucher (that is the provider's protection), then Pepe takes
+   * back everything left. channel-guard allows both calls only on channels it saw Pepe open.
    */
   async reclaim(log: (s: string) => void = () => {}, provider = this.a.dep.provider, pollMs = 4000): Promise<ReclaimResult> {
-    const c = this.current(provider);
-    if (!c) throw new Error("Pepe has no channel with this provider");
-    let st = await readChannel(this.a.sb, c.channel);
-    if (st.balance === 0n) throw new Error("this channel is already empty");
-    const balanceOf = async () =>
-      BigInt((await this.a.sb.read(this.a.dep.usdc, "balance", new Address(this.a.dep.pepeAccount).toScVal())) as bigint);
+    await this.reconcile(provider, log);
+    const todo = this.channels(provider).filter((c) => c.status === "open" || c.status === "closing");
+    if (!todo.length) throw new Error("Pepe has no channel with this provider");
+    const balanceOf = async () => BigInt((await this.a.sb.read(this.a.dep.usdc, "balance", new Address(this.a.dep.pepeAccount).toScVal())) as bigint);
     const before = await balanceOf();
-    const withdrawnBefore = st.withdrawn;
 
-    let closeTx: string | undefined;
-    if (st.closeEffectiveAt === undefined) {
-      log("starting the close from Pepe's account (checked by channel-guard)");
-      closeTx = (await closeStart(this.a.sb, this.a.agent, c.channel)).hash;
-      st = await readChannel(this.a.sb, c.channel);
-      log(`close started in ${closeTx}; the provider has ${st.refundWaitingPeriod} ledgers to cash Pepe's last voucher`);
-    }
-    for (;;) {
-      const { sequence } = await this.a.sb.server.getLatestLedger();
-      st = await readChannel(this.a.sb, c.channel);
-      if (st.balance === 0n) {
-        log(`the provider cashed its last voucher (${Number(st.withdrawn - withdrawnBefore) / 1e7} USDC) and the close sent the rest to Pepe`);
-        break;
+    interface Job { c: SavedChannel; st: ChannelState; start: ChannelState; closeTx?: string; refundTx?: string }
+    const jobs: Job[] = [];
+    const failures: string[] = [];
+    for (const c of todo) {
+      try {
+        const st = await readChannel(this.a.sb, c.channel);
+        if (st.balance === 0n) {
+          this.book.patch(c.channel, { status: "closed" });
+          continue;
+        }
+        const job: Job = { c, st, start: st };
+        if (st.closeEffectiveAt === undefined) {
+          log(`starting the close of ${c.channel.slice(0, 6)}… from Pepe's account (checked by channel-guard)`);
+          job.closeTx = (await closeStart(this.a.sb, this.a.agent, c.channel)).hash;
+          this.book.patch(c.channel, { status: "closing", closeTx: job.closeTx });
+          job.st = await readChannel(this.a.sb, c.channel);
+          log(`close started in ${job.closeTx}; the provider has ${job.st.refundWaitingPeriod} ledgers to cash Pepe's last voucher`);
+        } else this.book.patch(c.channel, { status: "closing" });
+        jobs.push(job);
+      } catch (e) {
+        failures.push(`${c.channel}: ${(e as Error).message.split("\n")[0]}`);
       }
-      const at = st.closeEffectiveAt!;
-      if (sequence >= at) break;
+    }
+    if (!jobs.length) {
+      if (failures.length) throw new Error(`could not reclaim: ${failures.join("; ")}`);
+      throw new Error("this channel is already empty");
+    }
+    for (let waiting = jobs; waiting.length; ) {
+      const { sequence } = await this.a.sb.server.getLatestLedger();
+      const next: Job[] = [];
+      for (const j of waiting) {
+        j.st = await readChannel(this.a.sb, j.c.channel);
+        if (j.st.balance === 0n) log(`the provider cashed its last voucher (${usdc(j.st.withdrawn - j.start.withdrawn)} USDC) and the close sent the rest to Pepe`);
+        else if (sequence < j.st.closeEffectiveAt!) next.push(j);
+      }
+      if (!next.length) break;
+      const at = Math.max(...next.map((j) => j.st.closeEffectiveAt!));
       log(`waiting: ledger ${sequence} of ${at} (${at - sequence} left, about ${(at - sequence) * 5} s)`);
       await new Promise((r) => setTimeout(r, pollMs));
+      waiting = next;
     }
-    let refundTx: string | undefined;
-    if (st.balance > 0n) {
-      log("waiting period over: taking the rest back");
-      refundTx = (await refund(this.a.sb, this.a.agent, c.channel)).hash;
+    for (const j of jobs) {
+      if (j.st.balance > 0n) {
+        log("waiting period over: taking the rest back");
+        j.refundTx = (await refund(this.a.sb, this.a.agent, j.c.channel)).hash;
+      }
+      j.st = await readChannel(this.a.sb, j.c.channel);
+      this.book.patch(j.c.channel, { status: j.st.balance === 0n ? "closed" : "closing", refundTx: j.refundTx });
     }
-    const after = await balanceOf();
-    const end = await readChannel(this.a.sb, c.channel);
-    const refunded = after - before;
-    log(`${Number(refunded) / 1e7} USDC back in Pepe's account${refundTx ? ` (refund ${refundTx})` : ""}`);
-    return { channel: c.channel, closeTx, refundTx, refunded, providerTook: end.withdrawn - withdrawnBefore };
+    const refunded = (await balanceOf()) - before;
+    log(`${usdc(refunded)} USDC back in Pepe's account${jobs.map((j) => (j.refundTx ? ` (refund ${j.refundTx})` : "")).join("")}`);
+    for (const f of failures) log(`not reclaimed: ${f}`);
+    const each = jobs.map((j): ReclaimResult => {
+      const providerTook = j.st.withdrawn - j.start.withdrawn;
+      return { channel: j.c.channel, closeTx: j.closeTx, refundTx: j.refundTx, refunded: j.start.balance - providerTook, providerTook };
+    });
+    const first = each[0]!;
+    return { ...first, refunded, providerTook: each.reduce((n, r) => n + r.providerTook, 0n), ...(each.length > 1 ? { channels: each } : {}) };
   }
 
   /** Pepe admits it received tokens it has not signed for; the next request pays for them. */
   acknowledge(provider: string, unpaid: bigint): void {
     const c = this.current(provider);
-    if (c && unpaid > 0n) this.saveOne({ ...c, signed: (BigInt(c.signed) + unpaid).toString() });
+    if (c && unpaid > 0n) this.book.addSigned(c.channel, unpaid);
   }
 
   ask(url: string, c: SavedChannel, prompt: Prompt, maxTokens: number, ev: AskEvents = {}): Promise<AskResult> {
-    const signer = new CommitmentSigner(c.commitmentSecretHex);
+    // Nothing is sent and nothing is signed for a request that is already over.
+    if (ev.signal?.aborted) return Promise.reject(new CancelledError());
+    const signer = this.a.commitment;
+    if (c.commitmentPublicHex !== signer.publicHex) {
+      return Promise.reject(
+        new Error(
+          `channel ${c.channel} takes vouchers signed by ${c.commitmentPublicHex.slice(0, 8)}…, but Pepe's voucher key is ${signer.publicHex.slice(0, 8)}… ` +
+            "(the owner rotated it): run `pnpm reclaim` to take this channel's money back",
+        ),
+      );
+    }
     const passphrase = this.a.sb.passphrase;
+    const idleMs = ev.idleMs ?? (Number(process.env.LEASH_IDLE_MS) || 30_000);
     // Twice maxTokens at the accepted price: Pepe counts tokens from the text, which can run above the model's count.
     const capPerRequest = 2n * BigInt(maxTokens) * this.maxPricePerToken;
     let price = 0n;
-    // The file may be newer than `c` if another request finished in between.
-    const latest = this.current(c.provider);
-    const start = BigInt(latest?.channel === c.channel ? latest.signed : c.signed);
+    // The book may be newer than `c` if another request finished in between. Never start below either.
+    const latest = this.book.get(c.channel);
+    const start = latest && BigInt(latest.signed) > BigInt(c.signed) ? BigInt(latest.signed) : BigInt(c.signed);
     let signed = start;
     let received = 0;
     let vouchers = 0;
     let text = "";
     let model = "";
+    const partial = (): AskResult => ({ text, tokens: received, vouchers, paid: signed - start, model, finish: "stop" });
 
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(url);
-      const finish = (reportedOutputTokens?: number, why: Finish = "stop") => {
-        ws.close();
-        resolve({ text, tokens: received, vouchers, paid: signed - start, model, reportedOutputTokens, finish: why });
-      };
       let ended: string | undefined;
+      let cancelled = false;
+      let idle: NodeJS.Timeout | undefined;
+      const fail = (e?: Error) => {
+        clearTimeout(idle);
+        ev.signal?.removeEventListener("abort", hangUp);
+        if (cancelled) reject(new CancelledError(partial()));
+        else reject(ended !== undefined ? new Error(ended) : (e ?? new Error("the provider hung up before finishing")));
+      };
+      // Both handlers come first: every path below may close the socket, even before it is open.
+      ws.on("error", (e) => fail(e));
+      // Without this, a provider that hangs up would leave Pepe waiting forever. No effect after "done".
+      ws.on("close", () => fail());
       const stop = (reason: string) => {
         ended ??= reason;
+        clearTimeout(idle);
         ws.close();
         // Rejects when the socket is really closed. A peer that never answers the close is cut off.
         setTimeout(() => ws.terminate(), 1_000).unref();
       };
-      let cancelled = false;
+      const finish = (reportedOutputTokens?: number, why: Finish = "stop") => {
+        clearTimeout(idle);
+        ev.signal?.removeEventListener("abort", hangUp);
+        ws.close();
+        resolve({ text, tokens: received, vouchers, paid: signed - start, model, reportedOutputTokens, finish: why });
+      };
       const hangUp = () => {
         cancelled = true;
         stop("the request was cancelled");
       };
-      if (ev.signal?.aborted) return hangUp();
+      // A provider that goes quiet would otherwise hold the channel (and the gateway's line) until the app gives up.
+      const awake = () => {
+        clearTimeout(idle);
+        if (ended === undefined) idle = setTimeout(() => stop("the provider went silent"), idleMs);
+      };
+      awake();
       ev.signal?.addEventListener("abort", hangUp, { once: true });
       ws.on("open", () => {
+        awake();
         const best = start > 0n ? signer.sign(c.channel, start, passphrase) : undefined;
         send(ws, { type: "open", channel: c.channel, prompt, maxTokens, resume: best && { amount: best.amount.toString(), sig: best.sig } });
-      });
-      ws.on("error", (e) => reject(ended === undefined ? e : new Error(ended)));
-      // Without this, a provider that hangs up would leave Pepe waiting forever. No effect after "done".
-      ws.on("close", () => {
-        ev.signal?.removeEventListener("abort", hangUp);
-        if (cancelled) reject(new CancelledError({ text, tokens: received, vouchers, paid: signed - start, model, finish: "stop" }));
-        else reject(new Error(ended ?? "the provider hung up before finishing"));
       });
       ws.on("message", (raw) => {
         // After a cancel, Pepe still signs for the tokens that were on their way. Otherwise each
         // cancel would leave a small debt, until the provider stops serving the channel.
         if (ended !== undefined && !cancelled) return;
+        awake();
+        const msg = parseProviderMsg(String(raw));
+        if (!msg) return stop("bad message from the provider");
         try {
-          onMessage(JSON.parse(String(raw)) as ProviderMsg);
+          onMessage(msg);
         } catch (e) {
           stop(`bad message from the provider: ${(e as Error).message}`);
         }
@@ -263,7 +428,7 @@ export class Pepe {
             const signMs = performance.now() - t0;
             // Saved before it is sent: after a crash Pepe must never think it signed less than it did.
             signed = amount;
-            this.saveOne({ ...c, signed: signed.toString() });
+            this.book.raiseSigned(c.channel, signed);
             send(ws, { type: "voucher", amount: v.amount.toString(), sig: v.sig });
             vouchers++;
             ev.onVoucher?.(amount, tokens, signMs);
