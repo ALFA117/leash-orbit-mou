@@ -36,6 +36,7 @@ import { dataDir, loadSecrets, need, type Deployment } from "../../src/lib/confi
 import { readJson, writeJson } from "../../src/lib/json-file.ts";
 import { MockLlm, pickLlm, type Llm } from "../../src/lib/llm.ts";
 import { LIST_PRICE } from "../../src/lib/protocol.ts";
+import { SorobanError } from "../../src/lib/soroban.ts";
 import { Pepe } from "../../src/agent/pepe.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -139,12 +140,27 @@ async function refuseUnfinished(s: Setup): Promise<void> {
 /** Step 1: Pepe's agent key opens the channel; channel-guard checks the authorization on-chain. */
 async function openGuarded(s: Setup): Promise<SavedChannel> {
   say(`1. Pepe opens a ${usdc(DEPOSIT)} channel to Provider A; channel-guard checks it on-chain`);
-  const { channel, tx } = await openChannel(s.a.sb, s.a.agent, {
-    provider: s.dep.provider,
-    amount: DEPOSIT,
-    refundWaitingPeriod: REFUND_WAIT,
-    commitment: s.a.commitment,
-  });
+  let opened: Awaited<ReturnType<typeof openChannel>>;
+  try {
+    opened = await openChannel(s.a.sb, s.a.agent, {
+      provider: s.dep.provider,
+      amount: DEPOSIT,
+      refundWaitingPeriod: REFUND_WAIT,
+      commitment: s.a.commitment,
+    });
+  } catch (e) {
+    // The channel address is only known once the open is confirmed, so no record exists yet. If the
+    // send went through and only the confirmation failed (an RPC error while polling), a channel
+    // may hold the deposit: say where to look and how to get it back.
+    const sent = e instanceof SorobanError ? e.txHash : undefined;
+    say(`   the open did not confirm (${(e as Error).message.split("\n")[0]}).`);
+    say(`   If it landed anyway, a new channel holds ${usdc(DEPOSIT)}. Look for a factory \`open\` in`);
+    say(`   ${sent ? txLink(sent) : `https://stellar.expert/explorer/testnet/account/${s.a.sb.submitter.publicKey()}`}`);
+    say(`   and take the channel address from its \`open\` event, then get the money back with:`);
+    say(`   MPP_RECOVER_CHANNEL=<channel address> LEASH_DATA_DIR=${dataDir()} pnpm start`);
+    throw e;
+  }
+  const { channel, tx } = opened;
   const saved: SavedChannel = { channel, provider: s.dep.provider, commitmentSecretHex: s.a.commitment.secretHex, signed: "0", openTx: tx.hash };
   saveChannel(saved);
   say(`   channel   ${channel}`);
@@ -239,8 +255,15 @@ async function pay(s: Setup, saved: SavedChannel, base: string): Promise<Receipt
         allowedChannels: [saved.channel],
         network: NETWORK,
         store: Store.memory(),
+        // The SDK's client signs whatever price the server's challenge asks (on top of what it already
+        // signed). Pepe's side refuses any other price, before the key signs: throwing here aborts the
+        // payment. channel-guard's deposit and daily limit are the only other bounds on this path.
         onProgress(ev) {
-          if (ev.type === "challenge") say(`   402 challenge for ${ev.amount} base units; Pepe's key signs a voucher for ${ev.cumulativeAmount} in total`);
+          if (ev.type === "challenge") {
+            if (BigInt(ev.amount) !== PRICE) throw new Error(`the server asked ${ev.amount} base units for one answer; the agreed price is ${PRICE}`);
+            if (BigInt(ev.cumulativeAmount) > DEPOSIT) throw new Error(`a voucher for ${ev.cumulativeAmount} would exceed the ${DEPOSIT} deposit`);
+            say(`   402 challenge for ${ev.amount} base units; Pepe's key signs a voucher for ${ev.cumulativeAmount} in total`);
+          }
           // Like Pepe: what it signed is on disk before the voucher leaves.
           if (ev.type === "signed") saveChannel({ ...saved, signed: ev.cumulativeAmount });
         },
@@ -355,8 +378,38 @@ async function recover(s: Setup, store: Store.AtomicStore, channel: string): Pro
   }
 }
 
+/**
+ * `MPP_RECOVER_CHANNEL=C… pnpm start`: for an open that landed but never confirmed here, so no
+ * record was saved. Checks the channel is Pepe's to Provider A with the pinned key, saves the record
+ * `pnpm reclaim` reads, and has Pepe close it and take the deposit back. No voucher was signed for
+ * such a channel, so nothing is owed to Provider A.
+ */
+async function adoptAndReclaim(s: Setup, channel: string): Promise<void> {
+  say(`Recovering channel ${channel}`);
+  const st = await readChannel(s.a.sb, channel);
+  const mine =
+    st.wasmHash === s.dep.channelWasmHash && st.from === s.dep.pepeAccount && st.to === s.dep.provider && st.commitmentKey === s.dep.commitmentPublicKey;
+  if (!mine) throw new Error("that channel is not Pepe's channel to Provider A with the pinned voucher key");
+  if (st.balance === 0n) {
+    say("   it is already empty: nothing to recover");
+    return;
+  }
+  const earlier = savedChannels()[s.dep.provider];
+  if (earlier && earlier.channel !== channel && (await readChannel(s.a.sb, earlier.channel)).balance > 0n) {
+    throw new Error(`the data dir already tracks ${earlier.channel}, which still holds money: reclaim it first`);
+  }
+  saveChannel({ channel, provider: s.dep.provider, commitmentSecretHex: s.a.commitment.secretHex, signed: "0", openTx: earlier?.channel === channel ? earlier.openTx : "" });
+  const r = await new Pepe(s.a).reclaim((line) => say(`   ${line}`), s.dep.provider);
+  say(`   ${usdc(r.refunded)} back to Pepe (close_start ${r.closeTx ?? "-"}, refund ${r.refundTx ?? "-"})`);
+}
+
 async function main(): Promise<void> {
   const s = await setup();
+  const adopt = process.env.MPP_RECOVER_CHANNEL;
+  if (adopt) {
+    if (!StrKey.isValidContract(adopt)) throw new Error("MPP_RECOVER_CHANNEL must be a contract address (C…)");
+    return adoptAndReclaim(s, adopt);
+  }
   say("Leash Orbit Mou with the official Stellar MPP SDK, on testnet");
   say(`   SDK       @stellar/mpp ${sdkSpec["@stellar/mpp"]} (main, unreleased), mppx ${sdkSpec.mppx}`);
   say(`   Pepe      ${s.dep.pepeAccount} (smart account; agent rule ${s.dep.agentRuleId} guarded by channel-guard ${s.dep.channelGuard})`);
