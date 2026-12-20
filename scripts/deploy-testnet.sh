@@ -124,7 +124,12 @@ for k in lom-provider lom-funder; do trustline $k; done
 send "swap 300 testnet XLM for USDC on the testnet DEX" stellar tx new path-payment-strict-send --source lom-funder --send-asset native \
   --send-amount 3000000000 --destination "$FUNDER" --dest-asset "$USDC_ASSET" --dest-min 1 \
   --network $NET >/dev/null
-FUNDER_USDC=$(usdc_stroops "$FUNDER")
+# Horizon can trail the ledger by a few seconds after the swap: read again before deciding it is short.
+for i in 1 2 3 4 5; do
+  FUNDER_USDC=$(usdc_stroops "$FUNDER") || FUNDER_USDC=0
+  [ "$FUNDER_USDC" -ge "$FUND_USDC" ] && break
+  [ "$i" = 5 ] || sleep 2
+done
 echo "funder USDC balance: $FUNDER_USDC (base units, 7 decimals)"
 [ "$FUNDER_USDC" -ge "$FUND_USDC" ] || {
   echo "The testnet DEX left lom-funder with less USDC than Pepe's account needs ($FUND_USDC). Run this script again later, or set a smaller FUND_USDC." >&2
