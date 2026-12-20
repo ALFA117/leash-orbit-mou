@@ -1,6 +1,7 @@
 // Checks that what the README, SUBMISSION and the landing claim is still true on the public record,
 // and that no contract instance or wasm code of the current deployment (deployments/testnet.json,
-// deployments/public-pepe.json) expires on testnet within 10 days; older linked contracts only warn.
+// deployments/public-pepe.json) expires on testnet within 10 days; older linked contracts and Circle's
+// USDC contract (not ours to deploy) only warn.
 // Read-only: GET requests to the landing and Horizon testnet, read calls to Soroban RPC. It signs nothing,
 // moves no funds and needs no keys. Run it after a deploy and before submitting:
 //
@@ -77,8 +78,11 @@ const current = new Map<string, string>([
   [dep.pepeAccount!, "Pepe's account"],
   [pubPepe.pepeAccount!, "public Pepe"],
 ]);
+// Circle's testnet USDC contract is current (it must exist), but this repository neither deploys nor extends it:
+// its TTL only warns, with the command anyone can run to extend it (extending is permissionless).
+const notOurs = new Map<string, string>([[dep.usdc!, `stellar contract extend --id ${dep.usdc} --ledgers-to-extend 1036800 --source <any funded identity> --network testnet`]]);
 /** Ledger entries that expire unless someone extends them: contract instances and their wasm code. */
-const ttl: { what: string; liveUntil: number; current: boolean }[] = [];
+const ttl: { what: string; liveUntil: number; current: boolean; fix?: string }[] = [];
 const codes = new Map<string, { what: string; current: boolean }>([[dep.channelWasmHash!, { what: "payment channel code", current: true }]]);
 for (const id of new Set([...contracts, ...current.keys()])) {
   const key = xdr.LedgerKey.contractData(
@@ -89,7 +93,8 @@ for (const id of new Set([...contracts, ...current.keys()])) {
   const entry = res.entries[0];
   if (!entry) continue;
   const name = `${current.get(id) ?? "contract"} ${id.slice(0, 8)}…`;
-  ttl.push({ what: `${name} instance`, liveUntil: entry.liveUntilLedgerSeq ?? 0, current: current.has(id) });
+  const fix = notOurs.get(id);
+  ttl.push({ what: `${name} instance`, liveUntil: entry.liveUntilLedgerSeq ?? 0, current: current.has(id) && !fix, ...(fix ? { fix } : {}) });
   const v = entry.val;
   if (v.type === "contractData" && v.contractData.val.type === "scvContractInstance") {
     const exe = v.contractData.val.instance.executable;
@@ -124,10 +129,11 @@ const describe = (t: (typeof ttl)[number]) => (days(t.liveUntil) < 0 ? `${t.what
 const warnings: string[] = [];
 for (const t of ttl) {
   if (t.current) ok(days(t.liveUntil) >= MIN_DAYS, `${describe(t)} on testnet, under ${MIN_DAYS}: extend it (stellar contract extend)`);
-  else if (days(t.liveUntil) < MIN_DAYS) warnings.push(`${describe(t)} (an older deployment the docs link to: a warning only)`);
+  else if (days(t.liveUntil) < MIN_DAYS)
+    warnings.push(t.fix ? `${describe(t)} (not deployed by this repository: a warning only; extend it with  ${t.fix})` : `${describe(t)} (an older deployment the docs link to: a warning only)`);
 }
 const now = fewest(ttl.filter((t) => t.current));
-const older = fewest(ttl.filter((t) => !t.current));
+const older = fewest(ttl.filter((t) => !t.current && !t.fix));
 const ttlLine =
   `TTL at ledger ${latest.sequence} (${secsPerLedger.toFixed(1)} s a ledger${Number.isFinite(measured) ? "" : ", assumed"}): ` +
   `current deployment ${now ? `${days(now.liveUntil).toFixed(1)} days left at the fewest (${now.what})` : "not read"}` +

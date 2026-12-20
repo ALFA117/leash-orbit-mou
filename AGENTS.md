@@ -26,7 +26,7 @@ To deploy the way a judge on a new machine would, with new identities funded by 
 | `pnpm typecheck` | strict TypeScript |
 | `pnpm check` | `pnpm typecheck`, then `pnpm test` |
 | `pnpm smoke [url]` | the live product, keyless and read-only: five verdicts from the landing's try-it box (a stranger, an approved provider, over the budget, a thief's payment key, a direct transfer), then `pnpm verify-live`. One PASS or FAIL line each; exit 1 on any surprise |
-| `pnpm verify-live [url]` | the landing serves its files, every transaction and contract the docs link to exists on testnet, and no contract instance or wasm code of the current deployment expires within 10 days (older linked contracts only warn) |
+| `pnpm verify-live [url]` | the landing serves its files, every transaction and contract the docs link to exists on testnet, and no contract instance or wasm code of the current deployment expires within 10 days (older linked contracts and Circle's USDC contract, which this repository does not deploy, only warn) |
 | `pnpm llm` | open model on this machine, port 8080; the provider finds it alone (start it before the demo) |
 | `pnpm gateway` | OpenAI-style API on http://127.0.0.1:8788/v1, paid by Pepe (needs `pnpm demo` or `pnpm provider` running) |
 | `pnpm example` | a small app written with the official OpenAI SDK, using the gateway |
