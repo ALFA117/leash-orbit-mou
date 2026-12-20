@@ -100,13 +100,15 @@ export class Pepe {
     return run;
   }
 
-  /** The voucher key channel-guard lets Pepe open channels for (hex). The owner can change it. */
+  /**
+   * The voucher key channel-guard lets Pepe open channels for (hex). The owner can change it.
+   * A guard older than v5 pins none: then any key Pepe holds is accepted.
+   */
   async pinnedKey(): Promise<string> {
     const p = (await this.a.sb.read(this.a.dep.channelGuard, "params", xdr.ScVal.scvU32(this.a.dep.agentRuleId), new Address(this.a.dep.pepeAccount).toScVal())) as {
       commitment_key?: Uint8Array;
     };
-    if (!p?.commitment_key) throw new Error("channel-guard pins no voucher key (a deployment older than v5?)");
-    return Buffer.from(p.commitment_key).toString("hex");
+    return p?.commitment_key ? Buffer.from(p.commitment_key).toString("hex") : this.a.commitment.publicHex;
   }
 
   /**
