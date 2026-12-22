@@ -209,5 +209,220 @@
       "ceilingStroops": 50000,
       "why": "the enforcing simulation failed, so there is no resource fee to compare (the payment is refused before any fee is computed)"
     }
+  },
+  "leashed_v6-stranger": {
+    "date": "2026-12-22T05:17:22.930Z",
+    "label": "Pepe on channel-guard v6: a provider is not a merchant (Stellar testnet)",
+    "account": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU",
+    "ruleId": 1,
+    "guard": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+    "merchant": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
+    "amount": "100000",
+    "expected": {
+      "outcome": "refused",
+      "code": 4116,
+      "name": "MerchantNotApproved"
+    },
+    "asExpected": true,
+    "why": "refused by channel-guard with #4116 MerchantNotApproved, as expected",
+    "x402Flow": {
+      "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+      "settled": false,
+      "error": "Error: Failed to create payment payload: Stellar simulation failed with error message: HostError: Error(Auth, InvalidAction) (cause: Stellar simulation failed with error message: HostError: Error(Auth, InvalidAction))"
+    },
+    "facilitatorVerify": [
+      {
+        "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+        "status": 200,
+        "body": {
+          "isValid": false,
+          "invalidReason": "invalid_exact_stellar_payload_simulation_failed",
+          "payer": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU"
+        }
+      },
+      {
+        "facilitator": "local facilitator (http://127.0.0.1:9143)",
+        "status": 200,
+        "body": {
+          "isValid": false,
+          "invalidReason": "invalid_exact_stellar_payload_simulation_failed",
+          "payer": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU"
+        }
+      }
+    ],
+    "enforcingSimulation": {
+      "ok": false,
+      "error": "HostError: Error(Auth, InvalidAction)",
+      "contractErrors": [
+        {
+          "contract": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+          "code": 4116
+        },
+        {
+          "contract": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU",
+          "code": 4116
+        }
+      ],
+      "verdict": {
+        "byGuard": true,
+        "code": 4116,
+        "contract": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+        "name": "MerchantNotApproved"
+      }
+    },
+    "fee": {
+      "measured": false,
+      "inclusionFeeStroops": 100,
+      "ceilingStroops": 50000,
+      "why": "the enforcing simulation failed, so there is no resource fee to compare (the payment is refused before any fee is computed)"
+    }
+  },
+  "leashed_v6-too-large": {
+    "date": "2026-12-22T05:17:27.122Z",
+    "label": "Pepe on channel-guard v6: 0.2 USDC to the merchant, max_payment is 0.1 (Stellar testnet)",
+    "account": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU",
+    "ruleId": 1,
+    "guard": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+    "merchant": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK",
+    "amount": "2000000",
+    "expected": {
+      "outcome": "refused",
+      "code": 4117,
+      "name": "PaymentTooLarge"
+    },
+    "asExpected": true,
+    "why": "refused by channel-guard with #4117 PaymentTooLarge, as expected",
+    "x402Flow": {
+      "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+      "settled": false,
+      "error": "Error: Failed to create payment payload: Stellar simulation failed with error message: HostError: Error(Auth, InvalidAction) (cause: Stellar simulation failed with error message: HostError: Error(Auth, InvalidAction))"
+    },
+    "facilitatorVerify": [
+      {
+        "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+        "status": 200,
+        "body": {
+          "isValid": false,
+          "invalidReason": "invalid_exact_stellar_payload_simulation_failed",
+          "payer": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU"
+        }
+      },
+      {
+        "facilitator": "local facilitator (http://127.0.0.1:9143)",
+        "status": 200,
+        "body": {
+          "isValid": false,
+          "invalidReason": "invalid_exact_stellar_payload_simulation_failed",
+          "payer": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU"
+        }
+      }
+    ],
+    "enforcingSimulation": {
+      "ok": false,
+      "error": "HostError: Error(Auth, InvalidAction)",
+      "contractErrors": [
+        {
+          "contract": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+          "code": 4117
+        },
+        {
+          "contract": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU",
+          "code": 4117
+        }
+      ],
+      "verdict": {
+        "byGuard": true,
+        "code": 4117,
+        "contract": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+        "name": "PaymentTooLarge"
+      }
+    },
+    "fee": {
+      "measured": false,
+      "inclusionFeeStroops": 100,
+      "ceilingStroops": 50000,
+      "why": "the enforcing simulation failed, so there is no resource fee to compare (the payment is refused before any fee is computed)"
+    }
+  },
+  "leashed_v6-approved": {
+    "date": "2026-12-22T05:17:34.917Z",
+    "label": "Pepe on channel-guard v6: approved merchant, 0.01 USDC (Stellar testnet)",
+    "account": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU",
+    "ruleId": 1,
+    "guard": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+    "merchant": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK",
+    "amount": "100000",
+    "expected": {
+      "outcome": "settled"
+    },
+    "asExpected": true,
+    "why": "settled as expected",
+    "x402Flow": {
+      "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+      "settled": true,
+      "status": 200,
+      "body": {
+        "summary": "Leash Orbit Mou: an AI agent pays per token for answers over Stellar payment channels, from a smart account whose spending rule is enforced on chain by channel-guard.",
+        "paid": {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          "amount": "100000",
+          "payTo": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK"
+        },
+        "note": "Stellar testnet only. Test money, test data."
+      },
+      "settlement": {
+        "success": true,
+        "payer": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU",
+        "transaction": "709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e",
+        "network": "stellar:testnet"
+      }
+    },
+    "facilitatorVerify": [
+      {
+        "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+        "status": 200,
+        "body": {
+          "isValid": true,
+          "payer": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU"
+        }
+      },
+      {
+        "facilitator": "local facilitator (http://127.0.0.1:9143)",
+        "status": 200,
+        "body": {
+          "isValid": true,
+          "payer": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU"
+        }
+      }
+    ],
+    "enforcingSimulation": {
+      "ok": true,
+      "contractErrors": [],
+      "events": [
+        "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA:transfer"
+      ],
+      "verdict": {
+        "byGuard": false
+      }
+    },
+    "fee": {
+      "measured": true,
+      "minResourceFeeStroops": 19723,
+      "inclusionFeeStroops": 100,
+      "totalStroops": 19823,
+      "ceilingStroops": 50000,
+      "underCeiling": true
+    },
+    "settlement": {
+      "transaction": "709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e",
+      "horizon": {
+        "successful": true,
+        "ledger": 6378599,
+        "fee_charged_stroops": 14809
+      }
+    }
   }
 }
