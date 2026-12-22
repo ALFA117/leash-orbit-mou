@@ -1,10 +1,13 @@
 name: Watch the public record
 
-# Every hour, checks that the landing still serves the page, the video and the proof, and that every
-# transaction and contract the README links to still exists on Stellar testnet. Read-only: GET requests
-# only, no keys, no funds. A red run means a judge would find a broken claim. Run it by hand from the
-# Actions tab (workflow_dispatch).
+# Every hour, and on every push to main, checks that the landing still serves the page, the video and the
+# proof, that every transaction and contract the README links to still exists on Stellar testnet, and that
+# no contract instance or wasm code of the current deployment expires within 10 days. Read-only: GET
+# requests and read calls only, no keys, no funds. A red run means a judge would find a broken claim. Run
+# it by hand from the Actions tab (workflow_dispatch).
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:

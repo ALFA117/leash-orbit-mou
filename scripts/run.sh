@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # One command: install, deploy your own copy to testnet if needed, start the demo.
 #   ./scripts/run.sh            -> http://localhost:8787
-# Needs: node >= 22.12 with pnpm (corepack), stellar CLI >= 30, Rust with the
-# wasm32v1-none target. For real answers, start an open model first in
-# another terminal (`pnpm llm`); without one the provider uses a labeled mock LLM.
+# It checks every prerequisite first and lists everything missing at once, each with the
+# command that installs it. Node 22.12+ and pnpm are always needed (without pnpm, the
+# version package.json pins runs through npx). Only the first run deploys contracts, so
+# only it needs the Stellar CLI 30+, Rust with the wasm32v1-none target, and curl.
+# It does not start a model: for real answers, run `pnpm llm` in another terminal first;
+# without one the provider uses a mock LLM and labels it in every answer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,15 +14,69 @@ cd "$(dirname "$0")/.."
 [ -d "$HOME/.cargo/bin" ] && PATH="$HOME/.cargo/bin:$PATH"
 
 trap 'echo "run.sh stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
-need() { command -v "$1" >/dev/null || { echo "missing: $1 ($2)"; exit 1; }; }
+has() { command -v "$1" >/dev/null 2>&1; }
 # at_least <found> <wanted>: true if version found >= wanted (dotted numbers)
 at_least() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
-need node "https://nodejs.org"
-NODE_V=$(node -p 'process.versions.node')
-at_least "$NODE_V" 22.12.0 || { echo "node $NODE_V is too old: install node 22.12 or newer"; exit 1; }
-command -v pnpm >/dev/null || corepack enable
+MISSING=""
+missing() { MISSING="$MISSING  - $1"$'\n'; }
 
-pnpm install --frozen-lockfile
+# Node
+if ! has node; then
+  missing "node 22.12 or newer: https://nodejs.org (or: brew install node)"
+else
+  NODE_V=$(node -p 'process.versions.node')
+  at_least "$NODE_V" 22.12.0 || missing "node 22.12 or newer (found $NODE_V): https://nodejs.org (or: brew upgrade node)"
+fi
+
+# pnpm: the one on PATH if it reads this lockfile (9+), else the version package.json pins, through npx.
+# Node 25+ no longer ships corepack, so corepack is not used.
+PNPM_PIN=$(sed -n 's/.*"packageManager": *"\(pnpm@[^"]*\)".*/\1/p' package.json)
+if has pnpm && at_least "$(pnpm --version 2>/dev/null || echo 0)" 9.0.0; then
+  PNPM=pnpm
+elif has npx; then
+  PNPM="npx -y $PNPM_PIN"
+else
+  missing "pnpm: npm install -g $PNPM_PIN (or see https://pnpm.io/installation)"
+fi
+
+# Only a first run deploys contracts, so only it needs the Stellar CLI, Rust and curl.
+DEPLOY=no
+[ -f .env.testnet ] || DEPLOY=yes
+if [ "$DEPLOY" = yes ]; then
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) ARCH=aarch64-apple-darwin ;;
+    Darwin-*) ARCH=x86_64-apple-darwin ;;
+    Linux-aarch64 | Linux-arm64) ARCH=aarch64-unknown-linux-gnu ;;
+    *) ARCH=x86_64-unknown-linux-gnu ;;
+  esac
+  GET_STELLAR="brew install stellar-cli (or brew upgrade stellar-cli), or the release CI uses: curl -sSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-$ARCH.tar.gz | sudo tar xz -C /usr/local/bin stellar"
+  if ! has stellar; then
+    missing "Stellar CLI 30 or newer: $GET_STELLAR"
+  else
+    STELLAR_V=$(stellar --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+    at_least "${STELLAR_V:-0}" 30.0.0 || missing "Stellar CLI 30 or newer (found ${STELLAR_V:-an unknown version}): $GET_STELLAR"
+  fi
+  if ! has cargo; then
+    missing "Rust: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   (then open a new terminal)"
+  elif ! has rustup; then
+    missing "rustup, to add the wasm32v1-none target to your Rust: https://rustup.rs"
+  else
+    # rust-toolchain.toml pins the Rust version; rustup installs it, with wasm32v1-none, the first time
+    # it is asked for here. That can take a minute and prints its own progress.
+    TARGETS=$(rustup target list --installed || true)
+    grep -qx wasm32v1-none <<<"$TARGETS" || missing "the wasm32v1-none Rust target: rustup target add wasm32v1-none"
+  fi
+  has curl || missing "curl: brew install curl, or your system's package manager"
+fi
+
+if [ -n "$MISSING" ]; then
+  printf 'Missing, so nothing was installed or deployed:\n%s' "$MISSING" >&2
+  [ "$DEPLOY" = yes ] && echo "(The Stellar CLI, Rust and curl are needed once, for the first run, which deploys your own contracts to testnet.)" >&2
+  exit 1
+fi
+export PNPM
+
+$PNPM install --frozen-lockfile
 
 if [ -f .env.testnet ] && [ ! -f .env.testnet.vouchers ]; then
   # Deployed before channel-guard v5, which pins Pepe's payment key: deploy again.
@@ -28,19 +85,11 @@ if [ -f .env.testnet ] && [ ! -f .env.testnet.vouchers ]; then
   exit 1
 fi
 
-if [ ! -f .env.testnet ]; then
-  # Only a first run deploys contracts, so only it needs the Stellar CLI and Rust.
-  need stellar "cargo install --locked stellar-cli, or brew install stellar-cli"
-  need cargo "https://rustup.rs, then: rustup target add wasm32v1-none"
-  STELLAR_V=$(stellar --version | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-  at_least "$STELLAR_V" 30.0.0 || { echo "stellar CLI $STELLAR_V is too old: install 30 or newer"; exit 1; }
-  if command -v rustup >/dev/null && ! rustup target list --installed | grep -q '^wasm32v1-none$'; then
-    echo "missing Rust target: run  rustup target add wasm32v1-none"; exit 1
-  fi
+if [ "$DEPLOY" = yes ]; then
   echo "No local keys yet: deploying your own contracts to testnet."
   echo "Takes a few minutes; the first Rust build of the contracts adds a few more."
   echo "This replaces deployments/testnet.json with your deployment; git restore it to see ours."
   ./scripts/deploy-testnet.sh
 fi
 
-exec pnpm demo
+exec $PNPM demo

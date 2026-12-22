@@ -1,19 +1,30 @@
 #!/usr/bin/env bash
 # Deploys Leash Orbit Mou to Stellar testnet and writes deployments/testnet.json
-# (public IDs) and one local secrets file per role (.env.testnet, .owner, .provider; gitignored).
+# (public IDs) and one local secrets file per role (.env.testnet, .vouchers, .owner, .provider; gitignored).
 #
-# Needs: stellar CLI >= 30, Rust with wasm32v1-none, node >= 22, curl.
-# Identities are reused if they exist; contracts and signer keys are new every run.
+# Needs: stellar CLI >= 30, Rust with wasm32v1-none, node >= 22.12, curl, and the npm packages
+# (`pnpm install`; ./scripts/run.sh checks all of this and installs the packages first).
+# Identities are reused if they exist; any whose testnet account does not exist yet is funded by
+# friendbot. Contracts and signer keys are new every run. Each transaction is printed with its link.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -d "$HOME/.cargo/bin" ] && PATH="$HOME/.cargo/bin:$PATH"
 
 NET=testnet
+HORIZON=https://horizon-testnet.stellar.org
+EXPLORER=https://stellar.expert/explorer/testnet
+# pnpm, or the version package.json pins, through npx (Node 25+ no longer ships corepack). run.sh passes its choice.
+if [ -z "${PNPM:-}" ]; then
+  if command -v pnpm >/dev/null; then PNPM=pnpm; else PNPM="npx -y $(sed -n 's/.*"packageManager": *"\(pnpm@[^"]*\)".*/\1/p' package.json)"; fi
+fi
+# The last step runs TypeScript: fail now rather than after every contract is deployed.
+[ -x node_modules/.bin/tsx ] || { echo "npm packages missing: run  $PNPM install --frozen-lockfile  first (./scripts/run.sh does it)"; exit 1; }
 RPC_OK=$(stellar network ls | grep -c "^testnet$" || true)
 [ "$RPC_OK" = "1" ] || { echo "stellar CLI has no 'testnet' network"; exit 1; }
 
 # Circle's testnet USDC
-USDC_ASSET="USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"
+USDC_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+USDC_ASSET="USDC:$USDC_ISSUER"
 USDC=$(stellar contract id asset --asset "$USDC_ASSET" --network $NET)
 DAILY_LIMIT=${DAILY_LIMIT:-50000000}     # 5 USDC (7 decimals)
 MAX_WAIT=${MAX_WAIT:-120}                # ledgers (~10 min)
@@ -22,33 +33,119 @@ FUND_USDC=${FUND_USDC:-100000000}        # 10 USDC into Pepe's smart account
 # A failed step says which one, and shows the CLI's own error instead of hiding it.
 trap 'echo "deploy stopped at line $LINENO: $BASH_COMMAND" >&2; echo "Fix the error above and run it again: nothing was written to .env.testnet yet." >&2' ERR
 # quiet <cmd...>: keeps the CLI's progress messages out of the way, but prints them if the command fails.
-quiet() { local log; log=$(mktemp); if "$@" 2>"$log"; then rm -f "$log"; else local rc=$?; cat "$log" >&2; rm -f "$log"; return $rc; fi; }
+quiet() { local log rc=0; log=$(mktemp); "$@" 2>"$log" || rc=$?; [ "$rc" = 0 ] || cat "$log" >&2; rm -f "$log"; return "$rc"; }
+# send <label> <cmd...>: like quiet, for a command that sends transactions: prints a link to each one.
+send() {
+  local label=$1 log rc=0 h
+  shift
+  log=$(mktemp)
+  "$@" 2>"$log" || rc=$?
+  if [ "$rc" != 0 ]; then cat "$log" >&2; rm -f "$log"; return "$rc"; fi
+  for h in $(grep -E 'Transaction hash is|Signing transaction' "$log" | grep -oE '[0-9a-f]{64}' | awk '!seen[$0]++'); do
+    echo "  $label: $EXPLORER/tx/$h" >&2
+  done
+  rm -f "$log"
+}
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
-key() { stellar keys address "$1" 2>/dev/null || { stellar keys generate "$1" --network $NET --fund >/dev/null; stellar keys address "$1"; }; }
+
+# horizon_status <G...>: 200 if the account exists on testnet, 404 if not, anything else if Horizon did not answer.
+horizon_status() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$HORIZON/accounts/$1" || true; }
+# appears <G...>: Horizon can trail friendbot and a new trustline by a ledger or two, so ask a few times.
+appears() { local i; for i in 1 2 3 4 5; do [ "$(horizon_status "$1")" = 200 ] && return 0; sleep 2; done; return 1; }
+# identity <name>: generates the identity if this machine has none by that name, funds its testnet account with
+# friendbot if the account does not exist yet (friendbot is sometimes slow or down: up to 3 retries with a short
+# backoff, then it stops and names the command to run by hand), and prints its address.
+identity() {
+  local id=$1 addr try funded=no
+  stellar keys address "$id" >/dev/null 2>&1 || quiet stellar keys generate "$id" >/dev/null || return 1
+  addr=$(stellar keys address "$id") || return 1
+  [ "$(horizon_status "$addr")" = 200 ] && funded=yes
+  for try in 1 2 3 4; do
+    [ "$funded" = yes ] && break
+    if [ "$try" != 1 ]; then
+      echo "  friendbot has not funded $id yet: retry $((try - 1)) of 3 in $(((try - 1) * 5)) s" >&2
+      sleep $(((try - 1) * 5))
+    fi
+    if quiet stellar keys fund "$id" --network $NET; then
+      appears "$addr" && funded=yes && echo "  $id funded by friendbot" >&2
+    elif [ "$(horizon_status "$addr")" = 200 ]; then
+      funded=yes # funded meanwhile (Horizon was a ledger behind)
+    fi
+  done
+  if [ "$funded" != yes ]; then
+    echo "Could not fund the identity $id ($addr) on testnet: friendbot failed 4 times (Horizon answers $(horizon_status "$addr") for the account)." >&2
+    echo "Wait a minute, run  stellar keys fund $id --network testnet  and then run this script again." >&2
+    return 1
+  fi
+  echo "$addr"
+}
+# usdc_line <G...>: the account trusts Circle's testnet USDC
+usdc_line() {
+  curl -sf --max-time 20 "$HORIZON/accounts/$1" | node -e '
+    let s = "";
+    process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      try { process.exit(JSON.parse(s).balances.some((b) => b.asset_code === "USDC" && b.asset_issuer === process.argv[1]) ? 0 : 1); }
+      catch { process.exit(1); }
+    });' "$USDC_ISSUER"
+}
+# trustline <name>: adds the USDC trustline if the account has none, then checks that Horizon shows it.
+trustline() {
+  local id=$1 addr i
+  addr=$(stellar keys address "$id") || return 1
+  usdc_line "$addr" && return 0
+  send "USDC trustline for $id" stellar tx new change-trust --line "$USDC_ASSET" --source "$id" --network $NET || return 1
+  for i in 1 2 3 4 5; do usdc_line "$addr" && return 0; sleep 2; done
+  echo "$id ($addr) still has no USDC trustline on testnet. Run  stellar tx new change-trust --line $USDC_ASSET --source $id --network testnet  and then this script again." >&2
+  return 1
+}
+# usdc_stroops <G...>: the account's USDC balance in base units (7 decimals), 0 if it has none
+usdc_stroops() {
+  curl -sf --max-time 20 "$HORIZON/accounts/$1" | node -e '
+    let s = "";
+    process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      try {
+        const b = JSON.parse(s).balances.find((x) => x.asset_code === "USDC" && x.asset_issuer === process.argv[1]);
+        const [whole, frac = ""] = (b?.balance ?? "0").split(".");
+        console.log((BigInt(whole) * 10_000_000n + BigInt((frac + "0000000").slice(0, 7))).toString());
+      } catch {
+        console.error("Horizon testnet did not return the account");
+        process.exit(1);
+      }
+    });' "$USDC_ISSUER"
+}
 
 say "Identities (testnet, funded by friendbot)"
 # The submitter pays Pepe's fees and lives on Pepe's machine, so it is not the factory's admin.
-DEPLOYER=$(key lom-deployer); SUBMITTER=$(key lom-submitter); PROVIDER=$(key lom-provider); FUNDER=$(key lom-funder)
+DEPLOYER=$(identity lom-deployer); SUBMITTER=$(identity lom-submitter); PROVIDER=$(identity lom-provider); FUNDER=$(identity lom-funder)
 echo "deployer $DEPLOYER"; echo "submitter $SUBMITTER"; echo "provider $PROVIDER"; echo "funder   $FUNDER"
 
 say "USDC: trustlines and testnet DEX swap XLM -> USDC for the funder"
-for k in lom-provider lom-funder; do
-  stellar tx new change-trust --line "$USDC_ASSET" --source $k --network $NET >/dev/null 2>&1 || true
-done
-stellar tx new path-payment-strict-send --source lom-funder --send-asset native \
+for k in lom-provider lom-funder; do trustline $k; done
+send "swap 300 testnet XLM for USDC on the testnet DEX" stellar tx new path-payment-strict-send --source lom-funder --send-asset native \
   --send-amount 3000000000 --destination "$FUNDER" --dest-asset "$USDC_ASSET" --dest-min 1 \
   --network $NET >/dev/null
+# Horizon can trail the ledger by a few seconds after the swap: read again before deciding it is short.
+for i in 1 2 3 4 5; do
+  FUNDER_USDC=$(usdc_stroops "$FUNDER") || FUNDER_USDC=0
+  [ "$FUNDER_USDC" -ge "$FUND_USDC" ] && break
+  [ "$i" = 5 ] || sleep 2
+done
+echo "funder USDC balance: $FUNDER_USDC (base units, 7 decimals)"
+[ "$FUNDER_USDC" -ge "$FUND_USDC" ] || {
+  echo "The testnet DEX left lom-funder with less USDC than Pepe's account needs ($FUND_USDC). Run this script again later, or set a smaller FUND_USDC." >&2
+  exit 1
+}
 
 say "Build"
 stellar contract build --locked >/dev/null
 W=target/wasm32v1-none/release
 
 say "Upload channel wasm, deploy factory, verifier, channel-guard"
-CHANNEL_HASH=$(quiet stellar contract upload --wasm $W/channel.wasm --source lom-deployer --network $NET)
-FACTORY=$(quiet stellar contract deploy --wasm $W/channel_factory.wasm --source lom-deployer --network $NET -- \
+CHANNEL_HASH=$(send "upload channel wasm" stellar contract upload --wasm $W/channel.wasm --source lom-deployer --network $NET)
+FACTORY=$(send "deploy channel factory" stellar contract deploy --wasm $W/channel_factory.wasm --source lom-deployer --network $NET -- \
   --admin "$DEPLOYER" --wasm_hash "$CHANNEL_HASH")
-VERIFIER=$(quiet stellar contract deploy --wasm $W/ed25519_verifier.wasm --source lom-deployer --network $NET)
-GUARD=$(quiet stellar contract deploy --wasm $W/channel_guard.wasm --source lom-deployer --network $NET)
+VERIFIER=$(send "deploy ed25519 verifier" stellar contract deploy --wasm $W/ed25519_verifier.wasm --source lom-deployer --network $NET)
+GUARD=$(send "deploy channel-guard" stellar contract deploy --wasm $W/channel_guard.wasm --source lom-deployer --network $NET)
 echo "channel wasm $CHANNEL_HASH"; echo "factory $FACTORY"; echo "verifier $VERIFIER"; echo "guard $GUARD"
 
 say "Owner and agent ed25519 keys (External signers)"
@@ -57,7 +154,7 @@ read -r OWNER_SK OWNER_PK AGENT_SK AGENT_PK < <(node scripts/gen-keys.mjs)
 read -r VOUCHER_SK VOUCHER_PK _ _ < <(node scripts/gen-keys.mjs)
 
 say "Deploy Pepe's smart account, born with the owner rule and the leashed agent rule"
-ACCOUNT=$(quiet stellar contract deploy --wasm $W/pepe_account.wasm --source lom-deployer --network $NET -- \
+ACCOUNT=$(send "deploy Pepe's smart account" stellar contract deploy --wasm $W/pepe_account.wasm --source lom-deployer --network $NET -- \
   --owners "[{\"External\":[\"$VERIFIER\",\"$OWNER_PK\"]}]" \
   --agent "{\"External\":[\"$VERIFIER\",\"$AGENT_PK\"]}" \
   --guard "$GUARD" \
@@ -65,10 +162,23 @@ ACCOUNT=$(quiet stellar contract deploy --wasm $W/pepe_account.wasm --source lom
 echo "account $ACCOUNT"
 
 say "Fund the smart account with USDC"
-stellar contract invoke --id "$USDC" --source lom-funder --network $NET -- transfer \
+send "fund Pepe's smart account with USDC" stellar contract invoke --id "$USDC" --source lom-funder --network $NET -- transfer \
   --from "$FUNDER" --to "$ACCOUNT" --amount "$FUND_USDC" >/dev/null
 echo -n "account USDC balance: "
 stellar contract invoke --id "$USDC" --source lom-funder --network $NET --send=no -- balance --id "$ACCOUNT"
+
+say "Keep the contracts and their code on the ledger for 60 days (testnet gives new entries about 7)"
+# An entry past its TTL is archived and every call that needs it fails; pnpm verify-live fails under 10 days.
+# Not fatal: the deployment works without it for about a week, and the command to run later is printed.
+TTL_LEDGERS=1036800 # 60 days at 5 s a ledger
+for c in "$FACTORY" "$VERIFIER" "$GUARD" "$ACCOUNT"; do
+  send "extend contract ${c:0:8}…" stellar contract extend --id "$c" --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
+    echo "  not extended; later run  stellar contract extend --id $c --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
+done
+for w in channel channel_factory ed25519_verifier channel_guard pepe_account; do
+  send "extend $w.wasm code" stellar contract extend --wasm $W/$w.wasm --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
+    echo "  not extended; later run  stellar contract extend --wasm $W/$w.wasm --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
+done
 
 mkdir -p deployments
 cat > deployments/testnet.json <<EOF
@@ -110,11 +220,20 @@ cat > .env.testnet.provider <<EOF
 # The provider. Never commit.
 PROVIDER_SECRET=$(stellar keys show lom-provider)
 EOF
-# Channels and vouchers saved for an earlier deployment belong to other accounts now.
-if [ -d data ]; then mv data "data.prev-$(date +%Y%m%d-%H%M%S)"; fi
+# Channels and vouchers saved for an earlier deployment belong to other accounts now: move them aside.
+STAMP=$(date +%Y%m%d-%H%M%S)
+if [ -n "${LEASH_DATA_DIR:-}" ]; then
+  # A folder of your choosing: move only the files this project writes there.
+  for f in "$LEASH_DATA_DIR"/pepe-channels.json "$LEASH_DATA_DIR"/provider-vouchers*.json; do
+    [ -f "$f" ] || continue
+    mkdir -p "$LEASH_DATA_DIR/prev-$STAMP" && mv "$f" "$LEASH_DATA_DIR/prev-$STAMP/"
+  done
+elif [ -d data ]; then
+  mv data "data.prev-$STAMP"
+fi
 
 trap 'echo "deploy stopped at line $LINENO: $BASH_COMMAND" >&2; echo "The contracts are deployed. To finish, run: pnpm approve-provider" >&2' ERR
 say "The owner approves a second provider (same daily budget for both)"
-pnpm -s approve-provider
+$PNPM -s approve-provider
 
 say "Done: deployments/testnet.json and .env.testnet{,.owner,.provider,.vouchers}"

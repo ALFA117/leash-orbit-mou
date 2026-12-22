@@ -12,12 +12,20 @@ jobs:
   contracts:
     name: Contracts (cargo test)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32v1-none
-          components: rustfmt, clippy
+          persist-credentials: false
+      # rust-toolchain.toml pins Rust 1.100.1 with wasm32v1-none, rustfmt and clippy. Each wasm records the
+      # Rust version it was built with, so the pin is what lets CI rebuild the deployed channel-guard exactly.
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+          rustup target list --installed
       - uses: Swatinem/rust-cache@v2
       # soroban-sdk 28 builds contracts only through stellar-cli; same version as scripts/run.sh expects.
       - name: Install stellar-cli
@@ -31,12 +39,37 @@ jobs:
       # account are reused upstream code, left as their authors wrote them to keep diffs small.
       - run: cargo fmt -p channel-guard -- --check
       - run: cargo clippy --locked -p channel-guard --all-targets -- -D warnings
+      # Read-only (no keys, nothing sent): the channel-guard deployed on testnet, as named in
+      # deployments/testnet.json, has exactly the bytes this commit builds.
+      - name: Deployed channel-guard has the same SHA-256 as this build
+        run: |
+          stellar contract build --locked >/dev/null
+          guard=$(jq -r .channelGuard deployments/testnet.json)
+          for try in 1 2 3; do
+            stellar contract fetch --id "$guard" --network testnet --out-file "$RUNNER_TEMP/deployed-guard.wasm" && break
+            [ "$try" = 3 ] && { echo "::error::could not fetch $guard from testnet"; exit 1; }
+            sleep $((try * 10))
+          done
+          built=$(sha256sum target/wasm32v1-none/release/channel_guard.wasm | cut -d' ' -f1)
+          deployed=$(sha256sum "$RUNNER_TEMP/deployed-guard.wasm" | cut -d' ' -f1)
+          echo "built    $built  target/wasm32v1-none/release/channel_guard.wasm (this commit)"
+          echo "deployed $deployed  $guard (testnet)"
+          if [ "$built" != "$deployed" ]; then
+            msg="channel-guard built from this commit differs from the one deployed at $guard. Redeploy (./scripts/deploy-testnet.sh) and commit deployments/testnet.json."
+            # A pull request may change the contract before its redeploy lands: warn there, fail on main.
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo "::warning::$msg"; exit 0; fi
+            echo "::error::$msg"
+            exit 1
+          fi
+          echo "same bytes"
 
   client:
     name: Agent, provider and demo (typecheck + tests)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
