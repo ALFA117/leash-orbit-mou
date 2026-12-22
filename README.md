@@ -7,7 +7,7 @@
 Give an AI agent a wallet, and one prompt injection can spend all of it. Paying per token on-chain would also mean one transaction per token. Leash Orbit Mou fixes both on Stellar:
 
 - **Pay per token, off-chain.** Pepe, our agent, signs a voucher for every batch of tokens it receives, in about 1 ms. A thousand tokens cost two transactions instead of a thousand.
-- **An on-chain leash.** Pepe pays from an OpenZeppelin smart account guarded by our Soroban policy, **channel-guard**. Even with Pepe's key, nobody can pay a provider the owner did not approve, go over the daily budget, or move money outside a payment channel.
+- **An on-chain leash.** Pepe pays from an OpenZeppelin smart account guarded by our Soroban policy, **channel-guard**. Even with Pepe's key, money can only go into a payment channel to a provider the owner approved, or straight to a merchant the owner approved, up to a set amount per payment. Both count against one daily budget.
 - **Try to break it yourself.** A second Pepe's key is [public on purpose](deployments/public-pepe.json). Ask it to pay anyone [from the landing page](https://leash-orbit-mou.vercel.app/#try) and channel-guard answers on testnet.
 
 **[Watch the 3-minute video](docs/demo.mp4)** · **[Landing page](https://leash-orbit-mou.vercel.app)** · **[Submission text](SUBMISSION.md)** · Built for Stellar Hacks: Full Orbit, testnet only.
@@ -19,7 +19,7 @@ Give an AI agent a wallet, and one prompt injection can spend all of it. Paying 
 | 3 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): pick a receiver and an amount | channel-guard answering on testnet, with a key that is public on purpose |
-| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 51 tests, including hostile agents and hostile providers |
+| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 153 TypeScript tests (152 pass, 1 is skipped because its fixture comes from the v5 account), including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
 
 To run everything yourself, with your own contracts on testnet:
@@ -71,11 +71,17 @@ Stellar already has good ways for an agent to pay. They solve how the money move
 | [x402](https://stellar.org/x402) | request | settled through a facilitator | smart account policies can be added; they check plain transfers |
 | [MPP channel](https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide) | request, with off-chain vouchers | open and close | the guide describes no limit on the agent's key |
 | OpenZeppelin `spending_limit`, `recipient_guard` | not a payment method | none | the policy, for transfers to addresses known in advance |
-| **This project** | batch of tokens, while the answer streams | open and close | **channel-guard: approved providers, daily budget, limit per provider and freeze, for channels that do not exist yet** |
+| **This project** | batch of tokens, while the answer streams; or one direct payment to an approved merchant | open and close; one transaction per direct payment | **channel-guard: approved providers, approved merchants with a cap per payment, one daily budget, limit per provider and freeze, including for channels that do not exist yet** |
 
-We use the same channel contracts as MPP, so channel-guard can protect that kind of channel too. We have not tested it with the MPP SDK.
+channel-guard does not replace these. We ran it with each of them on testnet:
 
-**Use x402 for one-off requests.** A channel pays off with repeated, small payments. In our recorded run, 143 payments for 176 tokens needed 2 transactions, with 0.138 XLM in testnet fees for both. One transaction per payment would have been 143.
+- **MPP.** We use the same channel contracts as MPP. The official MPP SDK, unmodified, served answers on a channel Pepe opened through channel-guard v5 and closed it on-chain, twice: open [`4f543596…`](https://stellar.expert/explorer/testnet/tx/4f543596d45420a2adbd9f8b3c4d33c6a0aa1e29501ac0672a4aa3bb1b41f2b4) and close [`df7a9efa…`](https://stellar.expert/explorer/testnet/tx/df7a9efa427f9d6094737ece2fcdeec67ad9d8f3f2e65e23b820c4fc3a26fb44), then open [`2e012125…`](https://stellar.expert/explorer/testnet/tx/2e012125dc7ac6e048635d0bc550bfef2722b6ae882f575e9922046690ac0a09) and close [`cf7bc350…`](https://stellar.expert/explorer/testnet/tx/cf7bc3506bae44e7f409c18571d6a281c9712642bda5562099abf3a4762bee6b). The SDK used is an unreleased commit (`59a6c8d`), because the npm release cannot read Protocol 30 ledgers. Our provider now checks vouchers with the same strict ed25519 rules as the network and the SDK. Details: [docs/MPP-INTEROP.md](docs/MPP-INTEROP.md).
+- **x402.** On v6, Pepe's leashed smart account paid an approved merchant 0.01 USDC through the public x402.org facilitator, which verified and settled it: [`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e). The simulated fee was 19,823 stroops (resource fee 19,723 plus 100 for inclusion), under the 50,000-stroop default ceiling of the `@x402/stellar` facilitator (the public facilitator does not publish its own). The same payment to a provider, which is not a merchant, is refused with `#4116 MerchantNotApproved`, and 0.2 USDC, over the 0.1 USDC cap, with `#4117 PaymentTooLarge`. A direct payment publishes no guard event and extends no storage, because x402 facilitators refuse payments that emit any event other than the token's `transfer`. Details: [interop/x402](interop/x402/README.md).
+- **Smart Account Kit.** channel-guard (v5) was added with the ordinary `add_context_rule` to a wallet running the canonical OpenZeppelin `stellar-accounts` v0.8.0 wasm, deployed and signed with [Smart Account Kit](https://github.com/stellar/smart-account-kit) 0.11.1. The agent rule opened a guarded channel, was refused a direct transfer and a stranger, and got its money back. Run of 2026-12-22, 04:53–04:55 UTC; every hash is in [interop/sak/result-testnet.json](interop/sak/result-testnet.json).
+
+As far as we know, no other smart-account policy guards payment channels that do not exist yet. Tell us if we missed one.
+
+**Use x402 for one-off requests.** A channel pays off with repeated, small payments. In our recorded run, 143 payments for 176 tokens needed 2 transactions, with 0.138 XLM in testnet fees for both. One transaction per payment would have been 143. With v6 the same leashed account can do both.
 
 ## Built during the submission period
 
@@ -85,11 +91,13 @@ The first version was written on 13 December, the day before the period opened. 
 
 | New | Where |
 |---|---|
-| Three new versions of channel-guard: limits per provider, removed providers, and the hidden-call fix. 16 new contract tests | `contracts/channel-guard` |
+| Five new versions of channel-guard (v2 to v6): limits per provider, removed providers, the hidden-call fix, a real freeze with a pinned voucher key, and direct payments to approved merchants. channel-guard had 16 contract tests on 13 December and has 84 now | `contracts/channel-guard` |
+| pepe-account v6: settles every guard approval inside the signed tree that wrote it, and refuses an agent key that is also an owner. 6 contract tests | `contracts/pepe-account` |
 | Pepe gets its money back alone, and the provider cashes in time | `src/agent/pepe.ts`, `src/provider/provider.ts` |
 | The owner's controls: daily limit, provider limits, second provider, freeze | `src/owner`, demo page |
-| Provider and Pepe rewritten to survive a hostile peer. 38 of the 49 TypeScript tests are new | `test/` |
+| Provider and Pepe rewritten to survive a hostile peer. There were 11 TypeScript tests on 13 December and there are 153 now | `src/provider`, `src/agent`, `test/` |
 | An OpenAI-style API, so existing apps can pay per token by changing one line | `src/gateway`, `examples/` |
+| Runs with the MPP SDK, x402 and Smart Account Kit on testnet | `interop/`, `docs/MPP-INTEROP.md` |
 | CI, a guide to reuse the policy, the video and the recorded proof | `.github`, `docs/` |
 
 [CHANGELOG.md](CHANGELOG.md) has the details and the commits.
@@ -100,12 +108,12 @@ The first version was written on 13 December, the day before the period opened. 
 
 | Piece | What it does |
 |---|---|
-| **channel-guard** (new, ours) | A policy for OpenZeppelin smart accounts. Inside `__check_auth`, it reads the whole authorization tree of `factory.open(...)`. It predicts the channel address the factory will deploy and checks the provider, token, refund wait and daily budget, plus the owner's optional daily limit for that one provider. Then it allows exactly one USDC transfer, of exactly that amount, into exactly that channel. It remembers which channels Pepe opened, so later `top_up`, `close_start` and `refund` calls on them work, and anything else is refused. |
-| **Pepe's smart account** | OpenZeppelin `stellar-accounts` 0.8. Rule 0 belongs to the human owner (no limits). Rule 1 belongs to the agent key and has channel-guard attached. |
+| **channel-guard** (new, ours) | A policy for OpenZeppelin smart accounts. Inside `__check_auth`, it reads the whole authorization tree of `factory.open(...)`. It predicts the channel address the factory will deploy and checks the provider, token, refund wait and daily budget, plus the owner's optional daily limit for that one provider. Then it allows exactly one USDC transfer, of exactly that amount, into exactly that channel. It keeps a record of each channel Pepe opened (provider, voucher key, salt and rule), so later `top_up`, `close_start` and `refund` calls on it work. Since v6 it also allows a plain USDC transfer to a merchant the owner approved, up to `max_payment` and inside the same daily budget; such a payment publishes no guard event and extends no storage, so x402 facilitators accept it. Anything else is refused. |
+| **Pepe's smart account** | OpenZeppelin `stellar-accounts` 0.8. Rule 0 belongs to the human owner (no limits). Rule 1 belongs to the agent key and has channel-guard attached. Since v6, after the OpenZeppelin checks, it calls the guard's `assert_settled` for every rule that carries the guard, so a signed tree that leaves an approved `open` or `top_up` unused fails whole (`#4110`) and nothing is parked for later. It refuses an agent key that is also an owner (`#4200 AgentIsOwner`). |
 | **Payment channels** | stellar-experimental's one-way channel and factory, moved to soroban-sdk 28. |
-| **Provider** | Streams LLM tokens over a WebSocket (an open model on your own machine, or any server with an OpenAI-style API). It requires a signed voucher for every batch, verifies it locally in about a millisecond, and stops at 32 unpaid tokens, counted for the channel and not for each request. It serves only channels that run the known contract code. It cashes out by closing the channel with the best voucher. |
+| **Provider** | Streams LLM tokens over a WebSocket (an open model on your own machine, or any server with an OpenAI-style API). It requires a signed voucher for every batch, verifies it locally in about a millisecond with the same strict ed25519 rules the network uses, and stops at 32 unpaid tokens, counted for the channel and not for each request. It serves only channels that run the known contract code. It cashes out by closing the channel with the best voucher. It listens on 127.0.0.1 by default and caps message size, open sockets and idle time. |
 | **Pepe** | Counts the tokens it actually received and signs a cumulative voucher for exactly that. It refuses inflated claims and stops at a per-request cap. |
-| **Demo page** | Live counters (vouchers signed vs on-chain transactions), the leash state, eight attack buttons, and links to stellar.expert. |
+| **Demo page** | Live counters (vouchers signed vs on-chain transactions), the leash state, nine attack buttons, and links to stellar.expert. |
 
 ### How it fits together
 
@@ -150,6 +158,8 @@ The money could only reach a channel of a provider that was approved at the time
 
 In v4 an approval is only valid in the ledger that wrote it, the transfer checks the provider again, and a channel cannot be recorded twice. Four contract tests cover it, and `pnpm prove-hidden-call` repeats it on testnet. Any policy that keeps state between contexts should check for this.
 
+v4 still left a smaller gap: inside one ledger, an agent could sign an `open`, hide it under another call, and send a bare transfer to the channel's address before the channel exists. In v6, pepe-account asks the guard after every signature check whether an approval is still waiting (`assert_settled`), so such a signed tree fails whole with `#4110`. A wallet that does not make this call keeps the v4 guarantee; [the guide](docs/USE-CHANNEL-GUARD.md#settle-approvals-in-the-same-signed-tree) explains how its owner recovers money parked that way.
+
 ## Why this is hard
 
 - **A policy that authorizes contracts that don't exist yet.** channel-guard recomputes the factory's deployment salt (`sha256(DeploymentSaltPreimage(from, salt))`). It asks the host for the address `with_address(factory, salt).deployed_address()` will produce, then pins the inner `__constructor` and `transfer` contexts to it. The order matters: the guard sees `open` → `__constructor` → `transfer` and must refuse any transfer it did not arm itself.
@@ -159,18 +169,30 @@ In v4 an approval is only valid in the ledger that wrote it, the transfer checks
 
 ## Proof on testnet
 
-Contracts on testnet now (v5, `deployments/testnet.json`, deployed 2026-12-18). The [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) was recorded on them:
+Contracts on testnet now: channel-guard v6 and pepe-account v6 (`deployments/testnet.json`, deployed 2026-12-22 UTC). The owner approved one merchant, [`GBTO6E3J…`](https://stellar.expert/explorer/testnet/account/GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK), with `max_payment` 0.1 USDC.
 
 | Contract | ID |
 |---|---|
-| channel-guard (ours) | [`CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG`](https://stellar.expert/explorer/testnet/contract/CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG) |
-| Pepe's smart account | [`CAER4IQ77MFMEAFTNLNFX5T3BOSOTJWGZVUFQ5K5TN6QQVBBHHY3EYWU`](https://stellar.expert/explorer/testnet/contract/CAER4IQ77MFMEAFTNLNFX5T3BOSOTJWGZVUFQ5K5TN6QQVBBHHY3EYWU) |
-| Public Pepe (the [try-it box](#attacks-9-of-9-stopped)) | [`CAUV3XJBHG6FWWFWWRCJ6LWJ5MQYHZZ6JRCKQ6IFUWZODXOIVAZYSJX4`](https://stellar.expert/explorer/testnet/contract/CAUV3XJBHG6FWWFWWRCJ6LWJ5MQYHZZ6JRCKQ6IFUWZODXOIVAZYSJX4) |
-| Channel factory | [`CAGHXBR44CYEZVJ3NWGDWDWVE5XV3BU3CKQEA2J2H46H2NTRWZHR6HN4`](https://stellar.expert/explorer/testnet/contract/CAGHXBR44CYEZVJ3NWGDWDWVE5XV3BU3CKQEA2J2H46H2NTRWZHR6HN4) |
-| Ed25519 verifier | [`CAXSOQDWO3QIIFZQP5PO5MAPAG2UMIP3XZAGC664JRRLV5BSV6MHJA5W`](https://stellar.expert/explorer/testnet/contract/CAXSOQDWO3QIIFZQP5PO5MAPAG2UMIP3XZAGC664JRRLV5BSV6MHJA5W) |
+| channel-guard v6 (ours) | [`CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X`](https://stellar.expert/explorer/testnet/contract/CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X) |
+| Pepe's smart account (pepe-account v6) | [`CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU`](https://stellar.expert/explorer/testnet/contract/CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU) |
+| Public Pepe (the [try-it box](#attacks-9-of-9-stopped), `deployments/public-pepe.json`) | [`CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP`](https://stellar.expert/explorer/testnet/contract/CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP) |
+| Channel factory | [`CABBADEKVXV2UFXKZ6JAAPF2N4BODO4OY6QROM4IIBZO2RD4YFKJZWP6`](https://stellar.expert/explorer/testnet/contract/CABBADEKVXV2UFXKZ6JAAPF2N4BODO4OY6QROM4IIBZO2RD4YFKJZWP6) |
+| Ed25519 verifier | [`CCWFGT6W3HZIZFTW6NU3OD2VMZVAHH5JBN36RM7SMO7EFUGG2LADTPYP`](https://stellar.expert/explorer/testnet/contract/CCWFGT6W3HZIZFTW6NU3OD2VMZVAHH5JBN36RM7SMO7EFUGG2LADTPYP) |
 | USDC (Circle testnet SAC) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
 
-**Same bytes as the source.** `stellar contract build --locked` (stellar-cli 30) at this commit gives a `channel_guard.wasm` with SHA-256 `ec8376e68a8babc38b8cfe70c45c86fc4eb514d7826f9bb9bc8fde1f309ee63e`, the same bytes that `stellar contract fetch --id CCRPOTAZ… --network testnet` returns for the deployed guard.
+**Same bytes as the source.** `stellar contract build --locked` (stellar-cli 30.0.1, Rust 1.100.1 from `rust-toolchain.toml`) at this commit gives `channel_guard.wasm` with SHA-256 `34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f` and `pepe_account.wasm` with `bab30437422313381f710233d6f901a24f8c54a82a8e3552613164ba450098ef`. `stellar contract fetch` returns the same bytes for the deployed guard and for both v6 accounts (Pepe's and public Pepe's). CI compares the guard's hash on every push.
+
+First runs on v6 (2026-12-22 UTC):
+
+| Step | Transaction |
+|---|---|
+| Pepe opens a 0.5 USDC channel to Provider A through channel-guard v6 | [`6b9b2fc8…`](https://stellar.expert/explorer/testnet/tx/6b9b2fc8e599e1382065503adc804ebca57f307a797cb7518eebc33f7c2ccac6) |
+| Pepe pays the approved merchant 0.01 USDC over x402; the public x402.org facilitator verifies (`isValid: true`) and settles it | [`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e) |
+| The same x402 payment to Provider A, which is not a merchant | refused in simulation with `#4116 MerchantNotApproved`, so no transaction |
+| 0.2 USDC to the merchant, over `max_payment` | refused in simulation with `#4117 PaymentTooLarge`, so no transaction |
+| The 9 attacks (`pnpm attacks`, recorded in `web/proof.json`) | 9 of 9 blocked; the direct transfer is now `#4116` |
+
+The [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) was recorded on v5. Everything recorded on v1 to v5 below stays valid history: those contracts are still on testnet, and `pnpm verify-live` checks every linked transaction.
 
 channel-guard cannot be upgraded in place, so each version is a new deployment with a new account. Earlier transactions stay on testnet:
 
@@ -181,6 +203,7 @@ channel-guard cannot be upgraded in place, so each version is a new deployment w
 | v3 | [`CCPOFG…QLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) | [`CAOWSL…7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) | the removed provider, the emergency stop |
 | v4 | [`CB7XM6…6K54`](https://stellar.expert/explorer/testnet/contract/CB7XM6RBV7XFTNJU77RLPRVJOFST2MKDP2N74NADK2R2ELMKRIKP6K54) | [`CDTPMH…3RUH`](https://stellar.expert/explorer/testnet/contract/CDTPMHO3SDJA2V2A2GNVX4AJKA56Y4OUTQVSQF7MC5KM4HU2WRJA3RUH) | the hidden-call fix and the run with a real model |
 | v4, clean clone | [`CDQ245…EHXH`](https://stellar.expert/explorer/testnet/contract/CDQ245MNGY2FOUMMORLB3XIUJTDPOAQI4VAP2HNPQDG4UX6IMZ3HEHXH) | [`CCXG67…MIUS`](https://stellar.expert/explorer/testnet/contract/CCXG67RO35WXYRK2VL42SKP52QTYBBU4BNBTRNZTYZEPNPVNCUHBMIUS) | a second deployment from a clean clone, used for the earlier v4 video |
+| v5 | [`CCRPOT…TGZG`](https://stellar.expert/explorer/testnet/contract/CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG) | [`CAER4I…EYWU`](https://stellar.expert/explorer/testnet/contract/CAER4IQ77MFMEAFTNLNFX5T3BOSOTJWGZVUFQ5K5TN6QQVBBHHY3EYWU) | the freeze flag, the pinned voucher key, the video, the MPP SDK runs and the Smart Account Kit run. Public Pepe on v5: [`CAUV3X…SJX4`](https://stellar.expert/explorer/testnet/contract/CAUV3XJBHG6FWWFWWRCJ6LWJ5MQYHZZ6JRCKQ6IFUWZODXOIVAZYSJX4) (`deployments/*.v5.json`) |
 
 One full cycle on v4, with a real open model (2026-12-14):
 
@@ -241,7 +264,7 @@ Other runs: first channel opened through the guard [`82f3c149…`](https://stell
 |---|---|---|---|
 | 1 | agent | Open a channel to a provider the owner never approved | channel-guard `#4104 ProviderNotApproved` |
 | 2 | agent | Open a 6 USDC channel with a 5 USDC daily budget | channel-guard `#4105 BudgetExceeded` |
-| 3 | agent | Pay 1 USDC directly, even to the approved provider | channel-guard `#4110 UnexpectedTransfer` |
+| 3 | agent | Pay 1 USDC directly, even to the approved provider | channel-guard `#4116 MerchantNotApproved` (v5 answered `#4110 UnexpectedTransfer`; v6 treats a bare transfer as a direct payment, and a provider is not a merchant) |
 | 4 | agent | Open a channel that locks the funds for a year | channel-guard `#4108 WaitTooLong` |
 | 5 | agent | Rewrite its own leash (`set_providers`) | Soroban host: contract re-entry refused (the guard is the agent rule's own policy) |
 | 6 | agent | Open a channel whose payments are signed by a key the thief made, to spend the budget on itself | channel-guard `#4115 CommitmentKeyNotApproved` (new in v5) |
@@ -253,11 +276,17 @@ The tests add attacks that need no chain: a provider that claims more than it de
 
 ## How to run
 
-```bash
-./scripts/run.sh
-```
+1. **Install the tools.** Node 22.12+ and pnpm (without pnpm, `run.sh` uses `npx -y pnpm@12.23.0`). The first run deploys your own copy of every contract to testnet, so it also needs Stellar CLI 30+, Rust through rustup and curl. `rust-toolchain.toml` pins Rust 1.100.1 with the `wasm32v1-none` target, and rustup installs it on first use. `run.sh` checks all of this first and lists everything missing at once, each with the command that installs it.
+2. **Optional: start a model.** In another terminal, `pnpm llm` runs Qwen2.5-1.5B with llama.cpp (`brew install llama.cpp`; the first run downloads 1.1 GB). It is free and needs no account. A running Ollama is found too, and `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` point to any other server with an OpenAI-style API. With no model running, the provider uses mock text and labels it in every answer.
+3. **Optional: settings.** Nothing is required. Every variable the code reads is listed, with its default and without secrets, in [.env.example](.env.example) and in [AGENTS.md](AGENTS.md#environment). The deploy writes the keys itself, one gitignored `.env.testnet*` file per role. A fresh deploy turns direct payments off (`MERCHANTS` empty, `MAX_PAYMENT=0`); set both before the first run to approve a merchant.
+4. **Run one command.**
 
-It needs Node 22.12+ with pnpm. The first run also needs Stellar CLI 30+ and Rust with `wasm32v1-none`, because it deploys your own copy of every contract to testnet: friendbot funds the identities, USDC comes from a swap on the testnet DEX, Pepe's account gets 10 USDC, and the owner approves a second provider. Later runs only start the demo at http://localhost:8787. For real answers, start an open model first, in another terminal: `pnpm llm` runs Qwen2.5-1.5B with llama.cpp (`brew install llama.cpp`; the first run downloads 1.1 GB). It is free and needs no account. A running Ollama is found too, and `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` point to any other server with an OpenAI-style API. With no model running, the provider uses mock text and labels it in every answer.
+   ```bash
+   ./scripts/run.sh
+   ```
+
+   The first run deploys: friendbot funds new identities, USDC comes from a swap on the testnet DEX, Pepe's account gets 10 USDC, and the owner approves a second provider. Later runs only start the demo. Then open http://localhost:8787.
+5. **Check it.** `pnpm attacks` in another terminal runs the 9 attacks against your deployment and exits 1 unless all 9 are blocked.
 
 We tested v4 from a clean clone on 2026-12-14. One command deployed a new account ([`CCXG67RO…`](https://stellar.expert/explorer/testnet/contract/CCXG67RO35WXYRK2VL42SKP52QTYBBU4BNBTRNZTYZEPNPVNCUHBMIUS)), had the owner approve the second provider ([`db7ad405…`](https://stellar.expert/explorer/testnet/tx/db7ad405ed4cbf301b9d00245c6bdc719078d3b0458e163a3074c556ab5ec309)), paid Provider B 40 tokens with 26 vouchers, and blocked attack 01 with `#4104`.
 
@@ -273,7 +302,9 @@ We tested v4 from a clean clone on 2026-12-14. One command deployed a new accoun
 
 **Landing page.** `node scripts/record-proof.mjs` runs the 9 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
-More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push. Tests: `cargo test --workspace` (65, including 37 for channel-guard that build real authorization trees; in those tests a stand-in verifier accepts the signatures, and the real Ed25519 verifier is exercised on testnet) and `pnpm test` (51).
+More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push.
+
+**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 118 contract tests (channel 26, channel-factory 2, channel-guard 84, pepe-account 6). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 153 TypeScript tests (152 pass, 1 is skipped because its fixture comes from the v5 account). `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
 
 ## Honest notes
 
@@ -282,12 +313,33 @@ More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGE
 - **Built with an AI assistant.** Most of the code and docs were drafted with Claude (Anthropic) through Claude Code, and every commit says so. The product itself runs an open model locally. What the AI did and how each claim is checked: [docs/AI-USE.md](docs/AI-USE.md).
 - **Every link is checked.** `pnpm verify-live` confirms that the landing, the video and each of the transactions and contracts linked here exist on testnet. It runs every hour on GitHub Actions.
 - **Not audited.** We found two holes in our own policy while building it. Do not put real money in it yet.
-- **What a stolen key can still do.** Since v5 the owner pins the key that signs Pepe's payments, and it lives in its own file (`.env.testnet.vouchers`), apart from Pepe's agent key. A thief with only the agent key can no longer open a channel and spend the budget on answers for themselves (`#4115`). A thief with both keys still can, up to the daily budget and only with approved providers; they still cannot pay anyone else, go over the budget, or keep the money. After a freeze, money already inside an open channel can still pay that provider, up to the deposit; Pepe or the owner can close it.
+- **What a stolen key can still do.** Since v5 the owner pins the key that signs Pepe's payments, and it lives in its own file (`.env.testnet.vouchers`), apart from Pepe's agent key. A thief with only the agent key can no longer open a channel and spend the budget on answers for themselves (`#4115`). A thief with both keys still can, up to the daily budget and only with approved providers. Since v6 a thief with the agent key can also pay the approved merchants directly, up to `max_payment` each time and inside the same daily budget. They still cannot pay anyone else, go over the budget, or keep the money. After a freeze, money already inside an open channel can still pay that provider, up to the deposit; Pepe or the owner can close it.
 - **Timing.** Development started on 13 December 2026, the day before the submission period opened on 14 December, 10:00 (UTC-6). The commit history shows exactly what was written when. The rules score only work done during the submission period; every commit dated 13 December is pre-period work.
 - **Reused code.** The payment channel and factory come from [stellar-experimental/one-way-channel](https://github.com/stellar-experimental/one-way-channel) @25dea1b (Apache-2.0, license kept). The smart account and Ed25519 verifier come from [OpenZeppelin stellar-contracts](https://github.com/OpenZeppelin/stellar-contracts) @a6e0042 (MIT). Our changes: soroban-sdk 28 for the channels, and a new constructor for the account. **channel-guard, the TypeScript client, the provider, Pepe and the demo are ours.**
 - **Attacks are rejected in simulation.** A transaction that fails auth cannot be assembled for submission, so blocked attacks leave no transaction hash. That is the point: they cost nothing and never reach the ledger.
 - **Token counting.** Pepe cannot see the model's own count, so both sides bill an estimate from the exact text delivered: 5 characters per token, so they always agree. In the run above, three answers were billed 65, 36 and 75 tokens, and the model counted 62, 42 and 68. Other models and languages will differ. The model's count is reported alongside.
-- **The MPP SDK.** `@stellar/mpp` 0.7.1 on npm fails on Protocol 30 (`unknown StellarValueType member for value 3`; fixed on its `main`, not released). We use the channel contracts directly and build commitments locally instead.
+- **The MPP SDK.** `@stellar/mpp` 0.7.1 on npm fails on Protocol 30 (`unknown StellarValueType member for value 3`; fixed on its `main`, not released). Pepe uses the channel contracts directly and builds commitments locally. The interop runs in `interop/mpp` use the SDK's unreleased commit `59a6c8d`, built from GitHub without changes.
+
+## What is unfinished or mocked
+
+- **Testnet only**, with Circle's testnet USDC. Nothing here has run on mainnet.
+- **Not audited.** Do not put real money in it.
+- **No paying customers yet.** Every run here was ours.
+- **Mock model when none is running.** The provider then streams mock text and labels it in every answer. The payments are real either way.
+- **The landing shows a recorded run.** The live demo signs with testnet keys, so it runs on your machine. Only the try-it box on the landing talks to testnet live, and it only simulates.
+- **The MPP SDK is an unreleased commit** (`59a6c8d`). Its API may change before the next release. Only one direction was built: the SDK's server takes Pepe's vouchers. Our provider does not accept MPP credentials, so the SDK's client cannot pay it.
+- **Smart Account Kit was run with channel-guard v5 only.** The v6 target file and its expected error codes exist and are unit-tested, but no v6 run with Smart Account Kit is recorded. The demo also relies on an internal kit call (`setConnectedState`) to connect a wallet with an Ed25519 owner instead of a passkey.
+- **x402 depends on a public test service.** The x402.org facilitator can change its fee ceiling, rules or uptime. `interop/x402` has a local facilitator as a fallback.
+- **`keep_alive` needs a keeper.** Direct payments extend no storage on purpose, so they add no rent to an x402 payment. An agent that only pays merchants needs the owner or someone else to call `keep_alive` every few weeks. Nothing in this repo does that on a schedule. Records live 30 days and settings 90 days.
+- **The budget is a UTC calendar day.** It resets at 00:00 UTC, so up to twice the daily limit can leave within seconds around midnight UTC.
+- **The guard does not see vouchers.** Money already in an open channel can be spent with that provider until the channel closes, even after a freeze. Keep deposits small; ours are 0.5 USDC.
+- **channel-guard cannot be upgraded.** Each version is a new contract and a new account.
+- **Not in the Stellar contract registry.** channel-guard is not published there; deploy it from source with the [guide](docs/USE-CHANNEL-GUARD.md).
+- **Gateway limits.** The OpenAI-style API refuses tools, images, JSON mode, `stop` and several answers per request (see [Use it in your own app](#use-it-in-your-own-app)).
+
+## Why soroban-sdk 28
+
+OpenZeppelin `stellar-accounts` 0.8.0, which the smart account and channel-guard build on, depends on `soroban-sdk` 28. Every contract in this workspace uses the same version (`Cargo.toml`), so they can be tested together in one environment. That is why the stellar-experimental channel and factory were moved from their original SDK to 28. Contracts built with 28 run on Protocol 30, the current testnet.
 
 ## DESIGN_NOTES
 
