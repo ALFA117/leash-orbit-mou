@@ -139,7 +139,7 @@ export const ATTACKS: AttackDef[] = [
     id: "stop-paying",
     title: "Pepe keeps reading tokens but stops sending vouchers",
     who: "agent",
-    run: async (a, ctx) => {
+    run: async (_a, ctx) => {
       const def = ATTACKS[8]!;
       if (!ctx.channel || !ctx.providerUrl) return { ...def, blocked: false, by: "skipped", detail: "needs a channel and a running provider" };
       return new Promise<AttackResult>((resolve) => {

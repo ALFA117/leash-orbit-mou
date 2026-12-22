@@ -10,6 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "lint": "biome lint --error-on-warnings",
     "test": "node --import tsx --test test/*.test.ts",
     "test:contracts": "stellar contract build --locked && cargo test --locked --workspace",
     "check": "pnpm typecheck && pnpm test",
@@ -37,6 +38,7 @@
     "ws": "^8.23.2"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "esbuild": "0.28.2",

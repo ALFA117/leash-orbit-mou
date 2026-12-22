@@ -1,0 +1,87 @@
+/** The Soroban client against a scripted RPC: busy networks, lost answers, and one transaction per fee account at a time. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Keypair, Networks, StrKey, type Transaction, type rpc, xdr } from "@stellar/stellar-sdk";
+import type { Deployment } from "../src/lib/config.ts";
+import { explain } from "../src/lib/explain.ts";
+import { Soroban, SorobanError, txResultCode } from "../src/lib/soroban.ts";
+import { fakeRpc } from "./fake-rpc.ts";
+
+const dep = { networkPassphrase: Networks.TESTNET, rpcUrl: "https://rpc.invalid" } as Deployment;
+const CONTRACT = StrKey.encodeContract(Buffer.alloc(32, 7));
+
+/** The fake RPC with a Soroban client that sends through it, polling every 5 ms. */
+function fake(script: Parameters<typeof fakeRpc>[0]) {
+  const f = fakeRpc(script);
+  return { ...f, sb: new Soroban(dep, Keypair.random(), false, { server: f.server, pollMs: 5 }) };
+}
+
+const hashOf = (tx: Transaction) => Buffer.from(tx.hash()).toString("hex");
+const result = (r: xdr.TransactionResultResult) => new xdr.TransactionResult({ feeCharged: 100n, result: r, ext: xdr.TransactionResultExt.v0() });
+
+test("TRY_AGAIN_LATER, then PENDING, then SUCCESS: the same signed transaction is sent again and its hash returned", async () => {
+  const { sb, log, sent } = fake({ send: ["TRY_AGAIN_LATER", "PENDING"], get: ["NOT_FOUND", "SUCCESS"] });
+  const r = await sb.invoke(CONTRACT, "ping", []);
+  assert.equal(sent.length, 2);
+  assert.equal(hashOf(sent[1]!), hashOf(sent[0]!)); // resent as is, not rebuilt
+  assert.equal(r.hash, hashOf(sent[0]!));
+  assert.equal(r.returnValue, 42);
+  assert.deepEqual(log.slice(-4), ["send 101 TRY_AGAIN_LATER", "send 101 PENDING", "get NOT_FOUND", "get SUCCESS"]);
+});
+
+test("getTransaction failing once (no answer) is asked again, and the hash is returned", async () => {
+  const { sb, sent } = fake({ get: [new Error("socket hang up"), "SUCCESS"] });
+  const r = await sb.invoke(CONTRACT, "ping", []);
+  assert.equal(r.hash, hashOf(sent[0]!));
+  assert.equal(sent.length, 1);
+});
+
+test("two invoke() calls at once from one fee account are sent one after the other", async () => {
+  const { sb, log, sent } = fake({ get: ["NOT_FOUND", "NOT_FOUND", "SUCCESS", "NOT_FOUND", "SUCCESS"] });
+  const [a, b] = await Promise.all([sb.invoke(CONTRACT, "first", []), sb.invoke(CONTRACT, "second", [])]);
+  // The second is built only after the first is in a ledger, so it gets the next sequence number.
+  assert.deepEqual(sent.map((t) => t.sequence), ["101", "102"]);
+  assert.notEqual(a.hash, b.hash);
+  const firstDone = log.indexOf("get SUCCESS");
+  assert.ok(log.indexOf("account 101") > firstDone, log.join(" | "));
+  assert.ok(log.indexOf("send 102 PENDING") > firstDone, log.join(" | "));
+});
+
+test("a refused send names the network's result code, and does not block the next transaction", async () => {
+  const { sb } = fake({ send: [{ status: "ERROR", errorResult: result(xdr.TransactionResultResult.txBadSeq()) }, "PENDING"] });
+  const e = await sb.invoke(CONTRACT, "ping", []).catch((x: unknown) => x);
+  assert.ok(e instanceof SorobanError);
+  assert.equal(e.resultCode, "txBadSeq");
+  assert.equal(e.message, "send failed: txBadSeq");
+  assert.equal(explain(e, "CGUARD").by, "Stellar network: txBadSeq");
+  assert.match((await sb.invoke(CONTRACT, "ping", [])).hash, /^[0-9a-f]{64}$/);
+});
+
+test("a send with no answer that reached the network anyway is not reported as failed", async () => {
+  // The first send got through but its answer was lost; the resend is then a txBadSeq.
+  const { sb, sent } = fake({ send: [new Error("ECONNRESET"), { status: "ERROR", errorResult: result(xdr.TransactionResultResult.txBadSeq()) }], get: ["SUCCESS"] });
+  const r = await sb.invoke(CONTRACT, "ping", []);
+  assert.equal(sent.length, 2);
+  assert.equal(r.hash, hashOf(sent[0]!));
+});
+
+test("a transaction that failed in a ledger names the operation's code", async () => {
+  const trapped = xdr.TransactionResultResult.txFailed([
+    xdr.OperationResult.opInner(xdr.OperationResultTr.invokeHostFunction(xdr.InvokeHostFunctionResult.invokeHostFunctionTrapped())),
+  ]);
+  assert.equal(txResultCode(result(trapped)), "txFailed (invokeHostFunctionTrapped)");
+  const { sb } = fake({ get: [{ status: "FAILED", resultXdr: result(trapped) }] });
+  const e = await sb.invoke(CONTRACT, "ping", []).catch((x: unknown) => x);
+  assert.ok(e instanceof SorobanError);
+  assert.equal(e.resultCode, "txFailed (invokeHostFunctionTrapped)");
+  assert.match(e.message, /^tx [0-9a-f]{64} failed: txFailed \(invokeHostFunctionTrapped\)$/);
+  assert.match(e.txHash ?? "", /^[0-9a-f]{64}$/);
+});
+
+test("an RPC that does not answer is not reported as a missing account", async () => {
+  const server = { getLedgerEntries: async () => Promise.reject(new Error("fetch failed")) } as unknown as rpc.Server;
+  const sb = new Soroban(dep, Keypair.random(), true, { server });
+  await assert.rejects(sb.read(CONTRACT, "balance"), /^Error: fetch failed$/);
+  const empty = { getLedgerEntries: async () => ({ entries: [], latestLedger: 1 }) } as unknown as rpc.Server;
+  await assert.rejects(new Soroban(dep, Keypair.random(), true, { server: empty }).read(CONTRACT, "balance"), /Account not found/);
+});

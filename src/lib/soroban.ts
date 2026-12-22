@@ -1,12 +1,20 @@
 /**
  * Soroban helpers: simulate, sign smart-account auth entries with an Ed25519
  * External signer (OpenZeppelin stellar-accounts 0.8), submit and wait.
+ *
+ * One fee account can serve several roles in one process (Pepe, the owner, the
+ * attacks). The network takes one transaction per account at a time, so each
+ * process runs them in turn per fee account: simulate, send, confirm, then the
+ * next one. A transaction the network is too busy to take is sent again, the
+ * same signed bytes, until its time bound.
  */
 import {
+  Account,
   Address,
   Contract,
   Keypair,
   Operation,
+  type Transaction,
   TransactionBuilder,
   authorizeEntry,
   hash,
@@ -38,25 +46,72 @@ export interface TxResult {
   ledger: number;
 }
 
+export interface SorobanOptions {
+  /** RPC client to use instead of one for `dep.rpcUrl`. Tests pass a fake. */
+  server?: rpc.Server;
+  /** Wait between two polls of a pending transaction, in ms. Resends after TRY_AGAIN_LATER start here and double. */
+  pollMs?: number;
+}
+
+/** Seconds a transaction stays valid after it is built. */
+const TX_TIMEOUT_S = 120;
+/** How long past its time bound a transaction is still looked for: the RPC may report the last ledgers late. */
+const CONFIRM_MARGIN_MS = 10_000;
+
+/** Per fee account, the end of its queue in this process. */
+const turns = new Map<string, Promise<void>>();
+
+/** Runs `job` once every earlier job of the same fee account has finished, whether it worked or not. */
+function inTurn<T>(account: string, job: () => Promise<T>): Promise<T> {
+  const result = (turns.get(account) ?? Promise.resolve()).then(job);
+  const settled = result.then(
+    () => {},
+    () => {},
+  );
+  turns.set(account, settled);
+  void settled.then(() => {
+    if (turns.get(account) === settled) turns.delete(account);
+  });
+  return result;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export class Soroban {
   readonly server: rpc.Server;
   readonly passphrase: string;
+  private readonly pollMs: number;
 
   constructor(
     readonly dep: Deployment,
     readonly submitter: Keypair,
     /** Simulate with the real signatures but never send. The submitter's secret is then not needed. */
     readonly dryRun = false,
+    options: SorobanOptions = {},
   ) {
-    this.server = new rpc.Server(dep.rpcUrl);
+    this.server = options.server ?? new rpc.Server(dep.rpcUrl);
     this.passphrase = dep.networkPassphrase;
+    this.pollMs = options.pollMs ?? 1_000;
   }
 
-  private async build(op: xdr.Operation): Promise<ReturnType<TransactionBuilder["build"]>> {
-    const source = await this.server.getAccount(this.submitter.publicKey());
+  /**
+   * The fee account and its sequence number. rpc.Server.getAccount reports an RPC that
+   * does not answer as "Account not found"; here a missing account and no answer stay apart.
+   */
+  private async account(): Promise<Account> {
+    const id = this.submitter.publicKey();
+    const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: this.submitter.xdrPublicKey() }));
+    const { entries } = await this.server.getLedgerEntries(key);
+    const data = entries[0]?.val;
+    if (data?.type !== "account") throw new Error(`Account not found: ${id}`);
+    return new Account(id, data.value.seqNum.toString());
+  }
+
+  private async build(op: xdr.Operation): Promise<Transaction> {
+    const source = await this.account();
     return new TransactionBuilder(source, { fee: "2000000", networkPassphrase: this.passphrase })
       .addOperation(op)
-      .setTimeout(120)
+      .setTimeout(TX_TIMEOUT_S)
       .build();
   }
 
@@ -82,7 +137,7 @@ export class Soroban {
    * signed by the Ed25519 External signer under `auth.ruleId`; other auth (the
    * submitter's own) comes from the transaction source.
    */
-  async invoke(
+  invoke(
     contract: string,
     method: string,
     args: xdr.ScVal[],
@@ -90,6 +145,19 @@ export class Soroban {
     extraSigners: Keypair[] = [],
     /** Changes the calls about to be signed. Only the attacks use it. */
     tamper: (entry: xdr.SorobanAuthorizationEntry) => void = () => {},
+  ): Promise<TxResult> {
+    const run = () => this.invokeNow(contract, method, args, auth, extraSigners, tamper);
+    // A dry run sends nothing, so it needs no turn.
+    return this.dryRun ? run() : inTurn(this.submitter.publicKey(), run);
+  }
+
+  private async invokeNow(
+    contract: string,
+    method: string,
+    args: xdr.ScVal[],
+    auth: SmartAccountAuth | undefined,
+    extraSigners: Keypair[],
+    tamper: (entry: xdr.SorobanAuthorizationEntry) => void,
   ): Promise<TxResult> {
     let tx = await this.build(new Contract(contract).call(method, ...args));
     const sim = await this.server.simulateTransaction(tx);
@@ -121,24 +189,97 @@ export class Soroban {
     return this.submit(prepared);
   }
 
-  private async submit(tx: ReturnType<TransactionBuilder["build"]>): Promise<TxResult> {
-    const sent = await this.server.sendTransaction(tx);
-    if (sent.status === "ERROR") throw new SorobanError(`send failed: ${sent.errorResult?.toXdr("base64")}`);
-    // Wait longer than the transaction is valid (120 s): if it is not in by then, it never will be.
-    for (let i = 0; i < 130; i++) {
-      const got = await this.server.getTransaction(sent.hash);
-      if (got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
-        return {
-          hash: sent.hash,
-          ledger: got.ledger,
-          returnValue: got.returnValue ? scValToNative(got.returnValue) : undefined,
-        };
-      }
-      if (got.status === rpc.Api.GetTransactionStatus.FAILED) throw new SorobanError(`tx ${sent.hash} failed`, sent.hash);
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-    throw new SorobanError(`tx ${sent.hash} expired without being included`, sent.hash);
+  private async submit(tx: Transaction): Promise<TxResult> {
+    const txHash = Buffer.from(tx.hash()).toString("hex");
+    // After its time bound the network refuses the transaction, so nothing waits longer than that.
+    const validUntil = Number(tx.timeBounds?.maxTime ?? 0) * 1000 || Date.now() + TX_TIMEOUT_S * 1000;
+    await this.send(tx, txHash, validUntil);
+    return this.confirm(txHash, validUntil);
   }
+
+  /** Hands the transaction to the network. Returns once it is queued, or may already be. */
+  private async send(tx: Transaction, txHash: string, validUntil: number): Promise<void> {
+    let wait = this.pollMs;
+    // A send that got no answer may still have reached the network.
+    let maybeSent = false;
+    for (;;) {
+      let why: string;
+      try {
+        const sent = await this.server.sendTransaction(tx);
+        if (sent.status === "PENDING" || sent.status === "DUPLICATE") return;
+        if (sent.status === "ERROR") {
+          // A copy that got through earlier makes the resend fail with txBadSeq: that copy is the answer.
+          if (maybeSent && (await this.landed(txHash))) return;
+          const code = txResultCode(sent.errorResult);
+          throw new SorobanError(`send failed: ${code}`, undefined, contractErrors(sent.diagnosticEvents), errorNotes(sent.diagnosticEvents), code);
+        }
+        // TRY_AGAIN_LATER: the network is full, or this account already has a transaction waiting.
+        why = "the network kept answering TRY_AGAIN_LATER";
+      } catch (e) {
+        if (e instanceof SorobanError) throw e;
+        maybeSent = true;
+        why = `the RPC did not answer (${(e as Error).message})`;
+      }
+      if (Date.now() + wait >= validUntil) {
+        if (maybeSent) return; // confirm() looks for it until the time bound and says what it found
+        throw new SorobanError(`tx ${txHash} was not taken before its time bound: ${why}`, undefined, [], [], "TRY_AGAIN_LATER");
+      }
+      await sleep(wait);
+      wait = Math.min(wait * 2, this.pollMs * 8);
+    }
+  }
+
+  /** Whether the network already has a result for this transaction. */
+  private async landed(txHash: string): Promise<boolean> {
+    try {
+      return (await this.server.getTransaction(txHash)).status !== rpc.Api.GetTransactionStatus.NOT_FOUND;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Waits until the transaction is in a ledger. RPC errors are retried: the transaction may be fine. */
+  private async confirm(txHash: string, validUntil: number): Promise<TxResult> {
+    let unanswered: unknown;
+    for (;;) {
+      try {
+        const got = await this.server.getTransaction(txHash);
+        unanswered = undefined;
+        if (got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+          return { hash: txHash, ledger: got.ledger, returnValue: got.returnValue ? scValToNative(got.returnValue) : undefined };
+        }
+        if (got.status === rpc.Api.GetTransactionStatus.FAILED) {
+          const code = txResultCode(got.resultXdr);
+          throw new SorobanError(`tx ${txHash} failed: ${code}`, txHash, contractErrors(got.diagnosticEventsXdr), errorNotes(got.diagnosticEventsXdr), code);
+        }
+      } catch (e) {
+        if (e instanceof SorobanError) throw e;
+        unanswered = e;
+      }
+      if (Date.now() > validUntil + CONFIRM_MARGIN_MS) {
+        throw new SorobanError(
+          unanswered
+            ? `tx ${txHash}: the RPC stopped answering (${(unanswered as Error).message}), so it is unknown whether it was included`
+            : `tx ${txHash} expired without being included`,
+          txHash,
+        );
+      }
+      await sleep(this.pollMs);
+    }
+  }
+}
+
+/**
+ * The network's result code, such as txBadSeq, with the operation's own code
+ * for a transaction that ran and failed: "txFailed (invokeHostFunctionTrapped)".
+ */
+export function txResultCode(r: xdr.TransactionResult | undefined): string {
+  if (!r) return "no result code";
+  // A fee bump carries the inner transaction's result.
+  const res = r.result.type === "txFeeBumpInnerFailed" || r.result.type === "txFeeBumpInnerSuccess" ? r.result.innerResultPair.result.result : r.result;
+  const ops = res.type === "txFailed" || res.type === "txSuccess" ? res.results.map((op) => (op.type === "opInner" ? op.tr.value.type : op.type)) : [];
+  const failed = ops.filter((c) => !c.endsWith("Success"));
+  return failed.length ? `${res.type} (${failed.join(", ")})` : res.type;
 }
 
 export interface ContractErrorEvent {
@@ -177,6 +318,8 @@ export class SorobanError extends Error {
     readonly errors: ContractErrorEvent[] = [],
     /** Host messages from the simulation's error events. */
     readonly notes: string[] = [],
+    /** Why the network refused or dropped the transaction, such as txBadSeq or TRY_AGAIN_LATER. */
+    readonly resultCode?: string,
   ) {
     super(message);
   }
@@ -200,6 +343,8 @@ function field(key: string, val: xdr.ScVal): xdr.ScMapEntry {
   return new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(key), val });
 }
 
+const u32s = (ids: number[]) => xdr.ScVal.scvVec(ids.map((id) => xdr.ScVal.scvU32(id)));
+
 /** Credential address of an auth entry, or undefined for source-account credentials. */
 export function entryAddress(entry: xdr.SorobanAuthorizationEntry): string | undefined {
   const c = entry.credentials;
@@ -213,32 +358,44 @@ export function countContexts(inv: xdr.SorobanAuthorizedInvocation): number {
   return 1 + inv.subInvocations.reduce((n: number, s: xdr.SorobanAuthorizedInvocation) => n + countContexts(s), 0);
 }
 
+/** One context rule id for each context `__check_auth` will receive: here always the same rule. */
+export function contextRuleIds(inv: xdr.SorobanAuthorizedInvocation, ruleId: number): number[] {
+  return Array.from({ length: countContexts(inv) }, () => ruleId);
+}
+
+/**
+ * What the account's Ed25519 signer signs (stellar-accounts 0.8):
+ * sha256(XDR(AuthDigestPreimage{account, signature_payload, context_rule_ids})),
+ * where `payload` is the Soroban authorization payload of the entry.
+ */
+export function smartAccountDigest(account: string, ruleIds: number[], payload: Uint8Array): Uint8Array {
+  // Struct fields serialize as a map sorted by field name.
+  const preimage = xdr.ScVal.scvMap([
+    field("account", new Address(account).toScVal()),
+    field("context_rule_ids", u32s(ruleIds)),
+    field("signature_payload", xdr.ScVal.scvBytes(payload)),
+  ]);
+  return hash(preimage.toXdr());
+}
+
 /**
  * Signing callback for an OpenZeppelin smart account (stellar-accounts 0.8)
- * with an Ed25519 External signer. The signer signs
- * sha256(XDR(AuthDigestPreimage{account, signature_payload, context_rule_ids}))
- * and the credential carries AuthPayload{context_rule_ids, signers}.
+ * with an Ed25519 External signer. The signer signs `smartAccountDigest` and
+ * the credential carries AuthPayload{context_rule_ids, signers}.
  */
 export function smartAccountSigner(entry: xdr.SorobanAuthorizationEntry, auth: SmartAccountAuth) {
-  const n = countContexts(entry.rootInvocation);
-  const ids = () => xdr.ScVal.scvVec(Array.from({ length: n }, () => xdr.ScVal.scvU32(auth.ruleId)));
+  const ids = contextRuleIds(entry.rootInvocation, auth.ruleId);
   return async (_preimage: xdr.HashIdPreimage, payload: Uint8Array) => {
-    // Struct fields serialize as a map sorted by field name.
-    const digestPreimage = xdr.ScVal.scvMap([
-      field("account", new Address(auth.account).toScVal()),
-      field("context_rule_ids", ids()),
-      field("signature_payload", xdr.ScVal.scvBytes(payload)),
-    ]);
-    const digest = hash(Buffer.from(digestPreimage.toXdr()));
     const kp = Keypair.fromRawEd25519Seed(Buffer.from(auth.signer.secretHex, "hex"));
     const signerKey = xdr.ScVal.scvVec([
       xdr.ScVal.scvSymbol("External"),
       new Address(auth.signer.verifier).toScVal(),
       xdr.ScVal.scvBytes(Buffer.from(auth.signer.publicHex, "hex")),
     ]);
+    const signature = kp.sign(smartAccountDigest(auth.account, ids, payload));
     const signatureScVal = xdr.ScVal.scvMap([
-      field("context_rule_ids", ids()),
-      field("signers", xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: signerKey, val: xdr.ScVal.scvBytes(kp.sign(digest)) })])),
+      field("context_rule_ids", u32s(ids)),
+      field("signers", xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: signerKey, val: xdr.ScVal.scvBytes(signature) })])),
     ]);
     return { signatureScVal };
   };
