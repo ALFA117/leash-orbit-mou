@@ -1,0 +1,12 @@
+{
+  "note": "Template for a channel-guard v6 deployment. Replace the three contract IDs with the v6 ones before use.",
+  "network": "testnet",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "paramsVersion": 6,
+  "channelGuard": "REPLACE_WITH_V6_CHANNEL_GUARD",
+  "factory": "REPLACE_WITH_V6_FACTORY",
+  "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "merchants": [],
+  "max_payment": "0"
+}
