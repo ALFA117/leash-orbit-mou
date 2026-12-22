@@ -2453,3 +2453,453 @@ fn attack_second_agent_arms_the_first_agents_approval() {
     channel_factory::Client::new(&t.e, &t.factory)
         .open(&salt, &token, &t.account, &key, &provider, &USDC, &10);
 }
+
+// ------------------------------------ seeded random sequence with real auth (audit check 2)
+
+/// xorshift64*: deterministic, no dependency.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn pick<'a, X>(&mut self, xs: &'a [X]) -> &'a X {
+        &xs[self.below(xs.len() as u64) as usize]
+    }
+    /// 0.25 to 1.5 USDC in steps of 0.25, sometimes 0.
+    fn amount(&mut self) -> i128 {
+        if self.below(25) == 0 {
+            0
+        } else {
+            (1 + self.below(6) as i128) * USDC / 4
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Step {
+    Open,
+    TopUp,
+    BareDeposit,
+    Pay,
+    CloseStart,
+    Refund,
+    HiddenOpen,
+    Freeze,
+    SetProviders,
+    SetMerchants,
+    SetDailyLimit,
+    RotateKey,
+    TimeJump,
+    Wait,
+}
+
+/// Each step with its weight: mostly agent steps, the owner now and then.
+const STEPS: [(Step, u64); 14] = [
+    (Step::Open, 5),
+    (Step::TopUp, 4),
+    (Step::BareDeposit, 1),
+    (Step::Pay, 6),
+    (Step::CloseStart, 2),
+    (Step::Refund, 2),
+    (Step::HiddenOpen, 1),
+    (Step::Freeze, 3),
+    (Step::SetProviders, 1),
+    (Step::SetMerchants, 1),
+    (Step::SetDailyLimit, 1),
+    (Step::RotateKey, 1),
+    (Step::TimeJump, 2),
+    (Step::Wait, 2),
+];
+
+fn pick_step(rng: &mut Rng) -> Step {
+    let total: u64 = STEPS.iter().map(|(_, w)| w).sum();
+    let mut r = rng.below(total);
+    for (step, w) in STEPS {
+        if r < w {
+            return step;
+        }
+        r -= w;
+    }
+    unreachable!()
+}
+
+impl T {
+    /// The owner calls a guard setter through rule 0, with real auth. True if it went through.
+    fn owner_try(&self, name: &str, args: &[ScVal], run: impl FnOnce() -> bool) -> bool {
+        self.authorize(&self.owner, 0, call(&self.guard.address, name, args, &[]));
+        run()
+    }
+
+    /// The agent's bare `token.transfer(account, to, amount)`. True if it went through.
+    fn agent_try_transfer(&self, to: &Address, amount: i128) -> bool {
+        let e = &self.e;
+        self.authorize(
+            &self.agent,
+            self.agent_rule,
+            call(
+                &self.token.address,
+                "transfer",
+                &[
+                    sv(e, self.account.clone()),
+                    sv(e, to.clone()),
+                    sv(e, amount),
+                ],
+                &[],
+            ),
+        );
+        self.token.try_transfer(&self.account, to, &amount).is_ok()
+    }
+
+    fn agent_try_channel(&self, ch: &Address, name: &str) -> bool {
+        self.authorize(&self.agent, self.agent_rule, call(ch, name, &[], &[]));
+        let c = channel::Client::new(&self.e, ch);
+        match name {
+            "close_start" => c.try_close_start().is_ok(),
+            _ => c.try_refund().is_ok(),
+        }
+    }
+}
+
+/// A few hundred random steps from a fixed seed, every one with real authorization entries:
+/// agent opens, top-ups, bare deposits, direct payments, closes, refunds and hidden opens; the
+/// owner's freeze, provider, merchant, limit and key changes; time jumps across UTC midnight.
+/// After every step:
+///
+/// * what the agent moved out today is at most the daily limit, and equals `spent_today`;
+/// * money reaches only channels this rule opened, to a provider approved at that moment and
+///   for the key pinned at that moment, or approved merchants, at most `max_payment` each;
+/// * nothing leaves while frozen;
+/// * a refused step changes no balance, and owner steps move no money.
+///
+/// Set `LOM_SEQ_SEED` to run another seed.
+#[test]
+fn a_seeded_random_sequence_keeps_every_invariant() {
+    let seed = std::env::var("LOM_SEQ_SEED")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0x005E_ED0F_1EA5_u64);
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let t = T::new();
+    let e = &t.e;
+    let (p2, p3, m2, stranger) = (
+        Address::generate(e),
+        Address::generate(e),
+        Address::generate(e),
+        t.mallory.clone(),
+    );
+    let provider_pool = [t.provider.clone(), p2.clone(), p3.clone()];
+    let merchant_pool = [t.merchant.clone(), m2.clone(), t.provider.clone()];
+    let keys = [t.commitment_key.clone(), BytesN::from_array(e, &[7; 32])];
+
+    // Everything whose balance is watched; channels and parked addresses are added as they appear.
+    let mut watched: std::vec::Vec<Address> = std::vec![
+        t.account.clone(),
+        t.provider.clone(),
+        p2.clone(),
+        p3.clone(),
+        t.merchant.clone(),
+        m2.clone(),
+        stranger.clone(),
+    ];
+    let mut channels: std::vec::Vec<Address> = std::vec::Vec::new();
+    let mut counts: std::collections::BTreeMap<(Step, bool), u32> = Default::default();
+    let mut day = e.ledger().timestamp() / crate::guard::DAY;
+    let mut out_today: i128 = 0;
+    let mut midnights = 0;
+    let mut refused_while_frozen = 0;
+
+    for _ in 0..400 {
+        let step = pick_step(&mut rng);
+        e.ledger().set_sequence_number(e.ledger().sequence() + 1);
+        let p = t.guard.params(&t.agent_rule, &t.account);
+        let frozen = t.guard.frozen(&t.agent_rule, &t.account);
+        let before: std::vec::Vec<i128> = watched.iter().map(|a| t.balance(a)).collect();
+
+        let ok = match step {
+            Step::Open => {
+                let to = rng.pick(&provider_pool).clone();
+                let key = if rng.below(5) == 0 {
+                    rng.pick(&keys).clone()
+                } else {
+                    p.commitment_key.clone()
+                };
+                let wait = if rng.below(10) == 0 { MAX_WAIT + 1 } else { 10 };
+                // The address of the salt `try_open_by` is about to take.
+                let ch = {
+                    let salt = t.next_salt();
+                    t.salt.set(t.salt.get() - 1);
+                    t.guard.channel_address(&t.factory, &t.account, &salt)
+                };
+                watched.push(ch.clone());
+                let r = t.try_open_by(
+                    &t.agent,
+                    t.agent_rule,
+                    &t.token.address,
+                    &to,
+                    rng.amount(),
+                    wait,
+                    &key,
+                );
+                if r.is_ok() {
+                    channels.push(ch);
+                }
+                r.is_ok()
+            }
+            Step::TopUp | Step::BareDeposit | Step::CloseStart | Step::Refund
+                if channels.is_empty() =>
+            {
+                continue;
+            }
+            Step::TopUp => {
+                let ch = rng.pick(&channels).clone();
+                let amount = rng.amount();
+                t.authorize(&t.agent, t.agent_rule, t.top_up_tree(&ch, amount));
+                channel::Client::new(e, &ch).try_top_up(&amount).is_ok()
+            }
+            Step::BareDeposit => {
+                let ch = rng.pick(&channels).clone();
+                t.agent_try_transfer(&ch, rng.amount())
+            }
+            Step::Pay => {
+                let to = match rng.below(6) {
+                    0 if !channels.is_empty() => rng.pick(&channels).clone(),
+                    1 => stranger.clone(),
+                    _ => rng.pick(&merchant_pool).clone(),
+                };
+                // Up to 3 USDC, so some payments are over `max_payment`.
+                let amount = rng.amount() * (1 + rng.below(2) as i128);
+                t.agent_try_transfer(&to, amount)
+            }
+            Step::CloseStart => t.agent_try_channel(&rng.pick(&channels).clone(), "close_start"),
+            Step::Refund => t.agent_try_channel(&rng.pick(&channels).clone(), "refund"),
+            Step::HiddenOpen => {
+                // Hide an armed open under a merchant payment, then try to park money there.
+                let salt = t.next_salt();
+                let parked = t.guard.channel_address(&t.factory, &t.account, &salt);
+                watched.push(parked.clone());
+                let amount = USDC;
+                let hidden = t.hidden_open_armed(&salt, &t.provider, amount);
+                t.authorize(
+                    &t.agent,
+                    t.agent_rule,
+                    call(
+                        &t.token.address,
+                        "transfer",
+                        &[
+                            sv(e, t.account.clone()),
+                            sv(e, t.merchant.clone()),
+                            sv(e, 1i128),
+                        ],
+                        &[hidden],
+                    ),
+                );
+                let hid = t.token.try_transfer(&t.account, &t.merchant, &1).is_ok();
+                assert!(!hid, "a hidden open went through");
+                let parked_ok = t.agent_try_transfer(&parked, amount);
+                assert!(!parked_ok, "money was parked at {parked:?}");
+                false
+            }
+            Step::Freeze => {
+                // Unfreeze at once; freeze one time in three, so the agent is frozen about a
+                // quarter of the time.
+                if !frozen && rng.below(3) != 0 {
+                    continue;
+                }
+                let to = !frozen;
+                t.owner_try(
+                    "set_frozen",
+                    &[sv(e, to), sv(e, t.agent_rule), sv(e, t.account.clone())],
+                    || {
+                        t.guard
+                            .try_set_frozen(&to, &t.agent_rule, &t.account)
+                            .is_ok()
+                    },
+                )
+            }
+            Step::SetProviders => {
+                let mut list = Vec::new(e);
+                for a in provider_pool.iter() {
+                    if rng.below(3) != 0 {
+                        list.push_back(a.clone());
+                    }
+                }
+                t.owner_try(
+                    "set_providers",
+                    &[
+                        sv(e, list.clone()),
+                        sv(e, t.agent_rule),
+                        sv(e, t.account.clone()),
+                    ],
+                    || {
+                        t.guard
+                            .try_set_providers(&list, &t.agent_rule, &t.account)
+                            .is_ok()
+                    },
+                )
+            }
+            Step::SetMerchants => {
+                let mut list = Vec::new(e);
+                for a in merchant_pool.iter() {
+                    if rng.below(3) != 0 {
+                        list.push_back(a.clone());
+                    }
+                }
+                let max = rng.below(7) as i128 * USDC / 4;
+                t.owner_try(
+                    "set_merchants",
+                    &[
+                        sv(e, list.clone()),
+                        sv(e, max),
+                        sv(e, t.agent_rule),
+                        sv(e, t.account.clone()),
+                    ],
+                    || {
+                        t.guard
+                            .try_set_merchants(&list, &max, &t.agent_rule, &t.account)
+                            .is_ok()
+                    },
+                )
+            }
+            Step::SetDailyLimit => {
+                let limit = (2 + rng.below(7) as i128) * USDC;
+                t.owner_try(
+                    "set_daily_limit",
+                    &[sv(e, limit), sv(e, t.agent_rule), sv(e, t.account.clone())],
+                    || {
+                        t.guard
+                            .try_set_daily_limit(&limit, &t.agent_rule, &t.account)
+                            .is_ok()
+                    },
+                )
+            }
+            Step::RotateKey => {
+                let key = if p.commitment_key == keys[0] {
+                    keys[1].clone()
+                } else {
+                    keys[0].clone()
+                };
+                t.owner_try(
+                    "set_commitment_key",
+                    &[
+                        sv(e, key.clone()),
+                        sv(e, t.agent_rule),
+                        sv(e, t.account.clone()),
+                    ],
+                    || {
+                        t.guard
+                            .try_set_commitment_key(&key, &t.agent_rule, &t.account)
+                            .is_ok()
+                    },
+                )
+            }
+            Step::TimeJump => {
+                let secs = 600 + rng.below(10 * 3600);
+                e.ledger().set_timestamp(e.ledger().timestamp() + secs);
+                true
+            }
+            Step::Wait => {
+                e.ledger().set_sequence_number(e.ledger().sequence() + 11);
+                true
+            }
+        };
+        *counts.entry((step, ok)).or_default() += 1;
+        if frozen && matches!(step, Step::Open | Step::TopUp | Step::Pay) {
+            refused_while_frozen += 1;
+        }
+
+        // The UTC day may have changed.
+        let now = e.ledger().timestamp() / crate::guard::DAY;
+        if now != day {
+            day = now;
+            out_today = 0;
+            midnights += 1;
+        }
+
+        let after: std::vec::Vec<i128> = watched.iter().map(|a| t.balance(a)).collect();
+        let owner_step = matches!(
+            step,
+            Step::Freeze
+                | Step::SetProviders
+                | Step::SetMerchants
+                | Step::SetDailyLimit
+                | Step::RotateKey
+                | Step::TimeJump
+                | Step::Wait
+        );
+        if !ok || owner_step {
+            assert_eq!(
+                before,
+                after[..before.len()],
+                "{step:?} (ok: {ok}) moved money"
+            );
+        }
+        for (i, who) in watched.iter().enumerate() {
+            let (b, a) = (*before.get(i).unwrap_or(&0), after[i]);
+            if a <= b || *who == t.account {
+                continue;
+            }
+            assert!(!frozen, "{step:?}: money reached {who:?} while frozen");
+            if let Some(info) = t.guard.channel_info(&t.account, who) {
+                assert!(
+                    matches!(step, Step::Open | Step::TopUp),
+                    "{step:?} paid a channel"
+                );
+                assert_eq!(info.rule_id, t.agent_rule);
+                assert!(
+                    p.providers.contains(&info.provider),
+                    "{step:?}: unapproved provider"
+                );
+                assert_eq!(info.commitment_key, p.commitment_key, "{step:?}: stale key");
+            } else {
+                assert_eq!(step, Step::Pay, "{step:?} paid {who:?}");
+                assert!(p.merchants.contains(who), "paid a non-merchant {who:?}");
+                assert!(a - b <= p.max_payment, "payment over max_payment");
+            }
+        }
+        let out = before[0] - after[0];
+        if out > 0 {
+            assert!(!frozen, "{step:?}: money left while frozen");
+            out_today += out;
+            assert!(
+                out_today <= p.daily_limit,
+                "{out_today} over {}",
+                p.daily_limit
+            );
+        }
+        assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), out_today);
+    }
+
+    // The run exercised what it claims to.
+    let n = |step: Step, ok: bool| counts.get(&(step, ok)).copied().unwrap_or(0);
+    std::println!(
+        "seed {seed:#x}: {midnights} midnights, {refused_while_frozen} agent steps while frozen, {counts:?}"
+    );
+    for step in [
+        Step::Open,
+        Step::TopUp,
+        Step::Pay,
+        Step::CloseStart,
+        Step::Refund,
+    ] {
+        assert!(n(step, true) >= 1, "no successful {step:?}");
+    }
+    for step in [
+        Step::Open,
+        Step::TopUp,
+        Step::Pay,
+        Step::BareDeposit,
+        Step::HiddenOpen,
+    ] {
+        assert!(n(step, false) >= 1, "no refused {step:?}");
+    }
+    assert_eq!(n(Step::BareDeposit, true), 0);
+    assert!(midnights >= 2);
+    assert!(refused_while_frozen >= 1);
+}
