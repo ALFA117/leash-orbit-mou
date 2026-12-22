@@ -12,7 +12,7 @@ import type { Actors } from "../lib/actors.ts";
 import { Soroban } from "../lib/soroban.ts";
 import { explain } from "../lib/explain.ts";
 import { CommitmentSigner, directTransfer, openChannel, settleWith } from "../lib/channel.ts";
-import { send, type ProviderMsg } from "../lib/protocol.ts";
+import { parseProviderMsg, send } from "../lib/protocol.ts";
 
 export interface AttackResult {
   id: string;
@@ -24,6 +24,11 @@ export interface AttackResult {
   detail: string;
   /** What Pepe received without paying, in token base units. */
   unpaid?: string;
+  /**
+   * The attack could not be tried (no channel, provider busy or unreachable): it proves
+   * nothing either way, so it is neither "blocked" nor "got through".
+   */
+  notRun?: true;
 }
 
 export interface AttackDef {
@@ -36,10 +41,11 @@ export interface AttackDef {
 export interface AttackCtx {
   /** An open channel Pepe → provider, used by the provider-side attacks. */
   channel?: string;
-  /** Pepe's commitment key for `channel` (hex seed). */
-  commitmentSecretHex?: string;
   providerUrl?: string;
 }
+
+/** An attack that was not tried. */
+const notRun = (def: Omit<AttackDef, "run">, detail: string): AttackResult => ({ id: def.id, title: def.title, who: def.who, blocked: false, by: "not run", detail, notRun: true });
 
 async function expectBlocked(a: Actors, def: Omit<AttackDef, "run">, attempt: () => Promise<unknown>): Promise<AttackResult> {
   try {
@@ -115,7 +121,7 @@ export const ATTACKS: AttackDef[] = [
     who: "provider",
     run: async (a, ctx) => {
       const def = ATTACKS[6]!;
-      if (!ctx.channel) return { ...def, blocked: false, by: "skipped", detail: "needs an open channel" };
+      if (!ctx.channel) return notRun(def, "needs an open channel");
       const sb = new Soroban(a.dep, a.provider);
       const fake = a.provider.sign(Buffer.from(randomBytes(32)));
       return expectBlocked(a, def, () => settleWith(sb, "close", { channel: ctx.channel!, amount: USDC(0.5), sig: Buffer.from(fake).toString("hex") }));
@@ -127,11 +133,10 @@ export const ATTACKS: AttackDef[] = [
     who: "provider",
     run: async (a, ctx) => {
       const def = ATTACKS[7]!;
-      if (!ctx.channel) return { ...def, blocked: false, by: "skipped", detail: "needs an open channel" };
+      if (!ctx.channel) return notRun(def, "needs an open channel");
       const sb = new Soroban(a.dep, a.provider);
-      if (!ctx.commitmentSecretHex) return { ...def, blocked: false, by: "skipped", detail: "needs Pepe's commitment key" };
       // A genuine signature by Pepe's real commitment key, but for another channel: the commitment binds the channel address.
-      const other = new CommitmentSigner(ctx.commitmentSecretHex).sign(a.dep.factory, USDC(0.01), a.sb.passphrase);
+      const other = a.commitment.sign(a.dep.factory, USDC(0.01), a.sb.passphrase);
       return expectBlocked(a, def, () => settleWith(sb, "settle", { channel: ctx.channel!, amount: other.amount, sig: other.sig }));
     },
   },
@@ -141,25 +146,30 @@ export const ATTACKS: AttackDef[] = [
     who: "agent",
     run: async (_a, ctx) => {
       const def = ATTACKS[8]!;
-      if (!ctx.channel || !ctx.providerUrl) return { ...def, blocked: false, by: "skipped", detail: "needs a channel and a running provider" };
+      if (!ctx.channel || !ctx.providerUrl) return notRun(def, "needs a channel and a running provider");
       return new Promise<AttackResult>((resolve) => {
         const ws = new WebSocket(ctx.providerUrl!);
         let tokens = 0;
         let price = 0n;
         ws.on("open", () => send(ws, { type: "open", channel: ctx.channel!, prompt: "Write a long essay about orbits.", maxTokens: 400 }));
         ws.on("message", (raw) => {
-          const m = JSON.parse(String(raw)) as ProviderMsg;
+          const m = parseProviderMsg(String(raw));
+          if (!m) return;
           if (m.type === "ready") price = BigInt(m.pricePerToken);
           if (m.type === "tokens") tokens += m.tokens;
           if (m.type === "error") {
             ws.close();
             // Any other error (busy, channel closing) proves nothing about the cut-off.
             const cut = /payment stopped|still unpaid/.test(m.reason);
-            resolve({ ...def, blocked: cut, by: cut ? "provider cut-off (credit window)" : "skipped", detail: `${m.reason}; Pepe got ${tokens} unpaid tokens`, unpaid: (BigInt(tokens) * price).toString() });
+            const unpaid = (BigInt(tokens) * price).toString();
+            const detail = `${m.reason}; Pepe got ${tokens} unpaid tokens`;
+            resolve(cut ? { ...def, blocked: true, by: "provider cut-off (credit window)", detail, unpaid } : { ...notRun(def, detail), unpaid });
           }
           if (m.type === "done") resolve({ ...def, blocked: false, by: "nothing", detail: `received ${tokens} tokens without paying` });
         });
-        ws.on("error", (e) => resolve({ ...def, blocked: false, by: "skipped", detail: e.message }));
+        ws.on("error", (e) => resolve(notRun(def, e.message)));
+        // Settles nothing if an answer above came first.
+        ws.on("close", () => resolve(notRun(def, "the provider hung up without saying why")));
       });
     },
   },

@@ -1,0 +1,145 @@
+/** The demo's routes with a fake Pepe: attacks wait for answers, skipped attacks are "not run", reclaim lists every channel. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { WebSocketServer } from "ws";
+import type { Pepe, ReclaimResult } from "../src/agent/pepe.ts";
+import { BUSY, createDemo, type DemoProvider } from "../src/demo/app.ts";
+import { ATTACKS, type AttackDef, type AttackResult } from "../src/demo/attacks.ts";
+import type { Actors } from "../src/lib/actors.ts";
+import type { ProviderMsg } from "../src/lib/protocol.ts";
+
+const a = { dep: { channelGuard: "CGUARD", provider: "GPROV" } } as unknown as Actors;
+const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: "GPROV", llm: { name: "mock" } } }] as unknown as DemoProvider[];
+const channel = { channel: "CCHAN", provider: "GPROV", commitmentPublicHex: "", signed: "0", status: "open", createdAt: 0 };
+
+async function demo(pepe: Partial<Pepe>, attacks: AttackDef[], run: (base: string, d: ReturnType<typeof createDemo>) => Promise<void>) {
+  const d = createDemo({ a, pepe: pepe as Pepe, providers, port: 0, host: "0.0.0.0", attacks });
+  await new Promise<void>((r) => d.http.listen(0, "127.0.0.1", r));
+  try {
+    await run(`http://127.0.0.1:${(d.http.address() as AddressInfo).port}`, d);
+  } finally {
+    d.http.closeAllConnections();
+    d.http.close();
+  }
+}
+
+const result = (def: AttackDef, over: Partial<AttackResult> = {}): AttackResult => ({ id: def.id, title: def.title, who: def.who, blocked: true, by: "test", detail: "", ...over });
+
+test("an attack sent while an answer streams gets 409 and is not run; after the answer it runs", { timeout: 5000 }, async () => {
+  let release!: () => void;
+  const streaming = new Promise<void>((r) => (release = r));
+  let runs = 0;
+  const acknowledged: bigint[] = [];
+  const atk: AttackDef = { id: "x", title: "X", who: "agent", run: async () => (runs++, result(atk, { unpaid: "7" })) };
+  const pepe: Partial<Pepe> = {
+    current: () => undefined,
+    ensureChannel: async () => channel as never,
+    ask: async (_u, _c, _p, _m, ev) => {
+      ev?.onText?.("hi");
+      await streaming;
+      return { text: "hi", tokens: 1, vouchers: 1, paid: 1n, model: "mock", finish: "stop" };
+    },
+    acknowledge: (_p, n) => void acknowledged.push(n),
+  };
+  await demo(pepe, [atk], async (base) => {
+    const answer = await fetch(`${base}/api/ask?prompt=hi`);
+    const reader = answer.body!.getReader();
+    await reader.read(); // the stream has started: Pepe's channel is in use
+    const busy = await fetch(`${base}/api/attack/x`, { method: "POST" });
+    assert.equal(busy.status, 409);
+    assert.deepEqual(await busy.json(), { error: BUSY });
+    assert.equal(runs, 0, "the attack never touched the channel");
+    release();
+    while (!(await reader.read()).done);
+    const ok = await fetch(`${base}/api/attack/x`, { method: "POST" });
+    assert.equal(ok.status, 200);
+    assert.equal(((await ok.json()) as AttackResult).blocked, true);
+    assert.equal(runs, 1);
+    assert.deepEqual(acknowledged, [7n]);
+  });
+});
+
+test("an attack is held while another attack runs, and ensureChannel runs inside the busy flag", { timeout: 5000 }, async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let ensures = 0;
+  const atk: AttackDef = { id: "x", title: "X", who: "agent", run: async () => result(atk) };
+  const pepe: Partial<Pepe> = {
+    ensureChannel: async () => {
+      ensures++;
+      await gate;
+      return channel as never;
+    },
+    acknowledge: () => {},
+  };
+  await demo(pepe, [atk], async (base) => {
+    const first = fetch(`${base}/api/attack/x`, { method: "POST" });
+    while (ensures === 0) await new Promise((r) => setTimeout(r, 5));
+    const second = await fetch(`${base}/api/attack/x`, { method: "POST" });
+    assert.equal(second.status, 409);
+    assert.equal(ensures, 1, "the refused attack did not open or top up a channel either");
+    release();
+    assert.equal((await first).status, 200);
+  });
+});
+
+test("reclaim lists the close and refund of every channel it reclaimed", { timeout: 5000 }, async () => {
+  const one = (channel: string, n: string): ReclaimResult => ({ channel, closeTx: `close${n}`, refundTx: `refund${n}`, refunded: 1n, providerTook: 0n });
+  const pepe: Partial<Pepe> = { reclaim: async () => ({ ...one("CAAA", "1"), refunded: 2n, channels: [one("CAAA", "1"), one("CBBB", "2")] }) };
+  await demo(pepe, [], async (base, d) => {
+    const r = await fetch(`${base}/api/reclaim`);
+    assert.match(await r.text(), /event: done/);
+    assert.deepEqual(d.txs.map((t) => t.hash).sort(), ["close1", "close2", "refund1", "refund2"]);
+  });
+});
+
+/** A provider that answers an open with `ready` and then the given error. */
+async function refusing(reason: string, run: (url: string) => Promise<void>) {
+  const wss = new WebSocketServer({ port: 0 });
+  wss.on("connection", (ws) =>
+    ws.on("message", () => {
+      const send = (m: ProviderMsg) => ws.send(JSON.stringify(m));
+      send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
+      send({ type: "tokens", text: "hello there", tokens: 3, owed: "3000" });
+      send({ type: "error", reason });
+    }),
+  );
+  try {
+    await run(`ws://localhost:${(wss.address() as AddressInfo).port}`);
+  } finally {
+    wss.close();
+  }
+}
+
+test("stop-paying: a provider that refuses for another reason (channel in use) makes the attack 'not run', not 'got through'", { timeout: 5000 }, async () => {
+  const atk = ATTACKS.find((x) => x.id === "stop-paying")!;
+  await refusing("channel already in use", async (providerUrl) => {
+    const r = await atk.run(a, { channel: "CCHAN", providerUrl });
+    assert.equal(r.notRun, true);
+    assert.equal(r.blocked, false);
+    assert.equal(r.by, "not run");
+    assert.equal(r.unpaid, "3000", "the tokens it got are still acknowledged");
+  });
+  await refusing("payment stopped: 3 tokens still unpaid", async (providerUrl) => {
+    const r = await atk.run(a, { channel: "CCHAN", providerUrl });
+    assert.equal(r.blocked, true);
+    assert.equal(r.notRun, undefined);
+  });
+  const skipped = await atk.run(a, {});
+  assert.equal(skipped.notRun, true);
+});
+
+test("the page shows a not-run attack as a neutral 'Not run', never as 'Got through'", () => {
+  const html = readFileSync(join(import.meta.dirname, "..", "web", "index.html"), "utf8");
+  const pick = (name: string) => html.match(new RegExp(`const ${name} = \\(r\\) => [^\\n]+`))?.[0];
+  const src = [pick("stampFor"), pick("stateClass")];
+  assert.ok(src.every(Boolean), "the attack-card helpers are still in web/index.html");
+  const { stampFor, stateClass } = new Function("icon", `${src.join("\n")}; return { stampFor, stateClass };`)((n: string) => `[${n}]`) as { stampFor: (r: object) => string; stateClass: (r: object) => string };
+  assert.equal(stampFor({ notRun: true, blocked: false }), "Not run");
+  assert.equal(stateClass({ notRun: true, blocked: false }), "");
+  assert.equal(stampFor({ blocked: false }), "[x]Got through");
+  assert.equal(stateClass({ blocked: true }), "blocked");
+});

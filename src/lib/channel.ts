@@ -102,6 +102,26 @@ export async function readChannel(sb: Soroban, channel: string): Promise<Channel
   };
 }
 
+/**
+ * The address the factory will deploy for `from` and `salt`, computed the way
+ * channel-guard's `channel_address` view does: the factory hashes
+ * `DeploymentSaltPreimage(from, salt)` and deploys from its own address with
+ * that hash as the salt. Known before the open is sent, so Pepe can write the
+ * channel down first and find it again if the answer never comes back.
+ */
+export function channelAddress(factory: string, from: string, salt: Uint8Array, passphrase: string): string {
+  const preimage = xdr.ScVal.scvVec([new Address(from).toScVal(), xdr.ScVal.scvBytes(Buffer.from(salt))]);
+  const contractId = xdr.HashIdPreimage.envelopeTypeContractId(
+    new xdr.HashIdPreimageContractId({
+      networkId: hash(Buffer.from(passphrase)),
+      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+        new xdr.ContractIdPreimageFromAddress({ address: new Address(factory).toScAddress(), salt: hash(Buffer.from(preimage.toXdr())) }),
+      ),
+    }),
+  );
+  return StrKey.encodeContract(hash(Buffer.from(contractId.toXdr())));
+}
+
 export interface OpenParams {
   provider: string;
   amount: bigint;
@@ -110,11 +130,14 @@ export interface OpenParams {
   commitment: { publicHex: string };
   /** Defaults to the guard's configured factory and token. */
   token?: string;
+  /** 32 bytes that fix the channel's address (see `channelAddress`). Random if not given. */
+  salt?: Uint8Array;
 }
 
 /** Pepe opens a channel from its smart account; channel-guard checks it. */
 export async function openChannel(sb: Soroban, auth: SmartAccountAuth, p: OpenParams): Promise<{ channel: string; tx: TxResult }> {
-  const salt = randomBytes(32);
+  const salt = Buffer.from(p.salt ?? randomBytes(32));
+  if (salt.length !== 32) throw new Error("a channel salt is 32 bytes");
   const token = p.token ?? sb.dep.usdc;
   const tx = await sb.invoke(
     sb.dep.factory,

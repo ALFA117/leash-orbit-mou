@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, Networks, StrKey } from "@stellar/stellar-sdk";
-import { CommitmentSigner, commitmentBytes, verifyVoucher } from "../src/lib/channel.ts";
+import { CommitmentSigner, channelAddress, commitmentBytes, verifyVoucher } from "../src/lib/channel.ts";
 import { estimateTokens } from "../src/lib/llm.ts";
 
 const P = Networks.TESTNET;
@@ -59,4 +59,17 @@ test("token estimate is never zero for text and zero for nothing", () => {
   assert.equal(estimateTokens(""), 0);
   assert.equal(estimateTokens("a"), 1);
   assert.equal(estimateTokens("abcdefgh"), 2);
+});
+
+test("Pepe knows a channel's address before the open is sent", () => {
+  // Read from testnet: the open in tx c7d8da1854123f679307e6cd1c8f3c671b78715cb0b7651e1dc69765b8f53774
+  // (factory, Pepe's smart account and salt from its arguments) returned this channel.
+  const factory = "CAGHXBR44CYEZVJ3NWGDWDWVE5XV3BU3CKQEA2J2H46H2NTRWZHR6HN4";
+  const pepe = "CAER4IQ77MFMEAFTNLNFX5T3BOSOTJWGZVUFQ5K5TN6QQVBBHHY3EYWU";
+  const salt = Buffer.from("519b30a5303d59859186257a7a417af0ff1ddeefcf6df56e133d44edf9fe2461", "hex");
+  assert.equal(channelAddress(factory, pepe, salt, P), "CCO6AXQW24ERNTQLPJDEG6FDCRJQRAQUOJQH3M5XW2DQZDB6B7SFNDHD");
+  // Another salt, another network or another account: another address.
+  assert.notEqual(channelAddress(factory, pepe, Buffer.alloc(32), P), channelAddress(factory, pepe, salt, P));
+  assert.notEqual(channelAddress(factory, pepe, salt, Networks.PUBLIC), channelAddress(factory, pepe, salt, P));
+  assert.notEqual(channelAddress(factory, chanA, salt, P), channelAddress(factory, pepe, salt, P));
 });

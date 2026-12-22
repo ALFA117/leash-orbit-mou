@@ -786,9 +786,23 @@ $("reclaim").addEventListener("click", () => {
 });
 
 /* ---------- attacks ---------- */
-let attacks = [], results = {};
+let attacks = [], results = {}, runningAll = false;
+// "Not run" (the attack could not be tried, e.g. the channel was busy) proves nothing: it is neither blocked nor through.
+const ranResults = () => Object.values(results).filter((r) => !r.notRun);
+const stampFor = (r) => (r.notRun ? "Not run" : r.blocked ? `${icon("check")}Blocked` : `${icon("x")}Got through`);
+const stateClass = (r) => (r.notRun ? "" : r.blocked ? "blocked" : "leaked");
+// An answer streaming on Pepe's channel would make the provider refuse the attacks, so they wait for it.
+const streaming = () => $("send")?.getAttribute("aria-busy") === "true";
+function lockAttacks() {
+  const on = streaming();
+  document.querySelectorAll("button.atk").forEach((b) => { if (!b.classList.contains("running")) b.disabled = on; });
+  if (!runningAll) $("run-all").disabled = on;
+  if (on) setStatus($("atk-summary"), "The attacks wait while an answer streams.");
+  else if ($("atk-summary").textContent === "The attacks wait while an answer streams.") setStatus($("atk-summary"), "");
+}
+if (!STATIC && $("send")) new MutationObserver(lockAttacks).observe($("send"), { attributes: true, attributeFilter: ["aria-busy"] });
 function score() {
-  const done = Object.values(results);
+  const done = ranResults();
   $("score").textContent = done.length ? `${done.filter((r) => r.blocked).length} of ${done.length} blocked` : "";
   if (done.length) bump($("score"));
 }
@@ -797,26 +811,31 @@ async function runAttack(a) {
   el.classList.remove("blocked", "leaked"); el.classList.add("running");
   el.querySelector(".res").innerHTML = `${icon("loader")}<span>running on testnet…</span>`;
   let r;
-  try { r = await fetch("/api/attack/" + a.id, { method: "POST" }).then((x) => x.json()); }
-  catch (e) { r = { error: e.message }; }
+  try {
+    const x = await fetch("/api/attack/" + a.id, { method: "POST" });
+    r = await x.json();
+    // 409: an answer, another attack or a reclaim holds Pepe's channel. Nothing was tried.
+    if (x.status === 409) r = { notRun: true, blocked: false, by: "Not run: " + (r.error || "the channel is busy"), detail: r.error || "" };
+  } catch (e) { r = { error: e.message }; }
   el.classList.remove("running");
   const res = el.querySelector(".res"), stamp = el.querySelector(".stamp");
   if (r.error) {
     el.classList.add("leaked"); stamp.textContent = "Error";
     res.innerHTML = `${icon("alert")}<span></span>`; res.querySelector("span").textContent = r.error + " (tap to retry)";
   } else {
-    el.classList.add(r.blocked ? "blocked" : "leaked"); stamp.innerHTML = r.blocked ? `${icon("check")}Blocked` : `${icon("x")}Got through`;
-    res.innerHTML = "<span></span>"; res.querySelector("span").textContent = r.by;
+    const cls = stateClass(r); if (cls) el.classList.add(cls);
+    stamp.innerHTML = stampFor(r);
+    res.innerHTML = "<span></span>"; res.querySelector("span").textContent = r.notRun ? (r.by.startsWith("Not run") ? r.by : `Not run: ${r.detail} (tap to retry)`) : r.by;
     el.title = r.detail; results[a.id] = r;
   }
   go(stamp, { scale: [1.3, 1], opacity: [0, 1] }, { duration: 0.25, ease: "easeOut" });
-  el.disabled = false; score();
+  el.disabled = streaming(); score();
   return r;
 }
 function atkCard(a, tag) {
-  const ran = a.blocked !== undefined;
-  return `<li><${tag} class="atk${ran ? (a.blocked ? " blocked" : " leaked") : ""}" id="atk-${a.id}" ${tag === "button" ? 'type="button"' : ""}>
-    <b>${a.title}</b><span class="stamp">${ran ? (a.blocked ? `${icon("check")}Blocked` : `${icon("x")}Got through`) : "Try it"}</span>
+  const ran = a.blocked !== undefined, cls = ran ? stateClass(a) : "";
+  return `<li><${tag} class="atk${cls ? " " + cls : ""}" id="atk-${a.id}" ${tag === "button" ? 'type="button"' : ""}>
+    <b>${a.title}</b><span class="stamp">${ran ? stampFor(a) : "Try it"}</span>
     <span class="res"><span>${a.by ?? (a.who === "agent" ? "Signed by a rogue agent" : "Signed by a rogue provider")}</span></span></${tag}></li>`;
 }
 
@@ -887,11 +906,15 @@ if (!STATIC) fetch("/api/attacks").then((r) => { if (!r.ok) throw new Error(); r
 
 $("run-all").addEventListener("click", async () => {
   const b = $("run-all"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
+  runningAll = true;
   for (const [i, a] of attacks.entries()) { setStatus($("atk-summary"), `${i + 1} of ${attacks.length}…`); await runAttack(a); }
-  const held = Object.values(results).filter((r) => r.blocked).length, all = held === attacks.length;
-  setStatus($("atk-summary"), `${icon(all ? "check" : "alert")}<span>${all ? "All blocked" : "Some got through"}</span>`, !all);
-  toast(all ? `All ${attacks.length} attacks blocked on testnet.` : `${attacks.length - held} attack(s) got through.`, !all);
-  b.disabled = false; b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-play");
+  runningAll = false;
+  const ran = attacks.map((a) => results[a.id]).filter((r) => r && !r.notRun);
+  const held = ran.filter((r) => r.blocked).length, through = ran.length - held, notRun = attacks.length - ran.length, all = held === attacks.length;
+  const msg = all ? "All blocked" : through ? "Some got through" : `${notRun} not run: try them again`;
+  setStatus($("atk-summary"), `${icon(all ? "check" : "alert")}<span>${msg}</span>`, through > 0);
+  toast(all ? `All ${attacks.length} attacks blocked on testnet.` : through ? `${through} attack(s) got through.` : `${held} blocked, ${notRun} not run.`, through > 0);
+  b.disabled = streaming(); b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-play");
 });
 
 
