@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { DEFAULT_TARGET_FILE, PACKAGE_DIR, loadTarget, parseTarget, targetFromArgs } from "../src/target.ts";
+import { DEFAULT_TARGET_FILE, PACKAGE_DIR, loadTarget, parseTarget, resultFile, runFlags, targetFromArgs } from "../src/target.ts";
 
 const base = {
   channelGuard: "CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG",
@@ -51,4 +51,22 @@ test("--target and --params-version are read from argv", () => {
   assert.equal(t.paramsVersion, 6);
   assert.equal(t.channelGuard, base.channelGuard);
   assert.equal(targetFromArgs([], {}).file, DEFAULT_TARGET_FILE);
+});
+
+test("--out and --leave-open are read from argv", () => {
+  assert.deepEqual(runFlags([]), { leaveOpen: false });
+  assert.deepEqual(runFlags(["--target", "x.json", "--out", "r.json", "--leave-open"]), { out: "r.json", leaveOpen: true });
+});
+
+test("only a passing run on the default target replaces result-testnet.json", () => {
+  const started = "2026-12-22T04:33:36.871Z";
+  const v5 = loadTarget();
+  assert.equal(resultFile(v5, { leaveOpen: false }, true, started), join(PACKAGE_DIR, "result-testnet.json"));
+  // a failed or incomplete run never touches committed files
+  assert.equal(resultFile(v5, { leaveOpen: false }, false, started), join(PACKAGE_DIR, "data", "result-incomplete-2026-12-22T04-33-36-871Z.json"));
+  assert.equal(resultFile(v5, { out: "elsewhere.json", leaveOpen: false }, false, started).startsWith(join(PACKAGE_DIR, "data")), true);
+  // another target gets its own file
+  const v6 = { ...v5, file: join(PACKAGE_DIR, "targets", "my-v6.json"), paramsVersion: 6 as const };
+  assert.equal(resultFile(v6, { leaveOpen: false }, true, started), join(PACKAGE_DIR, "result-testnet.my-v6.json"));
+  assert.equal(resultFile(v6, { out: "/tmp/x.json", leaveOpen: false }, true, started), "/tmp/x.json");
 });

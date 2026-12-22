@@ -6,7 +6,7 @@
  * deployments/*.json file plus `--params-version 6`.
  */
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StrKey } from "@stellar/stellar-sdk";
 
@@ -102,4 +102,40 @@ export function targetFromArgs(argv: string[], env: NodeJS.ProcessEnv = process.
     }
   }
   return loadTarget(file, version);
+}
+
+export interface RunFlags {
+  /** `--out <file>`: where a passing run writes its public result. */
+  out?: string;
+  /** `--leave-open`: stop after the channel is opened (to try `pnpm run recover`). */
+  leaveOpen: boolean;
+}
+
+export function runFlags(argv: string[]): RunFlags {
+  const flags: RunFlags = { leaveOpen: false };
+  for (let i = 0; i < argv.length; i++) {
+    const next = argv[i + 1];
+    if (argv[i] === "--out" && next) {
+      flags.out = next;
+      i++;
+    } else if (argv[i] === "--leave-open") {
+      flags.leaveOpen = true;
+    }
+  }
+  return flags;
+}
+
+/**
+ * Where the run's public result goes. Only a passing, complete run on the
+ * default v5 target replaces the committed result-testnet.json. A run on another
+ * target gets its own file next to it (result-testnet.<target name>.json), and a
+ * failed or incomplete run goes to data/ (gitignored), so it can never replace
+ * committed evidence. `--out` overrides the passing case only.
+ */
+export function resultFile(target: GuardTarget, flags: RunFlags, passed: boolean, startedAt: string): string {
+  if (!passed) return join(PACKAGE_DIR, "data", `result-incomplete-${startedAt.replace(/[:.]/g, "-")}.json`);
+  if (flags.out) return resolve(flags.out);
+  if (resolve(target.file) === DEFAULT_TARGET_FILE) return join(PACKAGE_DIR, "result-testnet.json");
+  const name = basename(target.file).replace(/\.json$/i, "").replace(/[^A-Za-z0-9._-]/g, "_");
+  return join(PACKAGE_DIR, `result-testnet.${name}.json`);
 }
