@@ -39,10 +39,14 @@ test("control: a wrong agent key fails in the account, never in the guard", { sk
   const sim = await simulateEnforcing((await leashedTransfer(wrong, merchant, amount)).transaction);
   assert.equal(sim.ok, false);
   assert.ok(!sim.errors.some((e) => e.contract === leash.guard), `guard should not be reached: ${JSON.stringify(sim.errors)}`);
+  // OpenZeppelin stellar-accounts 0.8: UnauthorizedSigner = 3016.
+  assert.deepEqual(sim.errors[0], { contract: leash.account, code: 3016 });
 });
 
 test("control: the right key on the owner's rule (0) fails in the account, never in the guard", { skip: offline, timeout: 90_000 }, async () => {
   const sim = await simulateEnforcing((await leashedTransfer({ ...leash, ruleId: 0 }, merchant, amount)).transaction);
   assert.equal(sim.ok, false);
   assert.ok(!sim.errors.some((e) => e.contract === leash.guard), `guard should not be reached: ${JSON.stringify(sim.errors)}`);
+  // OpenZeppelin stellar-accounts 0.8: UnvalidatedContext = 3002.
+  assert.deepEqual(sim.errors[0], { contract: leash.account, code: 3002 });
 });
