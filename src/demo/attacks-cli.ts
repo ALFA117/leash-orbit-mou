@@ -5,6 +5,7 @@ import { ATTACKS } from "./attacks.ts";
 
 const a = loadActors();
 const pepe = new Pepe(a);
+await pepe.reconcile(undefined, (s) => console.log(`· ${s}`));
 const c = await pepe.ensureChannel(5_000_000n, undefined, (s) => console.log(`· ${s}`));
 const ctx = { channel: c.channel, providerUrl: process.env.PROVIDER_URL ?? "ws://localhost:8787" };
 let held = 0;

@@ -17,6 +17,8 @@ const url = process.env.PROVIDER_URL ?? "ws://localhost:8787";
 const deposit = BigInt(Math.round(Number(process.env.DEPOSIT_USDC ?? 0.5) * 1e7));
 const a = loadAgent();
 const pepe = new Pepe(a);
+// Settles opens whose answer was lost before a restart (network errors leave them for later).
+await pepe.reconcile(undefined, (s) => console.log(`· ${s}`)).catch((e: unknown) => console.log(`· could not check pending channels: ${(e as Error).message}`));
 
 createGateway({
   apiKey: process.env.LEASH_GATEWAY_KEY || undefined,
