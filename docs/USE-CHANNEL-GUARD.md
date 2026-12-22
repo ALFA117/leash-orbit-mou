@@ -6,7 +6,7 @@ It knows nothing about Pepe or AI. One deployed contract serves many accounts: b
 
 > Not audited, and tested on testnet only. Do not use it with real money yet.
 
-This guide describes **channel-guard v6** and **pepe-account v6**. The testnet contracts in [`deployments/testnet.json`](../deployments/testnet.json) are still v5 until v6 is deployed: v5 has no direct payments, no `set_terms`, `set_merchants`, `channel_info` or `assert_settled`, and its install parameters have no `merchants` or `max_payment`.
+This guide describes **channel-guard v6** and **pepe-account v6**, the versions in [`deployments/testnet.json`](../deployments/testnet.json) since 2026-12-22. The v5 contracts are listed in [`deployments/testnet.v5.json`](../deployments/testnet.v5.json): v5 has no direct payments, no `set_terms`, `set_merchants`, `channel_info` or `assert_settled`, and its install parameters have no `merchants` or `max_payment`.
 
 ## 1. Deploy it
 
