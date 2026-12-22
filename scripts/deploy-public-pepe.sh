@@ -28,6 +28,11 @@ curl -fsS "https://horizon-testnet.stellar.org/accounts/$SIM_SOURCE" >/dev/null 
   { echo "simulation source $SIM_SOURCE (the provider in $D) is not a funded testnet account" >&2; exit 1; }
 DAILY_LIMIT=${DAILY_LIMIT:-5000000}    # 0.5 USDC
 MAX_WAIT=${MAX_WAIT:-120}
+# Direct payments (channel-guard v6): addresses the agent may pay with a plain token transfer, comma-separated,
+# and the largest single payment. MAX_PAYMENT=0 keeps direct payments off; it must not exceed DAILY_LIMIT.
+MERCHANTS=${MERCHANTS:-}
+MAX_PAYMENT=${MAX_PAYMENT:-0}
+MERCHANTS_JSON=$(node -e 'const l=(process.argv[1]||"").split(",").map(s=>s.trim()).filter(Boolean);console.log(JSON.stringify(l))' "$MERCHANTS")
 FUND_USDC=${FUND_USDC:-10000000000}    # 1,000 USDC, so large amounts reach channel-guard instead of a balance error
 TTL_LEDGERS=1036800                    # 60 days at 5 s a ledger; testnet gives a new contract about 7
 
@@ -50,7 +55,7 @@ ACCOUNT=$(stellar contract deploy --wasm $W/pepe_account.wasm --source lom-deplo
   --owners "[{\"External\":[\"$VERIFIER\",\"$OWNER_PK\"]}]" \
   --agent "{\"External\":[\"$VERIFIER\",\"$AGENT_PK\"]}" \
   --guard "$GUARD" \
-  --guard_params "{\"factory\":\"$FACTORY\",\"token\":\"$USDC\",\"providers\":[\"$P1\",\"$P2\"],\"commitment_key\":\"$VOUCHER_PK\",\"daily_limit\":\"$DAILY_LIMIT\",\"max_refund_wait\":$MAX_WAIT}")
+  --guard_params "{\"factory\":\"$FACTORY\",\"token\":\"$USDC\",\"providers\":[\"$P1\",\"$P2\"],\"commitment_key\":\"$VOUCHER_PK\",\"daily_limit\":\"$DAILY_LIMIT\",\"max_refund_wait\":$MAX_WAIT,\"merchants\":$MERCHANTS_JSON,\"max_payment\":\"$MAX_PAYMENT\"}")
 echo "public Pepe account $ACCOUNT"
 
 stellar contract invoke --id "$USDC" --source lom-funder --network $NET -- transfer \
@@ -87,6 +92,8 @@ cat > deployments/public-pepe.json <<JSON
   "providers": ["$P1", "$P2"],
   "dailyLimit": "$DAILY_LIMIT",
   "maxRefundWait": $MAX_WAIT,
+  "merchants": $MERCHANTS_JSON,
+  "maxPayment": "$MAX_PAYMENT",
   "funded": "$FUND_USDC"
 }
 JSON

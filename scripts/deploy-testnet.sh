@@ -27,7 +27,12 @@ USDC_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
 USDC_ASSET="USDC:$USDC_ISSUER"
 USDC=$(stellar contract id asset --asset "$USDC_ASSET" --network $NET)
 DAILY_LIMIT=${DAILY_LIMIT:-50000000}     # 5 USDC (7 decimals)
-MAX_WAIT=${MAX_WAIT:-120}                # ledgers (~10 min)
+MAX_WAIT=${MAX_WAIT:-120}
+# Direct payments (channel-guard v6): addresses the agent may pay with a plain token transfer, comma-separated,
+# and the largest single payment. MAX_PAYMENT=0 keeps direct payments off; it must not exceed DAILY_LIMIT.
+MERCHANTS=${MERCHANTS:-}
+MAX_PAYMENT=${MAX_PAYMENT:-0}
+MERCHANTS_JSON=$(node -e 'const l=(process.argv[1]||"").split(",").map(s=>s.trim()).filter(Boolean);console.log(JSON.stringify(l))' "$MERCHANTS")                # ledgers (~10 min)
 FUND_USDC=${FUND_USDC:-100000000}        # 10 USDC into Pepe's smart account
 
 # A failed step says which one, and shows the CLI's own error instead of hiding it.
@@ -158,7 +163,7 @@ ACCOUNT=$(send "deploy Pepe's smart account" stellar contract deploy --wasm $W/p
   --owners "[{\"External\":[\"$VERIFIER\",\"$OWNER_PK\"]}]" \
   --agent "{\"External\":[\"$VERIFIER\",\"$AGENT_PK\"]}" \
   --guard "$GUARD" \
-  --guard_params "{\"factory\":\"$FACTORY\",\"token\":\"$USDC\",\"providers\":[\"$PROVIDER\"],\"commitment_key\":\"$VOUCHER_PK\",\"daily_limit\":\"$DAILY_LIMIT\",\"max_refund_wait\":$MAX_WAIT}")
+  --guard_params "{\"factory\":\"$FACTORY\",\"token\":\"$USDC\",\"providers\":[\"$PROVIDER\"],\"commitment_key\":\"$VOUCHER_PK\",\"daily_limit\":\"$DAILY_LIMIT\",\"max_refund_wait\":$MAX_WAIT,\"merchants\":$MERCHANTS_JSON,\"max_payment\":\"$MAX_PAYMENT\"}")
 echo "account $ACCOUNT"
 
 say "Fund the smart account with USDC"
@@ -199,7 +204,9 @@ cat > deployments/testnet.json <<EOF
   "agentPublicKey": "$AGENT_PK",
   "commitmentPublicKey": "$VOUCHER_PK",
   "dailyLimit": "$DAILY_LIMIT",
-  "maxRefundWait": $MAX_WAIT
+  "maxRefundWait": $MAX_WAIT,
+  "merchants": $MERCHANTS_JSON,
+  "maxPayment": "$MAX_PAYMENT"
 }
 EOF
 umask 077
