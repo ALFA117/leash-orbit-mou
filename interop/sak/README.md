@@ -30,7 +30,7 @@ What is not stock SAK, and why:
 
 ```bash
 cd interop/sak
-pnpm install --ignore-workspace
+pnpm install --ignore-workspace --allow-build esbuild   # or plain `pnpm install`: this folder's own pnpm-workspace.yaml approves esbuild
 pnpm run demo        # about 2 minutes, a minute of it the 12-ledger refund wait
 pnpm run check       # typecheck + offline tests
 ```
