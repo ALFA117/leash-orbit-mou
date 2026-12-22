@@ -25,12 +25,14 @@ import { decodePaymentRequiredHeader } from "@x402/core/http";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import {
-  DEFAULT_MAX_FEE_STROOPS,
   FACILITATOR_PORT,
+  MAX_FEE_STROOPS,
   NETWORK,
   PAID_ROUTE,
   PKG_DIR,
+  COMMITTED_RESULT_FILE,
   PUBLIC_FACILITATOR,
+  RESULT_FILE,
   RPC_URL,
   SELLER_PORT,
   expertTx,
@@ -80,8 +82,8 @@ export interface FeeMeasure {
   why?: string;
 }
 
-/** Fee check of the facilitator: resource fee + inclusion fee must stay under the ceiling. */
-export function feeMeasure(sim: EnforcingSimulation, ceiling = DEFAULT_MAX_FEE_STROOPS, inclusion = DEFAULT_INCLUSION_FEE_STROOPS): FeeMeasure {
+/** Fee check of the facilitator: resource fee + inclusion fee must stay under the ceiling (default: the local facilitator's, X402_MAX_FEE_STROOPS). */
+export function feeMeasure(sim: EnforcingSimulation, ceiling = MAX_FEE_STROOPS, inclusion = DEFAULT_INCLUSION_FEE_STROOPS): FeeMeasure {
   if (!sim.ok || sim.minResourceFee === undefined) {
     return {
       measured: false,
@@ -145,7 +147,7 @@ export async function payLeashed(file = leashFile()) {
 
   const servers: Server[] = [];
   try {
-    const lf = createLocalFacilitator({ secret: keys.facilitator.secret, log: say });
+    const lf = createLocalFacilitator({ secret: keys.facilitator.secret, maxTransactionFeeStroops: MAX_FEE_STROOPS, log: say });
     servers.push(await listen(lf.app, local.port));
     say(`local facilitator up on ${facilitatorUrl(local)}, maxTransactionFeeStroops ${lf.maxTransactionFeeStroops}`);
     servers.push(await listen(createSeller({ payTo: merchant, facilitatorUrl: facilitatorUrl(choice), log: say, ...(leash.price ? { priceUnits: BigInt(leash.price) } : {}) }), SELLER_PORT));
@@ -208,8 +210,8 @@ export async function payLeashed(file = leashFile()) {
     else say(`simulation failed: ${sim.error}; contract errors (innermost first): ${JSON.stringify(sim.errors)}`);
     say(verdict.byGuard ? `refused by channel-guard ${leash.guard}: ${describeCode(verdict.code)}` : `not a channel-guard refusal (${describeCode(verdict.code)})`);
 
-    const fee = feeMeasure(sim);
-    say(fee.measured ? `resource fee ${fee.minResourceFeeStroops} + inclusion ${fee.inclusionFeeStroops} = ${fee.totalStroops} stroops vs ceiling ${fee.ceilingStroops}` : `fee: not measurable here, ${fee.why}`);
+    const fee = feeMeasure(sim, lf.maxTransactionFeeStroops);
+    say(fee.measured ? `resource fee ${fee.minResourceFeeStroops} + inclusion ${fee.inclusionFeeStroops} = ${fee.totalStroops} stroops vs the local facilitator's ceiling ${fee.ceilingStroops}` : `fee: not measurable here, ${fee.why}`);
 
     let horizon: { successful: boolean; ledger: number; fee_charged_stroops: number } | undefined;
     if (flow.settled && flow.settlement) {
@@ -237,6 +239,7 @@ export async function payLeashed(file = leashFile()) {
       fee,
       ...(horizon && flow.settlement ? { settlement: { transaction: flow.settlement.transaction, explorer: expertTx(flow.settlement.transaction), horizon } } : {}),
     });
+    console.log(`Run recorded in ${RESULT_FILE}${RESULT_FILE === COMMITTED_RESULT_FILE ? " (the committed record)" : " (set X402_RECORD=1 to update the committed result-testnet.json)"}`);
     if (!check.ok) process.exitCode = 1;
     return { flow, verifies, sim, verdict, fee, check };
   } finally {

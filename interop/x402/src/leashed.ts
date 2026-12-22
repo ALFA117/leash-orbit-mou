@@ -33,7 +33,11 @@ export interface LeashConfig {
   agentKeyFile: string;
   /** Token contract; default testnet USDC. */
   usdc?: string;
-  /** Merchant to pay (G...). Default: this package's fresh merchant from data/keys.json. */
+  /**
+   * Merchant to pay (G... with a USDC trustline). Required when `expect.outcome` is
+   * "settled": the merchant must be the one the guard approved, and data/keys.json
+   * (the default, gitignored) holds a different fresh merchant on every machine.
+   */
   merchant?: string;
   /** Price of the seller's route in USDC base units (7 decimals), as a string. Default "100000" (0.01 USDC). */
   price?: string;
@@ -56,6 +60,10 @@ export function loadLeash(file: string): Leash {
   }
   if (!Number.isInteger(cfg.ruleId)) throw new Error(`${path}: ruleId must be an integer`);
   if (!cfg.account.startsWith("C")) throw new Error(`${path}: account must be a contract (C...) address`);
+  if (cfg.merchant !== undefined && !/^G[A-Z2-7]{55}$/.test(cfg.merchant)) throw new Error(`${path}: merchant must be a G... account address`);
+  if (cfg.expect?.outcome === "settled" && !cfg.merchant) {
+    throw new Error(`${path}: expect.outcome "settled" needs an explicit merchant (the one the guard approved); the default merchant in data/keys.json differs on every machine`);
+  }
   if (cfg.price !== undefined && !/^[1-9][0-9]*$/.test(cfg.price)) throw new Error(`${path}: price must be a positive integer string (USDC base units)`);
   const keyFile = resolve(dirname(path), cfg.agentKeyFile);
   const secretHex = readAgentKey(keyFile);

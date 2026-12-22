@@ -1,15 +1,24 @@
-/** result-testnet.json: public data only (addresses, hashes, fees, errors). Never a secret. */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+/**
+ * Run records: public data only (addresses, hashes, fees, errors). Never a secret.
+ * Written to RESULT_FILE (see config.ts): data/result-testnet.json by default, the
+ * committed result-testnet.json only with X402_RECORD=1.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { RESULT_FILE } from "./config.ts";
 
 const SECRET = /\bS[A-Z2-7]{55}\b/;
 
+export const RESULT_NOTE =
+  "Stellar testnet only. Test money. Settlement hashes were looked up on Horizon testnet by the script that recorded them; setup hashes (friendbot, trustlines, DEX swap) are the hashes Horizon or friendbot returned on submit.";
+
 export function recordResult(section: string, data: unknown, file = RESULT_FILE): void {
   const all = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : {};
-  all.note ??= "Stellar testnet only. Test money. Every hash was confirmed on Horizon testnet by the script that wrote it.";
+  all.note = RESULT_NOTE;
   all[section] = data;
   const text = `${JSON.stringify(all, null, 2)}\n`;
-  if (SECRET.test(text)) throw new Error("refusing to write a Stellar secret key into result-testnet.json");
+  if (SECRET.test(text)) throw new Error(`refusing to write a Stellar secret key into ${file}`);
+  mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
 }
 

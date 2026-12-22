@@ -10,7 +10,7 @@ import { x402Facilitator } from "@x402/core/facilitator";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import { createEd25519Signer } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/facilitator";
-import { DEFAULT_MAX_FEE_STROOPS, FACILITATOR_PORT, NETWORK, RPC_URL, isMain } from "./config.ts";
+import { FACILITATOR_PORT, MAX_FEE_STROOPS, NETWORK, RPC_URL, isMain } from "./config.ts";
 import { listen } from "./http.ts";
 
 export const LOCAL_LABEL = "local facilitator";
@@ -18,13 +18,14 @@ export const LOCAL_LABEL = "local facilitator";
 export interface LocalFacilitatorOptions {
   /** Secret (S...) of the facilitator's own G account, which pays the network fees. */
   secret: string;
+  /** Default: X402_MAX_FEE_STROOPS, or 50000 (the @x402/stellar 2.34.0 default). */
   maxTransactionFeeStroops?: number;
   /** Called with every verify and settle result, for logs. */
   log?: (line: string) => void;
 }
 
 export function createLocalFacilitator(opts: LocalFacilitatorOptions) {
-  const maxTransactionFeeStroops = opts.maxTransactionFeeStroops ?? DEFAULT_MAX_FEE_STROOPS;
+  const maxTransactionFeeStroops = opts.maxTransactionFeeStroops ?? MAX_FEE_STROOPS;
   const signer = createEd25519Signer(opts.secret, NETWORK);
   const scheme = new ExactStellarScheme([signer], { rpcConfig: { url: RPC_URL }, maxTransactionFeeStroops });
   const facilitator = new x402Facilitator().register(NETWORK, scheme);
@@ -60,8 +61,7 @@ if (isMain(import.meta.url)) {
   const { loadOrCreateKeys, fundWithFriendbot } = await import("./wallet.ts");
   const keys = loadOrCreateKeys(["facilitator"]);
   await fundWithFriendbot(keys.facilitator.publicKey);
-  const max = Number(process.env.X402_MAX_FEE_STROOPS || DEFAULT_MAX_FEE_STROOPS);
-  const f = createLocalFacilitator({ secret: keys.facilitator.secret, maxTransactionFeeStroops: max });
+  const f = createLocalFacilitator({ secret: keys.facilitator.secret });
   await listen(f.app, FACILITATOR_PORT);
-  console.log(`${LOCAL_LABEL} on http://127.0.0.1:${FACILITATOR_PORT} (stellar:testnet), fee payer ${f.address}, maxTransactionFeeStroops ${max}`);
+  console.log(`${LOCAL_LABEL} on http://127.0.0.1:${FACILITATOR_PORT} (stellar:testnet), fee payer ${f.address}, maxTransactionFeeStroops ${f.maxTransactionFeeStroops}`);
 }

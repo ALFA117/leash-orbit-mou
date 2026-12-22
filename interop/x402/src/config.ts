@@ -7,7 +7,20 @@ export const REPO_ROOT = join(PKG_DIR, "..", "..");
 /** Fresh keys of this package (merchant, G client, local facilitator). Gitignored. */
 export const DATA_DIR = process.env.X402_DATA_DIR || join(PKG_DIR, "data");
 export const KEYS_FILE = join(DATA_DIR, "keys.json");
-export const RESULT_FILE = join(PKG_DIR, "result-testnet.json");
+/** The committed record of the testnet runs (public data only). Scripts update it only with X402_RECORD=1. */
+export const COMMITTED_RESULT_FILE = join(PKG_DIR, "result-testnet.json");
+
+/**
+ * Where a run writes its record. X402_RESULT_FILE wins; X402_RECORD=1 updates the
+ * committed result-testnet.json; otherwise data/result-testnet.json (gitignored), so a
+ * run in a fresh clone never rewrites the committed evidence.
+ */
+export function resultFile(env: NodeJS.ProcessEnv = process.env, dataDir = DATA_DIR): string {
+  if (env.X402_RESULT_FILE) return env.X402_RESULT_FILE;
+  if (env.X402_RECORD === "1") return COMMITTED_RESULT_FILE;
+  return join(dataDir, "result-testnet.json");
+}
+export const RESULT_FILE = resultFile();
 
 export const NETWORK = "stellar:testnet" as const;
 export const PASSPHRASE = "Test SDF Network ; September 2015";
@@ -27,6 +40,14 @@ export const PAID_ROUTE = "/x402/summary";
 export const PUBLIC_FACILITATOR = "https://www.x402.org/facilitator";
 /** Default ceiling of @x402/stellar 2.34.0's exact facilitator (resource fee + inclusion fee). */
 export const DEFAULT_MAX_FEE_STROOPS = 50_000;
+
+/** Fee ceiling of the local facilitator: X402_MAX_FEE_STROOPS (a positive integer), default 50000. */
+export function maxFeeStroops(value = process.env.X402_MAX_FEE_STROOPS): number {
+  if (value === undefined || value === "") return DEFAULT_MAX_FEE_STROOPS;
+  if (!/^[1-9][0-9]*$/.test(value)) throw new Error(`X402_MAX_FEE_STROOPS must be a positive integer, not ${value}`);
+  return Number(value);
+}
+export const MAX_FEE_STROOPS = maxFeeStroops();
 
 export const SELLER_PORT = Number(process.env.X402_SELLER_PORT || 9142);
 export const FACILITATOR_PORT = Number(process.env.X402_FACILITATOR_PORT || 9143);

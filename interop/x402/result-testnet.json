@@ -1,5 +1,5 @@
 {
-  "note": "Stellar testnet only. Test money. Every hash was confirmed on Horizon testnet by the script that wrote it.",
+  "note": "Stellar testnet only. Test money. Settlement hashes were looked up on Horizon testnet by the script that recorded them; setup hashes (friendbot, trustlines, DEX swap) are the hashes Horizon or friendbot returned on submit.",
   "gateA": {
     "date": "2026-12-22T04:28:07Z",
     "settled": true,

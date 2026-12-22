@@ -12,7 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Keypair } from "@stellar/stellar-sdk";
-import { RESULT_FILE } from "../src/config.ts";
+import { COMMITTED_RESULT_FILE } from "../src/config.ts";
 import { guardVerdict } from "../src/guard-codes.ts";
 import { leashedTransfer, loadLeash, simulateEnforcing } from "../src/leashed.ts";
 import { DEFAULT_LEASH } from "../src/pay-leashed.ts";
@@ -21,7 +21,7 @@ const offline = process.env.X402_OFFLINE === "1";
 const leash = loadLeash(DEFAULT_LEASH);
 // The recipient needs a USDC trustline, or the recording simulation stops in the token (#13).
 // This is the testnet merchant of gate A, recorded in result-testnet.json.
-const merchant = (JSON.parse(readFileSync(RESULT_FILE, "utf8")) as { gateA: { merchant: string } }).gateA.merchant;
+const merchant = (JSON.parse(readFileSync(COMMITTED_RESULT_FILE, "utf8")) as { gateA: { merchant: string } }).gateA.merchant;
 const amount = 100_000n;
 
 test("public Pepe v5: the x402 transfer is refused by channel-guard with #4110", { skip: offline, timeout: 90_000 }, async () => {

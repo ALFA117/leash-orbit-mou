@@ -4,8 +4,24 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Address, Keypair, Networks, StrKey, hash, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
-import { DEFAULT_MAX_FEE_STROOPS, PUBLIC_FACILITATOR, checkPort, facilitatorChoice, facilitatorLabel, redact } from "../src/config.ts";
+import { Address, Asset, Keypair, Networks, StrKey, hash, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
+import {
+  COMMITTED_RESULT_FILE,
+  DATA_DIR,
+  DEFAULT_MAX_FEE_STROOPS,
+  MAX_FEE_STROOPS,
+  PKG_DIR,
+  PUBLIC_FACILITATOR,
+  USDC_CODE,
+  USDC_ISSUER,
+  USDC_SAC,
+  checkPort,
+  facilitatorChoice,
+  facilitatorLabel,
+  maxFeeStroops,
+  redact,
+  resultFile,
+} from "../src/config.ts";
 import { GUARD_CODES, codesInText, contractErrors, describeCode, guardVerdict } from "../src/guard-codes.ts";
 import { entryAddress, leashedAuthorizeEntry, leashedSigner, loadLeash } from "../src/leashed.ts";
 import { DEFAULT_LEASH, feeMeasure, leashFile, matchesExpectation } from "../src/pay-leashed.ts";
@@ -195,7 +211,8 @@ test("leashed authorizeEntry refuses an entry for another address; the signer is
 test("fee measure and expectations (v5 refusal, v6 outcomes)", () => {
   const notMeasured = feeMeasure({ ok: false, errors: [{ contract: GUARD, code: 4110 }] });
   assert.equal(notMeasured.measured, false);
-  assert.equal(notMeasured.ceilingStroops, DEFAULT_MAX_FEE_STROOPS);
+  assert.equal(notMeasured.ceilingStroops, MAX_FEE_STROOPS);
+  assert.equal(feeMeasure({ ok: true, errors: [], minResourceFee: 60000 }, 100_000).underCeiling, true);
   const m = feeMeasure({ ok: true, errors: [], minResourceFee: 60000 });
   assert.deepEqual([m.totalStroops, m.underCeiling], [60100, false]);
   assert.equal(feeMeasure({ ok: true, errors: [], minResourceFee: 20000 }).underCeiling, true);
@@ -222,4 +239,34 @@ test("a new gate A run keeps the earlier settled runs", () => {
   assert.deepEqual(earlierRuns("gateA", file).map((r) => r.transaction), ["t2", "t1"]);
   recordResult("gateA", { settled: false, earlierRuns: earlierRuns("gateA", file) }, file);
   assert.deepEqual(earlierRuns("gateA", file).map((r) => r.transaction), ["t2", "t1"]);
+});
+
+test("USDC_SAC is the Stellar Asset Contract of USDC:GBBD47IF... on testnet", () => {
+  assert.equal(new Asset(USDC_CODE, USDC_ISSUER).contractId(Networks.TESTNET), USDC_SAC);
+});
+
+test("X402_MAX_FEE_STROOPS sets the local facilitator's ceiling", () => {
+  assert.equal(maxFeeStroops(undefined), DEFAULT_MAX_FEE_STROOPS);
+  assert.equal(maxFeeStroops(""), DEFAULT_MAX_FEE_STROOPS);
+  assert.equal(maxFeeStroops("100000"), 100_000);
+  assert.throws(() => maxFeeStroops("1e5"), /positive integer/);
+  assert.throws(() => maxFeeStroops("0"), /positive integer/);
+});
+
+test("runs write to data/ by default; the committed record only on request", () => {
+  assert.equal(COMMITTED_RESULT_FILE, join(PKG_DIR, "result-testnet.json"));
+  assert.equal(resultFile({}, "/d"), join("/d", "result-testnet.json"));
+  assert.equal(resultFile({ X402_RECORD: "1" }, "/d"), COMMITTED_RESULT_FILE);
+  assert.equal(resultFile({ X402_RECORD: "1", X402_RESULT_FILE: "/x.json" }, "/d"), "/x.json");
+  assert.notEqual(resultFile({}), COMMITTED_RESULT_FILE);
+  assert.equal(resultFile({}), join(DATA_DIR, "result-testnet.json"));
+});
+
+test("leash file: a settled expectation needs an explicit approved merchant", () => {
+  const merchant = Keypair.random().publicKey();
+  assert.throws(() => loadLeash(tempLeash({ expect: { outcome: "settled" } }).file), /explicit merchant/);
+  assert.equal(loadLeash(tempLeash({ expect: { outcome: "settled" }, merchant }).file).merchant, merchant);
+  assert.throws(() => loadLeash(tempLeash({ merchant: "not-an-address" }).file), /merchant/);
+  // A refusal does not depend on which merchant is paid on v5, so it may use the default.
+  assert.equal(loadLeash(tempLeash({ expect: { outcome: "refused", code: 4110, name: "UnexpectedTransfer" } }).file).merchant, undefined);
 });

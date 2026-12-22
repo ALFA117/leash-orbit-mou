@@ -12,10 +12,13 @@ import { decodePaymentResponseHeader, wrapFetchWithPayment, x402Client } from "@
 import { createEd25519Signer } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import {
+  COMMITTED_RESULT_FILE,
   DEFAULT_MAX_FEE_STROOPS,
   FACILITATOR_PORT,
+  MAX_FEE_STROOPS,
   NETWORK,
   PAID_ROUTE,
+  RESULT_FILE,
   RPC_URL,
   SELLER_PORT,
   expertTx,
@@ -52,7 +55,7 @@ async function attempt(choice: FacilitatorChoice): Promise<Attempt> {
   const servers: Server[] = [];
   try {
     if (choice.kind === "local") {
-      const f = createLocalFacilitator({ secret: keys.facilitator.secret, log: say });
+      const f = createLocalFacilitator({ secret: keys.facilitator.secret, maxTransactionFeeStroops: MAX_FEE_STROOPS, log: say });
       servers.push(await listen(f.app, choice.port));
       say(`local facilitator up on ${facilitatorUrl(choice)}, fee payer ${f.address}, maxTransactionFeeStroops ${f.maxTransactionFeeStroops}`);
     }
@@ -133,13 +136,17 @@ export async function gateA() {
     transaction: hash,
     explorer: expertTx(hash),
     horizon: { successful: onChain.successful, ledger: onChain.ledger, fee_charged_stroops: Number(onChain.fee_charged), fee_source: onChain.fee_account ?? onChain.source_account },
-    facilitatorFeeCeilingStroops: { value: DEFAULT_MAX_FEE_STROOPS, source: "default of @x402/stellar 2.34.0 ExactStellarScheme (facilitator); the public facilitator does not publish its own setting" },
+    facilitatorFeeCeilingStroops:
+      won.facilitator.startsWith("local")
+        ? { value: MAX_FEE_STROOPS, source: "local facilitator's maxTransactionFeeStroops (X402_MAX_FEE_STROOPS, default 50000)" }
+        : { value: DEFAULT_MAX_FEE_STROOPS, source: "default of @x402/stellar 2.34.0 ExactStellarScheme (facilitator); the public facilitator does not publish its own setting" },
     merchantUsdc: { before: before.usdc, after: after.usdc },
     paidResponse: won.body,
     attempts: attempts.map(({ log: _log, ...a }) => ({ ...a, body: a.ok ? "(see paidResponse)" : a.body })),
     setupTransactions: setupTxs,
     earlierRuns: earlierRuns(section),
   });
+  console.log(`Run recorded in ${RESULT_FILE}${RESULT_FILE === COMMITTED_RESULT_FILE ? " (the committed record)" : " (set X402_RECORD=1 to update the committed result-testnet.json)"}`);
   return { hash, onChain };
 }
 
