@@ -3,26 +3,22 @@
  *
  *   pnpm run demo                                   # channel-guard v5 (targets/v5-testnet.json)
  *   pnpm run demo -- --target targets/my-v6.json    # another deployment
+ *   pnpm run demo -- --out result-mine.json         # where a passing run writes its result
+ *   pnpm run demo -- --leave-open                   # stop with the channel open (try `pnpm run recover`)
  *
- * Every key is fresh. Secrets go to data/ (gitignored); public results go to
- * result-testnet.json.
+ * Every key is fresh. Secrets and the run's progress go to data/ (gitignored).
+ * A passing run on the default target writes result-testnet.json; see
+ * resultFile in src/target.ts for the other cases.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { randomBytes } from "node:crypto";
-import {
-  Address,
-  Keypair,
-  Operation,
-  TransactionBuilder,
-  contract,
-  nativeToScVal,
-  rpc,
-  scValToNative,
-  xdr,
-} from "@stellar/stellar-sdk";
-import type { SelectedSigner, SmartAccountKit } from "smart-account-kit";
-import { PACKAGE_DIR, targetFromArgs, type GuardTarget } from "./src/target.ts";
+import { Address, Keypair, Operation, TransactionBuilder, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { PACKAGE_DIR, resultFile, runFlags, targetFromArgs, type GuardTarget } from "./src/target.ts";
+import { expectedDirectTransferCode, merchantOverLimitCheck, verdict, type Verdict } from "./src/expect.ts";
+import { buildCall, sakSubmit } from "./src/submit.ts";
+import { recoverChannel, tokenBalance, type RecoverContext } from "./src/recover.ts";
+import { writeRunState, type RunState } from "./src/state.ts";
 import { guardParamsScVal } from "./src/guard-params.ts";
 import {
   contractErrors,
@@ -33,18 +29,15 @@ import {
   horizonSuccessful,
   invokeAsSource,
   readContract,
-  sleep,
   usdc,
-  waitForTx,
 } from "./src/chain.ts";
-import { addUsdcTrustline, friendbot, trustlineAndBuyUsdc, usdcAsset, USDC_ISSUER_TESTNET } from "./src/funding.ts";
+import { addUsdcTrustline, friendbot, trustlineAndBuyExactUsdc, usdcAsset, USDC_ISSUER_TESTNET } from "./src/funding.ts";
 import {
   SAK_TESTNET,
   attachWallet,
   createKit,
   deployWallet,
   ed25519ContractSigner,
-  sameRuleForEveryContext,
   selectedEd25519,
   signEntryAsRule,
 } from "./src/kit.ts";
@@ -55,7 +48,8 @@ const CHANNEL_DEPOSIT = 1_000_000n; // 0.1 USDC
 const DAILY_LIMIT = 10_000_000n; // 1 USDC
 const MAX_REFUND_WAIT = 120;
 const REFUND_WAIT = 12;
-const GUARD_ERRORS: Record<number, string> = { 4104: "ProviderNotApproved", 4110: "UnexpectedTransfer" };
+const DIRECT_AMOUNT = 100_000n; // 0.01 USDC
+const MAX_XLM_FOR_USDC = "100"; // cap on what the 1 USDC may cost on the testnet DEX
 
 interface TxRecord {
   step: string;
@@ -63,16 +57,6 @@ interface TxRecord {
   link: string;
   ledger?: number;
   horizonSuccessful?: boolean;
-}
-
-interface Verdict {
-  call: string;
-  refused: boolean;
-  expectedCode: number;
-  codes: { contract: string; code: number }[];
-  guardCode?: number;
-  guardError?: string;
-  ok: boolean;
 }
 
 const txs: TxRecord[] = [];
@@ -84,7 +68,9 @@ function record(step: string, hash: string, ledger?: number): void {
 }
 
 async function main(): Promise<void> {
-  const target = targetFromArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const target = targetFromArgs(argv);
+  const flags = runFlags(argv);
   const server = new rpc.Server(target.rpcUrl);
   const pass = target.networkPassphrase;
   const startedAt = new Date().toISOString();
@@ -103,24 +89,27 @@ async function main(): Promise<void> {
   const stranger = Keypair.random().publicKey();
   const dataDir = join(PACKAGE_DIR, "data");
   mkdirSync(dataDir, { recursive: true });
-  const secretsFile = join(dataDir, `run-${startedAt.replace(/[:.]/g, "-")}.json`);
-  writeFileSync(
-    secretsFile,
-    JSON.stringify(
-      { note: "Testnet only. Gitignored.", feePayer: feePayer.secret(), provider: provider.secret(), owner: owner.secret(), agent: agent.secret(), voucher: voucher.secret() },
-      null,
-      2,
-    ),
-    { mode: 0o600 },
-  );
-  log(`fresh keys saved to ${relative(PACKAGE_DIR, secretsFile)} (gitignored)`);
+  const runFile = join(dataDir, `run-${startedAt.replace(/[:.]/g, "-")}.json`);
+  const state: RunState = {
+    note: "Testnet only. Gitignored. If the run stopped half way: pnpm run recover -- <this file> [--sweep]",
+    targetFile: target.file,
+    paramsVersion: target.paramsVersion,
+    feePayer: feePayer.secret(),
+    provider: provider.secret(),
+    owner: owner.secret(),
+    agent: agent.secret(),
+    voucher: voucher.secret(),
+  };
+  const save = (patch: Partial<RunState>) => writeRunState(runFile, Object.assign(state, patch));
+  save({});
+  log(`fresh keys saved to ${relative(PACKAGE_DIR, runFile)} (gitignored)`);
   const hex = (k: Keypair) => Buffer.from(k.rawPublicKey()).toString("hex");
 
   // ---------------------------------------------------------------- money
   log("\n1. Fund fresh testnet accounts");
   await Promise.all([friendbot(feePayer.publicKey()), friendbot(provider.publicKey())]);
-  const buy = await trustlineAndBuyUsdc(feePayer, pass, "20", WALLET_FUNDING + 1_000_000n);
-  record("fee payer: USDC trustline and strict-send path payment XLM -> USDC on the testnet DEX", buy.hash);
+  const buy = await trustlineAndBuyExactUsdc(feePayer, pass, WALLET_FUNDING, MAX_XLM_FOR_USDC);
+  record("fee payer: USDC trustline and strict-receive path payment XLM -> exactly 1 USDC on the testnet DEX", buy.hash);
   log(`  bought ${usdc(buy.received ?? 0n)} USDC`);
   const providerLine = await addUsdcTrustline(provider, pass);
   record("provider: USDC trustline", providerLine.hash);
@@ -130,6 +119,7 @@ async function main(): Promise<void> {
   const kitOpts = { rpcUrl: target.rpcUrl, networkPassphrase: pass, feePayer };
   const deployed = await deployWallet(kitOpts, owner);
   const wallet = deployed.contractId;
+  save({ wallet });
   record("deploy the smart account (owner Ed25519 signer on SAK's canonical verifier)", deployed.hash);
   const walletWasm = await contractWasmHash(server, wallet);
   if (walletWasm !== SAK_TESTNET.accountWasmHash) throw new Error(`wallet runs ${walletWasm}, not the canonical ${SAK_TESTNET.accountWasmHash}`);
@@ -144,6 +134,7 @@ async function main(): Promise<void> {
   kit.externalSigners.addEd25519FromSecret(agent.secret());
   const ownerSel = selectedEd25519(Buffer.from(owner.rawPublicKey()));
   const agentSel = selectedEd25519(Buffer.from(agent.rawPublicKey()));
+  const recoverCtx: RecoverContext = { kit, server, target, feePayer, wallet, log };
 
   log("\n3. Send 1 USDC to the wallet");
   const fund = await invokeAsSource(server, pass, feePayer, target.usdc, "transfer", [
@@ -152,7 +143,7 @@ async function main(): Promise<void> {
     nativeToScVal(WALLET_FUNDING, { type: "i128" }),
   ]);
   record("fee payer -> wallet: 1 USDC (SAC transfer)", fund.hash, fund.ledger);
-  const balance = async () => BigInt((await readContract(server, pass, target.usdc, "balance", new Address(wallet).toScVal())) as bigint);
+  const balance = () => tokenBalance(server, target, wallet);
   const balanceFunded = await balance();
   log(`  wallet balance ${usdc(balanceFunded)} USDC`);
 
@@ -173,6 +164,7 @@ async function main(): Promise<void> {
   const added = await sakSubmit(kit, server, addRule, ownerSel, OWNER_RULE, true);
   const rule = scValToNative(added.returnValue ?? xdr.ScVal.scvVoid()) as { id: number };
   const agentRule = Number(rule.id);
+  save({ agentRule });
   record(`owner: add_context_rule 'agent' (rule ${agentRule}) with channel-guard`, added.hash, added.ledger);
   const installed = (await readContract(server, pass, target.channelGuard, "params", xdr.ScVal.scvU32(agentRule), new Address(wallet).toScVal())) as {
     daily_limit: bigint;
@@ -182,96 +174,89 @@ async function main(): Promise<void> {
 
   // ---------------------------------------------------------------- agent pays
   log("\n5. Agent (rule only, signed by SAK) opens a 0.1 USDC channel to the approved provider");
-  const salt = randomBytes(32);
-  const open = await contract.AssembledTransaction.build({
-    contractId: target.factory,
-    method: "open",
-    args: [
-      xdr.ScVal.scvBytes(salt),
-      new Address(target.usdc).toScVal(),
-      new Address(wallet).toScVal(),
-      xdr.ScVal.scvBytes(voucher.rawPublicKey()),
-      new Address(provider.publicKey()).toScVal(),
-      nativeToScVal(CHANNEL_DEPOSIT, { type: "i128" }),
-      xdr.ScVal.scvU32(REFUND_WAIT),
-    ],
-    networkPassphrase: pass,
-    rpcUrl: target.rpcUrl,
-    publicKey: feePayer.publicKey(),
-    parseResultXdr: (r: xdr.ScVal) => scValToNative(r),
-    timeoutInSeconds: 60,
-  });
-  const opened = await sakSubmit(kit, server, open, agentSel, agentRule, false);
-  const channel = String(scValToNative(opened.returnValue ?? xdr.ScVal.scvVoid()));
-  record(`agent: factory.open -> channel ${channel} (0.1 USDC, refund wait ${REFUND_WAIT})`, opened.hash, opened.ledger);
-  const channelWasm = await contractWasmHash(server, channel);
-
-  const channelProvider = String(await readContract(server, pass, target.channelGuard, "channel_provider", new Address(wallet).toScVal(), new Address(channel).toScVal()));
-  const spentToday = BigInt((await readContract(server, pass, target.channelGuard, "spent_today", xdr.ScVal.scvU32(agentRule), new Address(wallet).toScVal())) as bigint);
-  const balanceAfterOpen = await balance();
-  log(`  guard: channel_provider = ${channelProvider}, spent_today = ${usdc(spentToday)} USDC; wallet ${usdc(balanceAfterOpen)} USDC`);
-  if (channelProvider !== provider.publicKey()) throw new Error("the guard did not register the channel under the provider");
-  if (spentToday !== CHANNEL_DEPOSIT) throw new Error(`spent_today is ${spentToday}, expected ${CHANNEL_DEPOSIT}`);
-
-  // ---------------------------------------------------------------- refusals
-  log("\n6. Simulate what the agent must not do (nothing is sent)");
-  const direct = await simulateAsAgent(server, target, feePayer, agent, agentRule, wallet, target.usdc, "transfer", [
-    new Address(wallet).toScVal(),
-    new Address(provider.publicKey()).toScVal(),
-    nativeToScVal(100_000n, { type: "i128" }),
-  ], "usdc.transfer(wallet -> approved provider, 0.01 USDC)", 4110);
-  const strangerOpen = await simulateAsAgent(server, target, feePayer, agent, agentRule, wallet, target.factory, "open", [
+  const open = await buildCall(target, feePayer, target.factory, "open", [
     xdr.ScVal.scvBytes(randomBytes(32)),
     new Address(target.usdc).toScVal(),
     new Address(wallet).toScVal(),
     xdr.ScVal.scvBytes(voucher.rawPublicKey()),
-    new Address(stranger).toScVal(),
+    new Address(provider.publicKey()).toScVal(),
     nativeToScVal(CHANNEL_DEPOSIT, { type: "i128" }),
     xdr.ScVal.scvU32(REFUND_WAIT),
-  ], "factory.open(to = a stranger G account, 0.1 USDC)", 4104);
-  for (const v of [direct, strangerOpen]) log(`  ${v.call}: ${v.refused ? `refused, channel-guard #${v.guardCode} ${v.guardError ?? ""}` : "NOT refused"}`);
+  ]);
+  const opened = await sakSubmit(kit, server, open, agentSel, agentRule, false);
+  const channel = String(scValToNative(opened.returnValue ?? xdr.ScVal.scvVoid()));
+  save({ channel, channelRecovered: false });
+  record(`agent: factory.open -> channel ${channel} (0.1 USDC, refund wait ${REFUND_WAIT})`, opened.hash, opened.ledger);
+  if (flags.leaveOpen) {
+    log(`\n--leave-open: stopping with 0.1 USDC in ${channel}. Recover it with:\n  pnpm run recover -- ${relative(PACKAGE_DIR, runFile)} [--sweep]`);
+    writeResult(target, flags, startedAt, false, { note: "Incomplete run (--leave-open).", wallet, channel, transactions: txs });
+    return;
+  }
+
+  // From here on the channel holds money: whatever happens in steps 5-6, step 7 runs.
+  let checksError: unknown;
+  let channelWasm = "";
+  let channelProvider = "";
+  let spentToday = 0n;
+  let balanceAfterOpen = 0n;
+  const simulated: Verdict[] = [];
+  try {
+    channelWasm = await contractWasmHash(server, channel);
+    channelProvider = String(await readContract(server, pass, target.channelGuard, "channel_provider", new Address(wallet).toScVal(), new Address(channel).toScVal()));
+    spentToday = BigInt((await readContract(server, pass, target.channelGuard, "spent_today", xdr.ScVal.scvU32(agentRule), new Address(wallet).toScVal())) as bigint);
+    balanceAfterOpen = await balance();
+    log(`  guard: channel_provider = ${channelProvider}, spent_today = ${usdc(spentToday)} USDC; wallet ${usdc(balanceAfterOpen)} USDC`);
+    if (channelProvider !== provider.publicKey()) throw new Error("the guard did not register the channel under the provider");
+    if (spentToday !== CHANNEL_DEPOSIT) throw new Error(`spent_today is ${spentToday}, expected ${CHANNEL_DEPOSIT}`);
+
+    // -------------------------------------------------------------- refusals
+    log("\n6. Simulate what the agent must not do (nothing is sent)");
+    const sim = (contractId: string, method: string, args: xdr.ScVal[], call: string, expected: number | null) =>
+      simulateAsAgent(server, target, feePayer, agent, agentRule, wallet, contractId, method, args, call, expected);
+    const transferArgs = (to: string, amount: bigint) => [new Address(wallet).toScVal(), new Address(to).toScVal(), nativeToScVal(amount, { type: "i128" })];
+    simulated.push(
+      await sim(
+        target.usdc,
+        "transfer",
+        transferArgs(provider.publicKey(), DIRECT_AMOUNT),
+        "usdc.transfer(wallet -> approved provider, 0.01 USDC)",
+        expectedDirectTransferCode(target, provider.publicKey(), DIRECT_AMOUNT),
+      ),
+    );
+    simulated.push(
+      await sim(target.factory, "open", [
+        xdr.ScVal.scvBytes(randomBytes(32)),
+        new Address(target.usdc).toScVal(),
+        new Address(wallet).toScVal(),
+        xdr.ScVal.scvBytes(voucher.rawPublicKey()),
+        new Address(stranger).toScVal(),
+        nativeToScVal(CHANNEL_DEPOSIT, { type: "i128" }),
+        xdr.ScVal.scvU32(REFUND_WAIT),
+      ], "factory.open(to = a stranger G account, 0.1 USDC)", 4104),
+    );
+    const overLimit = merchantOverLimitCheck(target);
+    if (overLimit) {
+      simulated.push(await sim(target.usdc, "transfer", transferArgs(overLimit.to, overLimit.amount), `usdc.transfer(wallet -> merchant, max_payment + 1 = ${overLimit.amount})`, overLimit.code));
+    }
+    for (const v of simulated) {
+      const got = v.refused ? `refused, channel-guard #${v.guardCode} ${v.guardError ?? ""}` : "allowed";
+      log(`  ${v.call}: ${got} (expected ${v.expectedCode === null ? "allowed" : `#${v.expectedCode}`})`);
+    }
+  } catch (e) {
+    checksError = e;
+    log(`\n  a check failed (${(e as Error).message}); recovering the channel before stopping`);
+  }
 
   // ---------------------------------------------------------------- recover
   log("\n7. Agent takes the money back: close_start, wait, refund");
-  const close = await contract.AssembledTransaction.build({
-    contractId: channel,
-    method: "close_start",
-    args: [],
-    networkPassphrase: pass,
-    rpcUrl: target.rpcUrl,
-    publicKey: feePayer.publicKey(),
-    parseResultXdr: () => undefined,
-    timeoutInSeconds: 60,
-  });
-  const closed = await sakSubmit(kit, server, close, agentSel, agentRule, false);
-  record("agent: channel.close_start", closed.hash, closed.ledger);
-  const refundAt = closed.ledger + REFUND_WAIT + 1;
-  log(`  waiting for ledger ${refundAt}`);
-  while ((await server.getLatestLedger()).sequence < refundAt) await sleep(2000);
-  let refunded: Submitted | undefined;
-  for (let attempt = 0; attempt < 5 && !refunded; attempt++) {
-    try {
-      const refund = await contract.AssembledTransaction.build({
-        contractId: channel,
-        method: "refund",
-        args: [],
-        networkPassphrase: pass,
-        rpcUrl: target.rpcUrl,
-        publicKey: feePayer.publicKey(),
-        parseResultXdr: () => undefined,
-        timeoutInSeconds: 60,
-      });
-      refunded = await sakSubmit(kit, server, refund, agentSel, agentRule, false);
-    } catch (e) {
-      if (attempt === 4) throw e;
-      log(`  refund not ready yet (${(e as Error).message.slice(0, 80)}), retrying`);
-      await sleep(6000);
-    }
-  }
-  if (!refunded) throw new Error("refund failed");
-  record("agent: channel.refund (0.1 USDC back to the wallet)", refunded.hash, refunded.ledger);
+  const recovered = await recoverChannel(recoverCtx, channel, agentSel, agentRule);
+  if (recovered.closeStart) record("agent: channel.close_start", recovered.closeStart.hash, recovered.closeStart.ledger);
+  if (recovered.refund) record("agent: channel.refund (0.1 USDC back to the wallet)", recovered.refund.hash, recovered.refund.ledger);
+  save({ channelRecovered: true });
   const balanceFinal = await balance();
   log(`  wallet balance ${usdc(balanceFinal)} USDC`);
+  if (checksError) throw checksError;
+  if (!recovered.refund) throw new Error("the channel was not refunded");
   if (balanceFinal !== balanceFunded) throw new Error(`wallet holds ${balanceFinal}, expected ${balanceFunded}`);
 
   // ---------------------------------------------------------------- evidence
@@ -280,9 +265,9 @@ async function main(): Promise<void> {
     t.horizonSuccessful = await horizonSuccessful(t.hash);
     log(`  ${t.horizonSuccessful ? "ok " : "BAD"} ${t.hash}`);
   }
-  const allOk = txs.every((t) => t.horizonSuccessful) && direct.ok && strangerOpen.ok;
+  const allOk = txs.every((t) => t.horizonSuccessful) && simulated.every((v) => v.ok);
 
-  const result = {
+  writeResult(target, flags, startedAt, allOk, {
     note: "Stellar TESTNET data from one run of interop/sak/demo.ts. Every key was created fresh for the run.",
     generatedAt: new Date().toISOString(),
     startedAt,
@@ -315,36 +300,19 @@ async function main(): Promise<void> {
     channel: { address: channel, wasmHash: channelWasm, deposit: CHANNEL_DEPOSIT.toString(), refundWait: REFUND_WAIT },
     reads: { channelProvider, spentToday: spentToday.toString() },
     balances: { funded: balanceFunded.toString(), afterOpen: balanceAfterOpen.toString(), final: balanceFinal.toString() },
-    simulated: [direct, strangerOpen],
+    simulated,
     signing: "Owner and agent signatures were made by Smart Account Kit: kit.multiSigners.adminOperation / operation with kit.externalSigners.addEd25519FromSecret for transactions, signAuthEntryWithSigners for the simulations. Rule IDs were chosen explicitly (owner 0, agent rule for every auth context).",
     transactions: txs,
     allChecksPassed: allOk,
-  };
-  const out = join(PACKAGE_DIR, "result-testnet.json");
-  writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);
-  log(`\nwrote ${relative(PACKAGE_DIR, out)}; all checks ${allOk ? "passed" : "FAILED"}`);
+  });
   if (!allOk) process.exitCode = 1;
 }
 
-interface Submitted {
-  hash: string;
-  ledger: number;
-  returnValue?: xdr.ScVal;
-}
-
-/** Signs a built transaction with one SAK Ed25519 signer under one rule, submits it through SAK, waits for it. */
-async function sakSubmit<T>(kit: SmartAccountKit, server: rpc.Server, tx: contract.AssembledTransaction<T>, signer: SelectedSigner, ruleId: number, admin: boolean): Promise<Submitted> {
-  const opts = { resolveContextRuleIds: sameRuleForEveryContext(ruleId) };
-  const res = admin ? await kit.multiSigners.adminOperation(tx, [signer], opts) : await kit.multiSigners.operation(tx, [signer], opts);
-  if (!res.success && !res.hash) throw new Error(`Smart Account Kit: ${describe(res.error)}`);
-  if (!res.hash) throw new Error("Smart Account Kit returned no hash");
-  const got = await waitForTx(server, res.hash); // SAK polls ~10 s; wait longer if the network is slow
-  return { hash: res.hash, ledger: got.ledger, returnValue: got.returnValue };
-}
-
-function describe(e: unknown): string {
-  if (e instanceof Error) return e.message;
-  return typeof e === "string" ? e : JSON.stringify(e);
+/** Writes the public result where resultFile says (data/ unless the run passed). */
+function writeResult(target: GuardTarget, flags: ReturnType<typeof runFlags>, startedAt: string, passed: boolean, result: object): void {
+  const out = resultFile(target, flags, passed, startedAt);
+  writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);
+  log(`\nwrote ${relative(PACKAGE_DIR, out)}; all checks ${passed ? "passed" : "FAILED or incomplete"}`);
 }
 
 /**
@@ -362,7 +330,7 @@ async function simulateAsAgent(
   method: string,
   args: xdr.ScVal[],
   call: string,
-  expectedCode: number,
+  expectedCode: number | null,
 ): Promise<Verdict> {
   const pass = target.networkPassphrase;
   const build = async (auth: xdr.SorobanAuthorizationEntry[]) =>
@@ -380,17 +348,7 @@ async function simulateAsAgent(
   );
   const sim = await server.simulateTransaction(await build(signed));
   const refused = rpc.Api.isSimulationError(sim);
-  const codes = refused ? contractErrors(sim.events) : [];
-  const guard = codes.find((c) => c.contract === target.channelGuard);
-  return {
-    call,
-    refused,
-    expectedCode,
-    codes,
-    guardCode: guard?.code,
-    guardError: guard ? GUARD_ERRORS[guard.code] : undefined,
-    ok: refused && guard?.code === expectedCode,
-  };
+  return verdict(call, target.channelGuard, refused, refused ? contractErrors(sim.events) : [], expectedCode);
 }
 
 main().catch((e: unknown) => {

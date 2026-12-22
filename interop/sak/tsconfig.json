@@ -14,5 +14,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["demo.ts", "src", "test"]
+  "include": ["demo.ts", "recover.ts", "src", "test"]
 }

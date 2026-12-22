@@ -10,6 +10,7 @@
   },
   "scripts": {
     "demo": "tsx demo.ts",
+    "recover": "tsx recover.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "check": "pnpm run typecheck && pnpm run test"
