@@ -4,19 +4,19 @@ This package shows that channel-guard can leash a **standard OpenZeppelin `stell
 
 > Testnet only. channel-guard is not audited. Every key in the demo is created fresh for the run.
 
-## What one run proved (Stellar testnet, 2026-12-22 UTC)
+## What one run proved (Stellar testnet, 2026-12-22 04:53-04:55 UTC)
 
 All of this is in [`result-testnet.json`](result-testnet.json). It holds addresses, WASM hashes, rule IDs, the simulated verdicts and eight transactions, each one successful on Horizon.
 
 | Step | Who signs | Result |
 |---|---|---|
-| Deploy a wallet running WASM `c514d35e…` (canonical OZ v0.8.0, per SAK's [deployment manifest](https://github.com/stellar/smart-account-kit/blob/main/docs/deployments-stellar-accounts-0.8-2026-10-25.md)). The owner is an Ed25519 key on SAK's testnet Ed25519 verifier `CAAVTMCB…` | fee payer | [`a400d1c5…`](https://stellar.expert/explorer/testnet/tx/a400d1c5ebd13e99f01f8a2c418b16ce44b837b1bcb236a2a4f4bd11ffdd8959). The WASM hash is read back from the ledger and checked |
-| Send 1 testnet USDC to the wallet | fee payer | [`4999479c…`](https://stellar.expert/explorer/testnet/tx/4999479c17f3e3e0f7b310c8e40aa1288cde8a4ceda92b68c9839572956b9f09) |
-| `kit.rules.add(Default, "agent", [agent key], {channel-guard v5: GuardParams})` | owner (rule 0) | [`cff2002a…`](https://stellar.expert/explorer/testnet/tx/cff2002abaac5a9d8c6a766146fbb9cc3c7cbe37e6837bf3684ae4f4f4899a95). Rule 1 is created, and the guard's `params(1, wallet)` reads them back |
-| `factory.open`: a 0.1 USDC channel to the approved provider, refund wait 12 | agent (rule 1 only) | [`211ef0d6…`](https://stellar.expert/explorer/testnet/tx/211ef0d6cfef28c577a5724c92955c56029334dafa76871dcfc928379a310759). The guard's `channel_provider` returns the provider, and `spent_today` = 0.1 USDC |
+| Deploy a wallet running WASM `c514d35e…` (canonical OZ v0.8.0, per SAK's [deployment manifest](https://github.com/stellar/smart-account-kit/blob/main/docs/deployments-stellar-accounts-0.8-2026-10-25.md)). The owner is an Ed25519 key on SAK's testnet Ed25519 verifier `CAAVTMCB…` | fee payer | [`3c5ddb66…`](https://stellar.expert/explorer/testnet/tx/3c5ddb6691acd39d7f8ca8c93e5679b00a44515942a4545c5d0f5d2950d6f2ff). The WASM hash is read back from the ledger and checked |
+| Send 1 testnet USDC to the wallet | fee payer | [`ae955884…`](https://stellar.expert/explorer/testnet/tx/ae955884869b7f3caec67653b612ca3a45dbe8c8739a9824a569f8296e0dabdc) |
+| `kit.rules.add(Default, "agent", [agent key], {channel-guard v5: GuardParams})` | owner (rule 0) | [`d34255b9…`](https://stellar.expert/explorer/testnet/tx/d34255b965fc86c40a7d4bce382175a8f5f7ac022d4f3a092d51e821755602dc). Rule 1 is created, and the guard's `params(1, wallet)` reads them back |
+| `factory.open`: a 0.1 USDC channel to the approved provider, refund wait 12 | agent (rule 1 only) | [`88ae2dc6…`](https://stellar.expert/explorer/testnet/tx/88ae2dc6bfcdad7bdc0994ffd4d1b76f0326d7367bb79d7f6dc94a11884572a8). The guard's `channel_provider` returns the provider, and `spent_today` = 0.1 USDC |
 | `usdc.transfer(wallet → provider)` | agent, **simulated only** | refused with channel-guard **#4110 UnexpectedTransfer** |
 | `factory.open(to = stranger)` | agent, **simulated only** | refused with channel-guard **#4104 ProviderNotApproved** |
-| `channel.close_start`, then `channel.refund` after 12 ledgers | agent (rule 1 only) | [`41c6edc1…`](https://stellar.expert/explorer/testnet/tx/41c6edc1f8812c81945ad4af4bf53bfd21f2b6633c7fd961b6ca8bb1aa9627a3), [`dcf6f5c7…`](https://stellar.expert/explorer/testnet/tx/dcf6f5c79bf8e4e4c724af0d706904b301d5dedbeb2bf286a6db2d7a50421af5). The wallet is back at 1 USDC |
+| `channel.close_start`, then `channel.refund` after 12 ledgers | agent (rule 1 only) | [`6b153100…`](https://stellar.expert/explorer/testnet/tx/6b1531001fd3f86729e452aa3b7309ed2b28de89e8d7181e772f7187cb1947ed), [`c7b4390c…`](https://stellar.expert/explorer/testnet/tx/c7b4390c2aca984a3188c91c1df13ab862a927c8c1ff5f6d2366f1705fb9f5f5). The wallet is back at 1 USDC |
 
 Smart Account Kit made every signature. For transactions it used `kit.multiSigners.adminOperation` / `operation` with keys added through `kit.externalSigners.addEd25519FromSecret`. For the simulations it used `signAuthEntryWithSigners`. The rule is chosen explicitly: rule 0 for the owner, and the agent's rule for every auth context of the agent's calls. Nothing in this package uses this repo's own signer (`src/lib/soroban.ts`).
 
@@ -24,7 +24,7 @@ What is not stock SAK, and why:
 
 - **Creating the wallet.** SAK's `createWallet` makes a WebAuthn passkey wallet, which needs a browser. For an Ed25519 owner, the demo deploys the same canonical WASM with SAK's own contract bindings (`smart-account-kit-bindings` `Client.deploy`, the client the kit exposes as `kit.wallet`).
 - **Connecting the kit.** SAK's `connectWallet` accepts only a passkey credential, verified against an indexer. The demo calls the kit's internal `setConnectedState(contractId, label)`, the same step its connect flow ends with ([`src/kit.ts`](src/kit.ts), `attachWallet`). A browser app with a passkey owner does not need this.
-- **Error codes.** SAK's error registry covers 3000–3227, not channel-guard's 4100–4115. A policy failure arrives as `Error(Auth, InvalidAction)`, so the demo reads the guard's code from the simulation's diagnostic events.
+- **Error codes.** SAK's error registry covers 3000–3227, not channel-guard's 4100–4115 (4100–4117 in v6). A policy failure arrives as `Error(Auth, InvalidAction)`, so the demo reads the guard's code from the simulation's diagnostic events.
 
 ## Run it
 
@@ -35,7 +35,24 @@ pnpm run demo        # about 2 minutes, a minute of it the 12-ledger refund wait
 pnpm run check       # typecheck + offline tests
 ```
 
-The demo needs Node 22.12+ and internet access to testnet: friendbot, Horizon, Soroban RPC and the testnet DEX. It writes fresh secrets to `data/` (gitignored) and overwrites `result-testnet.json`.
+The demo needs Node 22.12+ and internet access to testnet: friendbot, Horizon, Soroban RPC and the testnet DEX. It buys exactly the 1 testnet USDC it needs (a strict-receive path payment, capped at 100 XLM). It writes fresh secrets and the run's progress to `data/` (gitignored).
+
+Where the public result goes:
+
+- A run that passes every check on the default target replaces [`result-testnet.json`](result-testnet.json) (or writes where `--out <file>` says).
+- A passing run on another target writes `result-testnet.<target file name>.json`, so the v5 evidence stays.
+- A failed or incomplete run writes to `data/result-incomplete-<time>.json` and never touches a committed file.
+
+### If a run stops half way
+
+Once the channel is open, the demo always runs `close_start` and `refund`, even when a read or a refusal simulation fails. If the process itself dies (network down, Ctrl-C), finish the run from its run file:
+
+```bash
+pnpm run recover -- data/run-<time>.json            # the agent closes and refunds the channel
+pnpm run recover -- data/run-<time>.json --sweep    # ... then the owner empties the wallet and the fee payer sells its USDC back to XLM
+```
+
+`pnpm run demo -- --leave-open` stops right after the channel is opened, to try this. On 2026-12-22 (testnet) a `--leave-open` run followed by `recover --sweep` sent close_start [`74f584b2…`](https://stellar.expert/explorer/testnet/tx/74f584b255f1ad7f430dcb7b123d10931258be813b4592e6aeed47d0a4815e28), refund [`9ebd77e0…`](https://stellar.expert/explorer/testnet/tx/9ebd77e00499cc557e29d8bfe9b76c0248ceb6dbfca8fe1e88cdf3307471070d), the owner's sweep [`e58b2184…`](https://stellar.expert/explorer/testnet/tx/e58b2184d1089b31eff753e34d10ce85cf7f4177c3040fc64b7424c8f81b809f) and the sale back to XLM [`b2e89df7…`](https://stellar.expert/explorer/testnet/tx/b2e89df71b725b4383758b37a0dab811abef530f99e5c1a3c493d4889ff81c36). Running it again found nothing left to recover.
 
 ### Another channel-guard deployment (v6)
 
@@ -46,6 +63,8 @@ The guard target is a JSON file, [`targets/v5-testnet.json`](targets/v5-testnet.
 ```
 
 For a v6 deployment, `paramsVersion: 6` also sends `merchants` (default `[]`) and `max_payment` (default `0`) in `GuardParams`. See [`targets/v6-example.json`](targets/v6-example.json).
+
+The expected refusals follow the version ([`src/expect.ts`](src/expect.ts)). In v5 the agent's direct transfer to the provider is #4110 UnexpectedTransfer. In v6 a direct transfer is a payment to a merchant, so the same call is #4116 MerchantNotApproved (the provider is not a merchant). When the v6 target lists merchants, the demo also simulates a payment of `max_payment + 1` to the first one and expects #4117 PaymentTooLarge. The open to a stranger is #4104 in both.
 
 ```bash
 pnpm run demo -- --target targets/my-v6.json
@@ -84,7 +103,7 @@ await kit.signAndSubmitAdmin(tx);                                         // own
 
 ## Limits
 
-- **Testnet and channel-guard v5 only.** v6 is supported by the target file but has not been run here.
+- **Testnet and channel-guard v5 only.** v6 is supported by the target file and its expected codes are unit-tested, but it has not been run on chain here.
 - **The owner rule can always override.** The owner's Default rule has no policy, so the owner can remove the agent rule, change the guard's parameters or move the money. That is intended: the leash binds the agent, not the owner.
 - **The agent's key must be in no other rule.** A second rule without channel-guard would be a way around it.
 - **An approval can outlive an unexecuted call, within one ledger.** channel-guard runs inside the account's `__check_auth`. It sees every call the agent signed, including calls the transaction never makes. An `open` the agent signed but did not execute still writes the guard's approval for the deposit, and that approval stays usable for the rest of that ledger. The next pepe-account closes this gap in its own `__check_auth`. A third-party wallet such as this one runs the stock OpenZeppelin account, so it does not have that protection. The approval is never valid in a later ledger.
