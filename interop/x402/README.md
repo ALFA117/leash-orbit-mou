@@ -29,7 +29,9 @@ Versions (checked 2026-12-21): `@x402/core`, `@x402/fetch`, `@x402/express` and
 
 ```bash
 cd interop/x402
-pnpm install --ignore-workspace   # a package of its own; the root workspace stays out
+pnpm install --frozen-lockfile    # its own pnpm-workspace.yaml makes it a workspace of its own
+# or, from anywhere: pnpm install --ignore-workspace --frozen-lockfile --allow-build esbuild
+# (--ignore-workspace also skips this package's allowBuilds, so pnpm 12 needs --allow-build)
 pnpm check                        # typecheck + tests (the live tests only simulate; X402_OFFLINE=1 skips them)
 pnpm pay-g                        # gate A: fresh G account, public facilitator, local as fallback
 pnpm pay-leashed                  # public Pepe (v5) tries to pay: refused by channel-guard, #4110
