@@ -1,0 +1,4 @@
+# A workspace of its own, so the root install never pulls in the x402 packages.
+# pnpm 12 stops on dependencies with install scripts unless they are approved here.
+allowBuilds:
+  esbuild: true
