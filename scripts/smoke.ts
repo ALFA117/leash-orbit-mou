@@ -41,7 +41,7 @@ const cases: Case[] = [
   },
   { name: `${over} USDC, over the ${budget} USDC daily budget`, query: `action=open&to=${approved}&usdc=${over}&wait=12`, expect: "BudgetExceeded", pass: refusedBy(/BudgetExceeded/) },
   { name: "a payment key the thief made", query: `action=open&to=${approved}&usdc=0.1&wait=12&key=thief`, expect: "CommitmentKeyNotApproved", pass: refusedBy(/CommitmentKeyNotApproved/) },
-  { name: "a direct transfer, outside any channel", query: "action=transfer&to=random&usdc=0.1", expect: "UnexpectedTransfer", pass: refusedBy(/UnexpectedTransfer/) },
+  { name: "a direct transfer, outside any channel", query: "action=transfer&to=random&usdc=0.1", expect: "MerchantNotApproved", pass: refusedBy(/MerchantNotApproved/) },
 ];
 
 async function ask(query: string): Promise<Verdict> {

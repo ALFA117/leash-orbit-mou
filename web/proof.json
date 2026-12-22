@@ -1,23 +1,27 @@
 {
-  "recordedAt": "2026-12-19T04:12:35.474Z",
+  "recordedAt": "2026-12-22T05:19:24.325Z",
   "dep": {
     "network": "testnet",
     "rpcUrl": "https://soroban-testnet.stellar.org",
     "networkPassphrase": "Test SDF Network ; September 2015",
     "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     "channelWasmHash": "0fe19fcaa38ceeab17be98e61a676dfe62b71edfdec09fb2aa628b4fc8124f45",
-    "factory": "CAGHXBR44CYEZVJ3NWGDWDWVE5XV3BU3CKQEA2J2H46H2NTRWZHR6HN4",
-    "ed25519Verifier": "CAXSOQDWO3QIIFZQP5PO5MAPAG2UMIP3XZAGC664JRRLV5BSV6MHJA5W",
-    "channelGuard": "CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG",
-    "pepeAccount": "CAER4IQ77MFMEAFTNLNFX5T3BOSOTJWGZVUFQ5K5TN6QQVBBHHY3EYWU",
+    "factory": "CABBADEKVXV2UFXKZ6JAAPF2N4BODO4OY6QROM4IIBZO2RD4YFKJZWP6",
+    "ed25519Verifier": "CCWFGT6W3HZIZFTW6NU3OD2VMZVAHH5JBN36RM7SMO7EFUGG2LADTPYP",
+    "channelGuard": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+    "pepeAccount": "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU",
     "agentRuleId": 1,
     "ownerRuleId": 0,
     "provider": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
-    "ownerPublicKey": "663c6c46fd9c88869725ff9400267ef4b1821fede88f6666be45d90ae18e7895",
-    "agentPublicKey": "11104b5c08ddb3a616a8d00949c0dfccd7c869cf5e65678b3af7342021c1fd22",
-    "commitmentPublicKey": "675af284d335518728e69198ce12aba9e51594a88ce8515388b88b3ccc03de55",
+    "ownerPublicKey": "ccf2ab2c552f1e5a3462b26caa2c062cd7695a3cad87b6bf342b6a5705444d43",
+    "agentPublicKey": "46a17725f2d891db260aee83436d84730c2d83118f3fd06c2e46dcc934cdf573",
+    "commitmentPublicKey": "fc24997bd8b82e30fa176f284e7c5a67015c0987b8a58c320c6c55304cabccc5",
     "dailyLimit": "50000000",
     "maxRefundWait": 120,
+    "merchants": [
+      "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK"
+    ],
+    "maxPayment": "1000000",
     "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
   },
   "depV1": {
@@ -76,6 +80,38 @@
     "dailyLimit": "50000000",
     "maxRefundWait": 120,
     "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
+  },
+  "depV5": {
+    "network": "testnet",
+    "rpcUrl": "https://soroban-testnet.stellar.org",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "channelWasmHash": "0fe19fcaa38ceeab17be98e61a676dfe62b71edfdec09fb2aa628b4fc8124f45",
+    "factory": "CAGHXBR44CYEZVJ3NWGDWDWVE5XV3BU3CKQEA2J2H46H2NTRWZHR6HN4",
+    "ed25519Verifier": "CAXSOQDWO3QIIFZQP5PO5MAPAG2UMIP3XZAGC664JRRLV5BSV6MHJA5W",
+    "channelGuard": "CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG",
+    "pepeAccount": "CAER4IQ77MFMEAFTNLNFX5T3BOSOTJWGZVUFQ5K5TN6QQVBBHHY3EYWU",
+    "agentRuleId": 1,
+    "ownerRuleId": 0,
+    "provider": "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ",
+    "ownerPublicKey": "663c6c46fd9c88869725ff9400267ef4b1821fede88f6666be45d90ae18e7895",
+    "agentPublicKey": "11104b5c08ddb3a616a8d00949c0dfccd7c869cf5e65678b3af7342021c1fd22",
+    "commitmentPublicKey": "675af284d335518728e69198ce12aba9e51594a88ce8515388b88b3ccc03de55",
+    "dailyLimit": "50000000",
+    "maxRefundWait": 120,
+    "provider2": "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG"
+  },
+  "merchantPay": {
+    "date": "2026-12-22",
+    "usdc": "0.01",
+    "merchant": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK",
+    "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+    "txs": [
+      {
+        "label": "Pepe pays an approved merchant 0.01 USDC over x402, settled by the public facilitator",
+        "hash": "709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e"
+      }
+    ]
   },
   "run": {
     "date": "2026-12-14",
@@ -376,7 +412,7 @@
       "who": "agent",
       "title": "Pepe pays 1 USDC directly, skipping channels (even to the approved provider)",
       "blocked": true,
-      "by": "channel-guard #4110 UnexpectedTransfer",
+      "by": "channel-guard #4116 MerchantNotApproved",
       "detail": "HostError: Error(Auth, InvalidAction)"
     },
     {
@@ -425,7 +461,7 @@
       "title": "Pepe keeps reading tokens but stops sending vouchers",
       "blocked": true,
       "by": "provider cut-off (credit window)",
-      "detail": "payment stopped: no voucher within 5 s; Pepe got 32 unpaid tokens"
+      "detail": "payment stopped: no voucher within 5 s; Pepe got 31 unpaid tokens"
     }
   ]
 }

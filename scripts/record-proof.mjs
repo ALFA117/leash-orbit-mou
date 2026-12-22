@@ -171,6 +171,15 @@ const gateway = {
 };
 const depV1 = JSON.parse(readFileSync(new URL("../deployments/testnet.v1.json", import.meta.url)));
 const depV4 = JSON.parse(readFileSync(new URL("../deployments/testnet.v4.json", import.meta.url)));
-const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, depV4, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, freezeV3, hiddenCall, gateway, attacks };
+const depV5 = JSON.parse(readFileSync(new URL("../deployments/testnet.v5.json", import.meta.url)));
+// v6: a leashed x402 payment to the approved merchant, settled by the public x402.org facilitator
+// (interop/x402, `pnpm pay-leashed leash/v6-approved.json`, recorded in interop/x402/result-testnet.json).
+const x402 = JSON.parse(readFileSync(new URL("../interop/x402/result-testnet.json", import.meta.url)))["leashed_v6-approved"];
+const merchantPay = {
+  date: x402.date.slice(0, 10), usdc: (Number(x402.amount) / 1e7).toString(), merchant: x402.merchant,
+  facilitator: x402.x402Flow.facilitator,
+  txs: [{ label: "Pepe pays an approved merchant 0.01 USDC over x402, settled by the public facilitator", hash: x402.x402Flow.settlement.transaction }],
+};
+const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, depV4, depV5, merchantPay, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, freezeV3, hiddenCall, gateway, attacks };
 writeFileSync(new URL("../web/proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
 console.log(`wrote web/proof.json (${attacks.filter((a) => a.blocked).length}/${attacks.length} blocked)`);

@@ -274,7 +274,7 @@
       <ul class="rules">
         <li><svg class="i" aria-hidden="true"><use href="#i-user"/></svg><div><h3>Only approved providers</h3><p>The owner keeps the list.</p></div></li>
         <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><div><h3><span id="s-limit">5</span> USDC a day at most</h3><p>One budget for all providers together.</p></div></li>
-        <li><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><div><h3>Money only into channels</h3><p>No direct transfers, not even to an approved provider.</p></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><div><h3>Money into channels, or to approved merchants</h3><p>A direct payment goes only to a merchant the owner approved, up to a set amount per payment.</p></div></li>
         <li><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><div><h3>Refunds within 10 minutes</h3><p>Nobody can lock Pepe's money for longer.</p></div></li>
       </ul>
     </section>
@@ -440,6 +440,7 @@
           <h2 id="t-gw">Use it in your app</h2>
           <p class="sub">Already using the OpenAI SDK? Point it at Pepe. Your app gets its answer and Pepe pays for it, within the limits you set.</p>
           <p class="small" style="margin-top:16px" data-static>Tested on testnet with the official SDK: <span id="s-gw-tok">31</span> tokens for <span id="s-gw-paid">0.0031</span> USDC. When the leash refuses a new channel or a top-up, the app gets a normal HTTP 402 error.</p>
+          <p class="small" data-static>Pepe can also pay over x402: the owner approves a merchant and a largest payment, and the public x402.org facilitator settles a payment from Pepe's leashed account. Any other recipient is refused (#4116), and so is a larger amount (#4117).</p>
         </div>
         <pre class="code" tabindex="0" aria-label="Code example">const ai = new OpenAI({
   <mark>baseURL: "http://127.0.0.1:8788/v1"</mark>,
@@ -460,7 +461,7 @@ cd leash-orbit-mou
       <h2 id="t-tx" style="font-size:30px">On the public record</h2>
       <div class="cases" style="margin-top:20px">
         <details><summary><h3>Contracts</h3><span>Deployed on Stellar testnet</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="contracts" style="margin-top:0"><li><span class="sk"></span></li></ul></div></details>
-        <details id="tx-d"><summary><h3>Transactions</h3><span><span data-live>Made in this session</span><span data-static>From the recorded runs</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="txs" style="margin-top:0"><li><span>None yet. Your first question opens a channel.</span></li></ul><ul class="list" id="s-gw-txs" style="margin-top:0" data-static></ul></div></details>
+        <details id="tx-d"><summary><h3>Transactions</h3><span><span data-live>Made in this session</span><span data-static>From the recorded runs</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="txs" style="margin-top:0"><li><span>None yet. Your first question opens a channel.</span></li></ul><ul class="list" id="s-gw-txs" style="margin-top:0" data-static></ul><ul class="list" id="s-mp-txs" style="margin-top:0" data-static></ul></div></details>
       </div>
     </section>
   </main>
@@ -859,6 +860,7 @@ async function renderStatic() {
     $("s-ol-try").textContent = p.ownerLimit.agentTried.limitUsdc; $("s-ol-by").textContent = p.ownerLimit.agentTried.by;
     txList("s-ol-txs", p.ownerLimit.txs);
   }
+  if (p.merchantPay) txList("s-mp-txs", p.merchantPay.txs);
   if (p.gateway) { const g = p.gateway; $("s-gw-tok").textContent = g.tokens; $("s-gw-paid").textContent = g.paidUsdc; txList("s-gw-txs", g.txs); }
   if (p.hiddenCall) { $("s-hc-usdc").textContent = p.hiddenCall.usdc; $("s-hc-by").textContent = p.hiddenCall.blockedBy; txList("s-hc-txs", p.hiddenCall.txs); }
   if (p.freeze) { $("s-fz-by").textContent = p.freeze.openBlockedBy; txList("s-fz-txs", p.freeze.txs); }
@@ -891,6 +893,7 @@ async function renderStatic() {
   $("txs").innerHTML = [...r.txs, ...r.more].map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
   const rows = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]];
   // The first runs (payment, reclaim, fair close, Provider B, owner limit) used the v1 deployment.
+  if (p.depV5) rows.push(["channel-guard v5 (runs until 2026-12-21)", p.depV5.channelGuard], ["Pepe's v5 account", p.depV5.pepeAccount]);
   if (p.depV2) rows.push(["channel-guard v2 (provider limit run)", p.depV2.channelGuard], ["Pepe's v2 account (provider limit run)", p.depV2.pepeAccount]);
   if (p.depV1) rows.push(["channel-guard v1 (first runs)", p.depV1.channelGuard], ["Pepe's v1 account (first runs)", p.depV1.pepeAccount]);
   $("contracts").innerHTML = rows.map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
