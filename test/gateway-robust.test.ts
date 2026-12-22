@@ -33,7 +33,11 @@ function provider(silent: () => boolean = () => false) {
       send({ type: "done", outputTokens: 1, owed: String(BigInt(m.resume?.amount ?? "0") + 1000n) });
     }),
   );
-  return { url: `ws://localhost:${(wss.address() as AddressInfo).port}`, opens: () => opens, close: () => (wss.clients.forEach((c) => c.terminate()), wss.close()) };
+  return { url: `ws://localhost:${(wss.address() as AddressInfo).port}`, opens: () => opens, close: () => {
+      for (const c of wss.clients) c.terminate();
+      wss.close();
+    },
+  };
 }
 
 function pepeAndChannel() {
@@ -92,8 +96,14 @@ test("payWithPepe stops after the channel is ready if the app has gone meanwhile
   let asked = 0;
   const c = { channel: "C", provider: "G" } as SavedChannel;
   const fake = {
-    ensureChannel: async () => (await sleep(200), c),
-    ask: async () => (asked++, Promise.reject(new Error("not reached"))),
+    ensureChannel: async () => {
+      await sleep(200);
+      return c;
+    },
+    ask: async () => {
+      asked++;
+      throw new Error("not reached");
+    },
   } as unknown as Pepe;
   const gone = new AbortController();
   setTimeout(() => gone.abort(), 50);

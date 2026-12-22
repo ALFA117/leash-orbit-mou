@@ -1,3 +1,4 @@
+import type { AddressInfo } from "node:net";
 /**
  * The demo's HTTP routes (page, state, answers, attacks, reclaim, owner actions), built
  * from what they need so tests can run them with a fake Pepe and fake attacks.
@@ -48,7 +49,9 @@ export interface Demo {
 export const BUSY = "busy: an answer, an attack or a reclaim is using Pepe's channel right now; try again when it ends";
 
 export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS }: DemoDeps): Demo {
-  const sameSite = (req: { headers: Record<string, string | string[] | undefined> }) => isSameSite(req.headers, port, host);
+  // Port 0 means "any free port" (tests): check against the port the server actually got.
+  const livePort = () => port || ((http.address() as AddressInfo | null)?.port ?? 0);
+  const sameSite = (req: { headers: Record<string, string | string[] | undefined> }) => isSameSite(req.headers, livePort(), host);
   const stats = { vouchersSigned: 0, vouchersVerified: 0, tokensPaid: 0, signMsTotal: 0 };
   const txs: { label: string; hash: string; at: string }[] = [];
   const recordTx = (label: string, hash: string) => void txs.unshift({ label, hash, at: new Date().toISOString() });

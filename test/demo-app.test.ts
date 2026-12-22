@@ -33,7 +33,10 @@ test("an attack sent while an answer streams gets 409 and is not run; after the 
   const streaming = new Promise<void>((r) => (release = r));
   let runs = 0;
   const acknowledged: bigint[] = [];
-  const atk: AttackDef = { id: "x", title: "X", who: "agent", run: async () => (runs++, result(atk, { unpaid: "7" })) };
+  const atk: AttackDef = { id: "x", title: "X", who: "agent", run: async () => {
+    runs++;
+    return result(atk, { unpaid: "7" });
+  } };
   const pepe: Partial<Pepe> = {
     current: () => undefined,
     ensureChannel: async () => channel as never,

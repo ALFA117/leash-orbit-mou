@@ -2,7 +2,7 @@
  * One-way payment channel helpers: local commitment bytes (no RPC round trip),
  * signing/verifying vouchers, reading channel state, and the on-chain calls.
  */
-import { Address, Keypair, hash, nativeToScVal, xdr, scValToNative } from "@stellar/stellar-sdk";
+import { Address, Keypair, StrKey, hash, nativeToScVal, xdr, scValToNative } from "@stellar/stellar-sdk";
 import { createPublicKey, randomBytes, verify as cryptoVerify } from "node:crypto";
 import type { Soroban, SmartAccountAuth, TxResult } from "./soroban.ts";
 

@@ -76,7 +76,8 @@ export function fakeChain(o: { pinned?: CommitmentSigner; provider?: string } = 
       },
       async getLatestLedger() {
         // Every look at the ledger moves time on, so waits end.
-        return { sequence: (chain.ledger += 5) };
+        chain.ledger += 5;
+        return { sequence: chain.ledger };
       },
     },
     async read(id: string, method: string, ...args: xdr.ScVal[]): Promise<unknown> {

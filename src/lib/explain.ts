@@ -22,6 +22,13 @@ export const GUARD_CODES: Readonly<Record<number, string>> = {
   4113: "ChannelExists",
   4114: "Frozen",
   4115: "CommitmentKeyNotApproved",
+  4116: "MerchantNotApproved",
+  4117: "PaymentTooLarge",
+};
+
+/** pepe-account's own error (contracts/pepe-account/src/contract.rs); no other contract here uses 42xx. */
+export const ACCOUNT_CODES: Readonly<Record<number, string>> = {
+  4200: "AgentIsOwner",
 };
 
 /** Why the network refused or dropped a transaction, for the result codes a fee account meets. */
@@ -42,6 +49,7 @@ export function explain(e: unknown, guard: string): { by: string; detail: string
     const code = e.contractCode;
     const top = firstLine(e.message);
     if (code && e.contractId === guard && GUARD_CODES[code]) return { by: `channel-guard #${code} ${GUARD_CODES[code]}`, detail: top };
+    if (code && ACCOUNT_CODES[code]) return { by: `pepe-account #${code} ${ACCOUNT_CODES[code]}`, detail: top };
     if (code) return { by: `contract ${e.contractId?.slice(0, 6) ?? "?"}… error #${code}`, detail: top };
     if (e.resultCode) {
       const why = TX_CODES[e.resultCode.split(" ")[0] ?? ""];

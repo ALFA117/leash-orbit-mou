@@ -12,3 +12,4 @@ data/
 data.prev-*/
 site/
 .vercel/
+data-tmp/
