@@ -138,11 +138,14 @@ fee + 100 stroops next to the ceiling.
 
 ## What v6 changes, and how to run it
 
-channel-guard v6 (being built on another branch) adds direct payments to
+channel-guard v6 (on testnet since 2026-12-22, deployments/testnet.json) adds direct payments to
 owner-approved merchants, under the same daily budget: `GuardParams` gains
 `merchants: Vec<Address>` and `max_payment: i128`, with new errors `4116
 MerchantNotApproved` and `4117 PaymentTooLarge`. Nothing in this package depends
-on v6. To run against a v6 deployment, write one leash file per case and pass it:
+on v6. The three v6 cases are in `leash/v6-approved.json`, `leash/v6-stranger.json` and
+`leash/v6-too-large.json`; the approved case settled through the public facilitator in
+[`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e).
+To run against another v6 deployment, write one leash file per case and pass it:
 
 ```json
 {
