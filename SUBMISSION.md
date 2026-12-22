@@ -26,23 +26,30 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 **What we built.** Pepe is an AI agent that buys LLM tokens and pays for each one as it streams in.
 
 - **Pay per token at network speed.** Pepe locks USDC once in a one-way payment channel. For every batch of tokens it signs a voucher for exactly what it received, off-chain, in about 1 ms. The provider cashes the last voucher once. In the recorded run, with a real open model, 176 tokens took 143 vouchers and two transactions.
-- **An on-chain leash: channel-guard.** Pepe pays from an OpenZeppelin smart account. Our own Soroban policy, channel-guard, runs inside `__check_auth`. Even with Pepe's key, an attacker can only open a channel to a provider the owner approved, in USDC, within a daily budget, and with a short refund wait. Any other payment is refused by the contract.
+- **An on-chain leash: channel-guard.** Pepe pays from an OpenZeppelin smart account. Our own Soroban policy, channel-guard, runs inside `__check_auth`. Even with Pepe's key, an attacker can only open a channel to a provider the owner approved, in USDC, within a daily budget, and with a short refund wait, or (since v6) pay a merchant the owner approved directly, up to a cap per payment and inside the same budget. Any other payment is refused by the contract.
 - **The owner stays in charge.** Only the owner's key can change the allowlist or the budget. During the submission period we added a second provider approved by the owner. Pepe pays both from one daily budget.
 - **No hostage money, and fair to both sides.** Pepe can close a channel alone. The provider gets 12 ledgers to cash Pepe's last voucher, and our provider watches for this and cashes it automatically. If the provider vanished, Pepe takes everything back after the wait.
 - **Works with apps that already exist.** `pnpm gateway` is an OpenAI-style API: an app using the OpenAI SDK changes its base URL, and Pepe pays per token inside the on-chain limits. The channel refills itself within the daily budget. If the leash refuses (it acts when Pepe needs a new channel or a top-up), the app gets HTTP 402 with the reason.
 - **The owner holds the leash.** From the demo page the owner's key changes the daily limit on-chain, or caps one provider's share of it. The same calls signed with Pepe's key are refused. One button freezes Pepe in an emergency.
 
-**What is new.** Stellar already has x402 and MPP for agent payments, and OpenZeppelin has spending policies. Those policies check transfers to addresses known in advance, and every payment channel is a new address. channel-guard is the missing piece: it lets an owner hand an agent a payment channel with approved providers, budgets and an emergency stop enforced on-chain.
+**What is new.** Stellar already has x402 and MPP for agent payments, and OpenZeppelin has spending policies. Those policies check transfers to addresses known in advance, and every payment channel is a new address. As far as we know, channel-guard is the first policy that guards channels that do not exist yet: it lets an owner hand an agent payment channels and direct payments with approved providers and merchants, budgets and an emergency stop enforced on-chain.
 
-**We broke it ourselves first.** Smart account policies also see calls that were signed but never made. We used that to move 0.3 USDC on testnet while Pepe was frozen on v3 (tx 87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15). The same attack on v4 is refused.
+**It works with what Stellar already has (testnet).**
+
+- **x402:** the public x402.org facilitator verified and settled a 0.01 USDC payment from Pepe's leashed account to the approved merchant (tx 709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e). The same payment to a provider is refused with #4116, and 0.2 USDC with #4117.
+- **MPP:** the official MPP SDK (unreleased commit 59a6c8d, unmodified) served answers on a channel Pepe opened through channel-guard and closed it, in two runs (open 4f543596…, close df7a9efa…; open 2e012125…, close cf7bc350…).
+- **Smart Account Kit:** channel-guard (v5) attached with `add_context_rule` to a wallet running the canonical OpenZeppelin v0.8.0 wasm, deployed and signed with Smart Account Kit 0.11.1; the hashes are in `interop/sak/result-testnet.json`.
+
+**We broke it ourselves first.** Smart account policies also see calls that were signed but never made. We used that to move 0.3 USDC on testnet while Pepe was frozen on v3 (tx 87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15). The same attack on v4 is refused. In v6 Pepe's account also asks the guard, after every signature check, whether an approval is still unused, so a signed call tree that hides a deposit fails whole.
 
 **Why it is hard.** channel-guard authorizes a contract that does not exist yet. It predicts the address the channel factory will deploy, and pins the constructor and the single USDC transfer to it. The smart account's auth payloads are signed from JavaScript with stellar-sdk 17. The voucher commitment is built and signed locally instead of with an RPC simulation per payment: about 1 ms instead of about 400 ms. And because a policy failure inside `__check_auth` normally surfaces only as a generic auth error, we read the diagnostic events to show the real guard error for each attack.
 
 **Proof, all on Stellar testnet.**
 
 - The payments on the landing page link to their transactions on stellar.expert. Blocked attempts are refused before they reach the ledger, so they have none.
-- 9 attacks run with real keys: paying an unapproved provider, overspending, sending money directly, a long refund wait, the agent rewriting its own leash, a thief opening a channel whose payments it signs itself, a forged voucher, a replayed voucher, and not paying. All 9 are stopped: 8 by the contracts, and the last one by the provider, which cuts the stream at 32 unpaid tokens.
-- Tests: 65 contract tests (37 for channel-guard, with real authorization trees rather than `mock_all_auths`; a stand-in verifier accepts the signatures there, and the real Ed25519 verifier runs on testnet) and 51 TypeScript tests. CI runs them on every push.
+- Contracts on testnet now (v6, 2026-12-22 UTC): channel-guard CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X, Pepe's account CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU, public Pepe CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP. The built `channel_guard.wasm` (SHA-256 34140a6b…) and `pepe_account.wasm` (bab30437…) are the same bytes as the deployed ones. Earlier versions (v1 to v5) and their transactions stay on testnet.
+- 9 attacks run with real keys on v6: paying an unapproved provider, overspending, sending money directly (#4116), a long refund wait, the agent rewriting its own leash, a thief opening a channel whose payments it signs itself, a forged voucher, a replayed voucher, and not paying. All 9 are stopped: 8 by the contracts, and the last one by the provider, which cuts the stream at 32 unpaid tokens.
+- Tests: 118 contract tests (84 for channel-guard, with real authorization trees, including a seeded random sequence; a stand-in verifier accepts the signatures there, and the real Ed25519 verifier runs on testnet) and 153 TypeScript tests (1 skipped). CI runs them on every push; `pnpm smoke` checks the live landing and testnet.
 
 **Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Qwen2.5 as the LLM, an open model running locally with llama.cpp (labeled mock text when no model is running).
 
@@ -61,19 +68,23 @@ The work began on 2026-12-13, before the period opened. [CHANGELOG.md](CHANGELOG
 - channel-guard v4: we attacked our own policy and got past the freeze on testnet, with a deposit approval hidden in a signed call. v4 refuses it. Both runs are on-chain, with 4 new contract tests;
 - provider and agent rewritten to survive a hostile peer (garbage messages, fake channels, free credit, lost vouchers), and one secrets file per role;
 - an OpenAI-style API paid by Pepe, so existing apps can use it by changing one line, tested with the official OpenAI SDK and on testnet;
-- 38 more TypeScript tests (49 in total);
+- 142 more TypeScript tests than on 13 December (153 in total) and 74 more contract tests (118 in total);
 - an open model that runs locally, free and with no account, in place of a paid API;
 - an emergency stop: the owner freezes Pepe with one button, Pepe cannot lift it, and it can still recover its money;
 - a guide to use channel-guard in any OpenZeppelin smart account (`docs/USE-CHANNEL-GUARD.md`);
 - one-command run verified from a clean clone, with a fix for Rust not being on PATH;
-- a new attack run, 8 of 8 blocked;
+- channel-guard v5: a real freeze flag (#4114) and a pinned voucher key (#4115), with a ninth attack;
+- channel-guard v6 and pepe-account v6: direct payments to approved merchants (#4116, #4117), approvals settled inside the signed tree, owner setters `set_terms` and `set_merchants`, a permissionless `keep_alive`;
+- runs with x402, the MPP SDK and Smart Account Kit on testnet (`interop/`);
+- a new attack run on v6, 9 of 9 blocked;
 - CI on GitHub Actions;
 - security hardening of the demo server: localhost only, plus Host and Origin checks;
 - the flow diagram, the recorded proof on the landing page, and the demo video.
 
 ## Honest notes
 
-- Testnet only, with Circle's testnet USDC.
+- Testnet only, with Circle's testnet USDC. Not audited.
+- The MPP SDK used is an unreleased commit, and our own provider does not accept MPP payments yet. Smart Account Kit was run with channel-guard v5, not v6.
 - With no model running, the provider streams mock text and says so in every answer. The payments are real either way.
 - The live demo signs with testnet keys, so it runs on your machine. The landing page shows a recorded run instead of a live one.
 - Built by one person with an AI coding assistant (Claude, from Anthropic, through Claude Code); every commit says so. The product itself runs an open model locally. Details: https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/AI-USE.md
