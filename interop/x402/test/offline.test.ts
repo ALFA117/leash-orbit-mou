@@ -9,7 +9,7 @@ import { DEFAULT_MAX_FEE_STROOPS, PUBLIC_FACILITATOR, checkPort, facilitatorChoi
 import { GUARD_CODES, codesInText, contractErrors, describeCode, guardVerdict } from "../src/guard-codes.ts";
 import { entryAddress, leashedAuthorizeEntry, leashedSigner, loadLeash } from "../src/leashed.ts";
 import { DEFAULT_LEASH, feeMeasure, leashFile, matchesExpectation } from "../src/pay-leashed.ts";
-import { recordResult } from "../src/result.ts";
+import { earlierRuns, recordResult } from "../src/result.ts";
 
 const GUARD = "CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG";
 const ACCOUNT = "CAUV3XJBHG6FWWFWWRCJ6LWJ5MQYHZZ6JRCKQ6IFUWZODXOIVAZYSJX4";
@@ -210,4 +210,16 @@ test("fee measure and expectations (v5 refusal, v6 outcomes)", () => {
   assert.equal(matchesExpectation({ expect: { outcome: "settled" } }, false, refused(4105)).ok, false);
   // A signature error (not from the guard) never counts as the expected guard refusal.
   assert.equal(matchesExpectation(exp(4110), false, { byGuard: false, code: 3016, contract: ACCOUNT }).ok, false);
+});
+
+test("a new gate A run keeps the earlier settled runs", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "x402-")), "r.json");
+  assert.deepEqual(earlierRuns("gateA", file), []);
+  recordResult("gateA", { settled: true, date: "d1", facilitator: "f", transaction: "t1", horizon: { fee_charged_stroops: 5 }, setupTransactions: [{ hash: "s" }] }, file);
+  const first = earlierRuns("gateA", file);
+  assert.deepEqual(first, [{ date: "d1", facilitator: "f", transaction: "t1", fee_charged_stroops: 5, setupTransactions: [{ hash: "s" }] }]);
+  recordResult("gateA", { settled: true, date: "d2", facilitator: "f", transaction: "t2", earlierRuns: first }, file);
+  assert.deepEqual(earlierRuns("gateA", file).map((r) => r.transaction), ["t2", "t1"]);
+  recordResult("gateA", { settled: false, earlierRuns: earlierRuns("gateA", file) }, file);
+  assert.deepEqual(earlierRuns("gateA", file).map((r) => r.transaction), ["t2", "t1"]);
 });

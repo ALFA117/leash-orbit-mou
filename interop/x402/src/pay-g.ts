@@ -27,7 +27,7 @@ import {
 } from "./config.ts";
 import { close, listen } from "./http.ts";
 import { createLocalFacilitator } from "./local-facilitator.ts";
-import { recordResult } from "./result.ts";
+import { earlierRuns, recordResult } from "./result.ts";
 import { createSeller } from "./seller.ts";
 import { setup } from "./setup.ts";
 import { balances, horizonTx, loadOrCreateKeys } from "./wallet.ts";
@@ -106,7 +106,7 @@ export async function gateA() {
   }
   const won = attempts.find((a) => a.ok);
   if (!won?.settlement) {
-    recordResult(section, { date: new Date().toISOString(), settled: false, attempts: attempts.map(({ log: _log, ...a }) => a) });
+    recordResult(section, { date: new Date().toISOString(), settled: false, attempts: attempts.map(({ log: _log, ...a }) => a), earlierRuns: earlierRuns(section) });
     throw new Error("Gate A failed: no facilitator settled the payment");
   }
 
@@ -138,6 +138,7 @@ export async function gateA() {
     paidResponse: won.body,
     attempts: attempts.map(({ log: _log, ...a }) => ({ ...a, body: a.ok ? "(see paidResponse)" : a.body })),
     setupTransactions: setupTxs,
+    earlierRuns: earlierRuns(section),
   });
   return { hash, onChain };
 }
