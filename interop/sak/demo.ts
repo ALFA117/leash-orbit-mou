@@ -62,9 +62,9 @@ interface TxRecord {
 const txs: TxRecord[] = [];
 const log = (msg: string) => console.log(msg);
 
-function record(step: string, hash: string, ledger?: number): void {
+function record(step: string, hash: string, ledger?: number, quiet = false): void {
   txs.push({ step, hash, link: explorerTx(hash), ledger });
-  log(`  tx ${hash}  (${step})`);
+  if (!quiet) log(`  tx ${hash}  (${step})`);
 }
 
 async function main(): Promise<void> {
@@ -250,8 +250,8 @@ async function main(): Promise<void> {
   // ---------------------------------------------------------------- recover
   log("\n7. Agent takes the money back: close_start, wait, refund");
   const recovered = await recoverChannel(recoverCtx, channel, agentSel, agentRule);
-  if (recovered.closeStart) record("agent: channel.close_start", recovered.closeStart.hash, recovered.closeStart.ledger);
-  if (recovered.refund) record("agent: channel.refund (0.1 USDC back to the wallet)", recovered.refund.hash, recovered.refund.ledger);
+  if (recovered.closeStart) record("agent: channel.close_start", recovered.closeStart.hash, recovered.closeStart.ledger, true);
+  if (recovered.refund) record("agent: channel.refund (0.1 USDC back to the wallet)", recovered.refund.hash, recovered.refund.ledger, true);
   save({ channelRecovered: true });
   const balanceFinal = await balance();
   log(`  wallet balance ${usdc(balanceFinal)} USDC`);
