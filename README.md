@@ -171,6 +171,8 @@ v4 still left a smaller gap: inside one ledger, an agent could sign an `open`, h
 
 Contracts on testnet now: channel-guard v6 and pepe-account v6 (`deployments/testnet.json`, deployed 2026-12-22 UTC). The owner approved one merchant, [`GBTO6E3J…`](https://stellar.expert/explorer/testnet/account/GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK), with `max_payment` 0.1 USDC.
 
+The same channel-guard wasm is published in the Stellar Registry (testnet) as `unverified/channel-guard` 0.6.0: `stellar-registry fetch-hash unverified/channel-guard --network testnet` returns `34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f`, the hash of the deployed guard ([publish tx `9afbbf6f…`](https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392)).
+
 | Contract | ID |
 |---|---|
 | channel-guard v6 (ours) | [`CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X`](https://stellar.expert/explorer/testnet/contract/CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X) |
@@ -334,7 +336,7 @@ More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGE
 - **The budget is a UTC calendar day.** It resets at 00:00 UTC, so up to twice the daily limit can leave within seconds around midnight UTC.
 - **The guard does not see vouchers.** Money already in an open channel can be spent with that provider until the channel closes, even after a freeze. Keep deposits small; ours are 0.5 USDC.
 - **channel-guard cannot be upgraded.** Each version is a new contract and a new account.
-- **Not in the Stellar contract registry.** channel-guard is not published there; deploy it from source with the [guide](docs/USE-CHANNEL-GUARD.md).
+- **Registry name is unverified.** channel-guard v6 is published in the Stellar Registry on testnet as `unverified/channel-guard` 0.6.0 ([`9afbbf6f…`](https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392)). The verified namespace needs approval from the registry's governance, which we have not asked for.
 - **Gateway limits.** The OpenAI-style API refuses tools, images, JSON mode, `stop` and several answers per request (see [Use it in your own app](#use-it-in-your-own-app)).
 
 ## Why soroban-sdk 28

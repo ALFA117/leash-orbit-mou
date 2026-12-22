@@ -10,6 +10,8 @@ This guide describes **channel-guard v6** and **pepe-account v6**, the versions 
 
 ## 1. Deploy it
 
+The v6 wasm is in the Stellar Registry on testnet as `unverified/channel-guard` 0.6.0. `stellar-registry download unverified/channel-guard --network testnet -o channel_guard.wasm` gets the same bytes we deployed (sha256 `34140a6b…`); building from source with `stellar contract build --locked` gives them too.
+
 ```bash
 stellar contract build --locked
 stellar contract deploy --wasm target/wasm32v1-none/release/channel_guard.wasm --source YOUR_KEY --network testnet

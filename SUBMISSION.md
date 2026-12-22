@@ -36,6 +36,7 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 
 **It works with what Stellar already has (testnet).**
 
+- **Stellar Registry:** channel-guard v6 is published on testnet as `unverified/channel-guard` 0.6.0, with the same wasm hash as the deployed guard (34140a6b…, tx 9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392).
 - **x402:** the public x402.org facilitator verified and settled a 0.01 USDC payment from Pepe's leashed account to the approved merchant (tx 709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e). The same payment to a provider is refused with #4116, and 0.2 USDC with #4117.
 - **MPP:** the official MPP SDK (unreleased commit 59a6c8d, unmodified) served answers on a channel Pepe opened through channel-guard and closed it, in two runs (open 4f543596…, close df7a9efa…; open 2e012125…, close cf7bc350…).
 - **Smart Account Kit:** channel-guard (v5) attached with `add_context_rule` to a wallet running the canonical OpenZeppelin v0.8.0 wasm, deployed and signed with Smart Account Kit 0.11.1; the hashes are in `interop/sak/result-testnet.json`.
