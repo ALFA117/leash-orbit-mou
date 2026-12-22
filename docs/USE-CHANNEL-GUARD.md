@@ -40,25 +40,28 @@ Install refuses invalid parameters with 4111 and creates the rule's day counter,
 
 `__check_auth` receives every call of the signed tree, including calls the transaction never makes. When the policy approves an `open` or a `top_up`, it writes an approval that the deposit then uses. An approval is valid only in the ledger that wrote it, but within that ledger an agent could sign an `open`, hide it under another call, and later send a bare transfer to the channel's address while no channel exists there yet.
 
-So after the OpenZeppelin checks, your account should ask the guard whether an approval is still pending, whenever the agent's rule signed. pepe-account v6 does this:
+So after the OpenZeppelin checks, your account should ask the guard whether an approval is still pending, whenever a rule that carries the guard signed. pepe-account v6 does this (simplified from [`contract.rs`](../contracts/pepe-account/src/contract.rs)):
 
 ```rust
 fn __check_auth(e: Env, payload: Hash<32>, signatures: AuthPayload, contexts: Vec<Context>)
     -> Result<(), SmartAccountError>
 {
     smart_account::do_check_auth(&e, &payload, &signatures, &contexts)?;
-    if signatures.context_rule_ids.contains(AGENT_RULE_ID) {
+    // true if a signed rule is the agent rule, or any rule whose policies include GUARD
+    if a_guarded_rule_signed(&e, &signatures.context_rule_ids) {
         GuardClient::new(&e, &GUARD).assert_settled(&e.current_contract_address());
     }
     Ok(())
 }
 ```
 
-`assert_settled` is read-only and refuses with 4110 while an approval of this ledger waits for its deposit, so the whole signed tree fails and nothing it approved is left behind. Call it **only for the agent's rule**: the owner's calls to the guard's setters run with the guard on the stack, and calling it again from `__check_auth` would be refused as re-entry.
+`assert_settled` is read-only and refuses with 4110 while an approval of this ledger waits for its deposit, so the whole signed tree fails and nothing it approved is left behind. Call it **only for rules that carry the guard**: the owner's calls to the guard's setters run with the guard on the stack, and calling it again from `__check_auth` would be refused as re-entry.
 
 A third-party wallet that does not make this call keeps the weaker guarantee: approvals die with their ledger. The agent can then park money at the address of a channel it approved but never deployed. Section 7 shows how the owner gets it back.
 
-pepe-account makes the call for the agent rule its constructor created (`leash()` returns that rule's id and its guard). If you add another rule with channel-guard later, pepe-account does not make the call for it.
+pepe-account makes the call for the agent rule its constructor created (`leash()` returns that rule's id and its guard) and for any rule added later with `add_context_rule` whose policies include the same guard. A rule with a *different* channel-guard deployment is not covered; attach the same guard. An account upgraded from v5 has no leash record and makes no call.
+
+There is one pending approval per account, not per rule. On a wallet without `assert_settled`, one rule's pending approval therefore also blocks the other rules' opens and top-ups (4110) until the ledger ends: a one-ledger denial of service that any guarded key on that account can cause. On pepe-account no approval outlives its signed tree, so this cannot happen there.
 
 ## 3. What each key can do
 
@@ -106,6 +109,8 @@ Anyone can call these:
 | `channel_address(factory, account, salt)` | the address the factory deploys for that salt |
 | `assert_settled(account)` | nothing; refuses with 4110 while an approval of this ledger is pending |
 
+One more function needs no signature: `keep_alive(account, rule_id)` renews the rule's parameters and freeze flag to 90 days and its day counter to 30 days. Whoever calls it pays the rent. See section 9.
+
 ## 6. Events
 
 Every event has the topics `[name, smart_account, context_rule_id]`.
@@ -128,7 +133,7 @@ Every event has the topics `[name, smart_account, context_rule_id]`.
 
 ## 7. Recover money parked at a channel address
 
-Only possible on a wallet that does not call `assert_settled` (section 2). If an approved channel was never deployed but received a transfer, its address holds money that nobody can move yet. The owner gets it back with the channel's salt, from `channel_info` or the `channel_approved` event:
+Only possible on a wallet that does not call `assert_settled`, or for a rule it does not make the call for (section 2). If an approved channel was never deployed but received a transfer, its address holds money that nobody can move yet. The owner gets it back with the channel's salt, from `channel_info` or the `channel_approved` event:
 
 1. Through the owner's rule, call `factory.open(salt, token, account, any_key, account, 0, 0)`. With the same salt and funder, the factory deploys the channel at that same address; recipient is the account itself, no deposit, no wait.
 2. Call `channel.close_start()`, then `channel.refund()`. The refund sends the channel's whole balance to the account.
@@ -172,5 +177,5 @@ v5 answered 4110 to any bare transfer. v6 treats a transfer that no approval exp
 - **The factory's admin is trusted.** Whoever holds that key can change the code of future channels. Use a factory whose admin you control.
 - **The budget counts what leaves, not what is spent.** Money that comes back from a channel does not free up today's budget.
 - **One channel operation per transaction.** A second one while the first is unfinished is refused.
-- **Records expire if unused.** Channel records and day counters live 30 days and settings 90 days, renewed when used. Since Protocol 23 an archived entry is restored automatically when a transaction needs it; that transaction pays for the restore.
+- **Records expire if unused.** Channel records and day counters live 30 days and settings 90 days. Each renewal happens only when the entry runs low (under 7 days for records and counters, under 30 for settings). `open` and `top_up` renew their channel record and the day counter; every channel operation (`open`, `top_up`, `close_start`, `refund`) and every owner setter renews the parameters. Direct payments renew nothing. Direct payments skip renewal on purpose, so the guard adds no rent to an x402 payment, which means an agent that only pays merchants needs the owner or a keeper to call `keep_alive` now and then (once every few weeks is enough). Since Protocol 23 an archived entry is restored automatically when a transaction needs it, but that transaction pays the restore fee, which can exceed an x402 facilitator's fee cap, so the payment would be rejected.
 - **It cannot be upgraded.** A new version is a new contract that the owner attaches.
