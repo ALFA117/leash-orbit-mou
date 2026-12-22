@@ -257,3 +257,71 @@ test("the thief attack uses a voucher key other than the pinned one, and channel
   assert.equal(r.blocked, true);
   assert.match(r.by, /#4115/);
 });
+
+test("an open in flight does not hold up a request that a usable open channel can pay", async () => {
+  fresh();
+  const s = CommitmentSigner.random();
+  const { chain, actors } = fakeChain({ pinned: s });
+  const pepe = new Pepe(actors(s));
+  const open = await pepe.ensureChannel(5_000_000n);
+  // Another process is opening a second channel right now (not on chain yet, still young).
+  pepe.book.put(record({ provider: chain.dep.provider, status: "pending", commitmentPublicHex: s.publicHex }));
+  assert.equal((await pepe.ensureChannel(5_000_000n)).channel, open.channel);
+  // Only a new open waits for it.
+  pepe.book.raiseSigned(open.channel, 5_000_000n);
+  await assert.rejects(pepe.ensureChannel(5_000_000n), /may still land/);
+  assert.equal(opens(chain).length, 1);
+});
+
+test("reclaim walks a pending record: one that landed is reclaimed, one that did not is reported", async () => {
+  fresh();
+  const s = CommitmentSigner.random();
+  const { chain, actors } = fakeChain({ pinned: s });
+  const pepe = new Pepe(actors(s));
+  const landed = record({ provider: chain.dep.provider, status: "pending", commitmentPublicHex: s.publicHex });
+  const missing = record({ provider: chain.dep.provider, status: "pending", commitmentPublicHex: s.publicHex });
+  pepe.book.put(landed, missing);
+  // reconcile cannot reach the chain for the first one, so it stays pending until reclaim's own read.
+  let reads = 0;
+  const get = chain.channels.get.bind(chain.channels);
+  chain.channels.get = (id: string) => {
+    if (id === landed.channel && reads++ === 0) throw Object.assign(new Error("fetch failed"), { code: undefined });
+    return get(id);
+  };
+  chain.channels.set(landed.channel, { from: chain.dep.pepeAccount, to: chain.dep.provider, commitmentKey: s.publicHex, deposited: 5_000_000n, withdrawn: 0n, refunded: false });
+  const logs: string[] = [];
+  const r = await pepe.reclaim((x) => logs.push(x), undefined, 1);
+  assert.equal(r.channel, landed.channel);
+  assert.equal(pepe.book.get(landed.channel)?.status, "closed");
+  assert.equal(pepe.book.get(missing.channel)?.status, "pending", "never dropped while its open may land");
+  assert.ok(logs.some((l) => l.includes(missing.channel) && /not landed/.test(l)));
+});
+
+test("a voucher that cannot be saved locally is not sent, and the error says so (not 'bad message from the provider')", async () => {
+  fresh();
+  const s = CommitmentSigner.random();
+  const { actors } = fakeChain({ pinned: s });
+  const pepe = new Pepe(actors(s));
+  const c = record({ provider: "G", commitmentPublicHex: s.publicHex });
+  pepe.book.put(c);
+  const vouchers: unknown[] = [];
+  const wss = new WebSocketServer({ port: 0 });
+  wss.on("connection", (ws) =>
+    ws.on("message", (raw) => {
+      const m = JSON.parse(String(raw)) as { type: string };
+      if (m.type === "voucher") return void vouchers.push(m);
+      ws.send(JSON.stringify({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "t", paid: "0" }));
+      ws.send(JSON.stringify({ type: "tokens", text: "hello", tokens: 1, owed: "1000" }));
+    }),
+  );
+  pepe.book.raiseSigned = () => {
+    throw new Error("another process has held the lock for over 10 s");
+  };
+  try {
+    await assert.rejects(pepe.ask(`ws://localhost:${(wss.address() as { port: number }).port}`, c, "hi", 10, { idleMs: 2000 }), /could not save the voucher locally: another process/);
+    assert.equal(vouchers.length, 0);
+  } finally {
+    for (const x of wss.clients) x.terminate();
+    wss.close();
+  }
+});

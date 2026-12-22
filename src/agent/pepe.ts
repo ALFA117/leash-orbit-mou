@@ -141,11 +141,6 @@ export class Pepe {
 
   private async ensureNow(deposit: bigint, provider: string, log: (s: string) => void, atLeast: bigint): Promise<SavedChannel> {
     await this.reconcile(provider, log);
-    const inFlight = this.channels(provider).find((c) => c.status === "pending");
-    if (inFlight) {
-      // Another process (or a lost answer) may still land this open. A second one would lock a second deposit.
-      throw new Error(`an open of channel ${inFlight.channel} to this provider may still land; try again in a few minutes`);
-    }
     const saved = this.current(provider);
     const [st, pinned] = await Promise.all([
       saved
@@ -161,6 +156,12 @@ export class Pepe {
     if (saved) {
       const reuse = await this.reuse(saved, st, pinned, deposit, log, atLeast);
       if (reuse) return reuse;
+    }
+    // Only a new open is held up by one in flight: a usable open channel is used above either way.
+    const inFlight = this.channels(provider).find((c) => c.status === "pending");
+    if (inFlight) {
+      // Another process (or a lost answer) may still land this open. A second one would lock a second deposit.
+      throw new Error(`an open of channel ${inFlight.channel} to this provider may still land; try again in a few minutes`);
     }
     const commitment = this.a.commitment;
     if (commitment.publicHex !== pinned) {
@@ -246,7 +247,8 @@ export class Pepe {
    */
   async reclaim(log: (s: string) => void = () => {}, provider = this.a.dep.provider, pollMs = 4000): Promise<ReclaimResult> {
     await this.reconcile(provider, log);
-    const todo = this.channels(provider).filter((c) => c.status === "open" || c.status === "closing");
+    // Pending ones too: reconcile settles most, and one it could not reach may have landed by now.
+    const todo = this.channels(provider).filter((c) => c.status !== "closed");
     if (!todo.length) throw new Error("Pepe has no channel with this provider");
     const balanceOf = async () => BigInt((await this.a.sb.read(this.a.dep.usdc, "balance", new Address(this.a.dep.pepeAccount).toScVal())) as bigint);
     const before = await balanceOf();
@@ -256,7 +258,10 @@ export class Pepe {
     const failures: string[] = [];
     for (const c of todo) {
       try {
-        const st = await readChannel(this.a.sb, c.channel);
+        const st = await readChannel(this.a.sb, c.channel).catch((e: unknown) => {
+          if (c.status === "pending" && notFound(e)) throw new Error("its open has not landed (yet); run reclaim again in a few minutes");
+          throw e;
+        });
         if (st.balance === 0n) {
           this.book.patch(c.channel, { status: "closed" });
           continue;
@@ -429,8 +434,13 @@ export class Pepe {
             const v = signer.sign(c.channel, amount, passphrase);
             const signMs = performance.now() - t0;
             // Saved before it is sent: after a crash Pepe must never think it signed less than it did.
+            try {
+              this.book.raiseSigned(c.channel, amount);
+            } catch (e) {
+              // A local storage failure (lock held, disk full), not the provider's fault. Nothing unsaved is sent.
+              return stop(`could not save the voucher locally: ${(e as Error).message}`);
+            }
             signed = amount;
-            this.book.raiseSigned(c.channel, signed);
             send(ws, { type: "voucher", amount: v.amount.toString(), sig: v.sig });
             vouchers++;
             ev.onVoucher?.(amount, tokens, signMs);
