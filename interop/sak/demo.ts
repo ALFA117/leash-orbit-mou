@@ -27,6 +27,7 @@ import { guardParamsScVal } from "./src/guard-params.ts";
 import {
   contractErrors,
   contractWasmHash,
+  entryAddress,
   explorerContract,
   explorerTx,
   horizonSuccessful,
@@ -118,7 +119,7 @@ async function main(): Promise<void> {
   // ---------------------------------------------------------------- money
   log("\n1. Fund fresh testnet accounts");
   await Promise.all([friendbot(feePayer.publicKey()), friendbot(provider.publicKey())]);
-  const buy = await trustlineAndBuyUsdc(feePayer, pass, "200", WALLET_FUNDING + 1_000_000n);
+  const buy = await trustlineAndBuyUsdc(feePayer, pass, "20", WALLET_FUNDING + 1_000_000n);
   record("fee payer: USDC trustline and strict-send path payment XLM -> USDC on the testnet DEX", buy.hash);
   log(`  bought ${usdc(buy.received ?? 0n)} USDC`);
   const providerLine = await addUsdcTrustline(provider, pass);
@@ -374,9 +375,7 @@ async function simulateAsAgent(
   const { sequence } = await server.getLatestLedger();
   const signed = await Promise.all(
     (recording.result?.auth ?? []).map((entry) => {
-      const c = entry.credentials;
-      const who = c.type === "sorobanCredentialsAddress" ? Address.fromScAddress(c.address.address).toString() : undefined;
-      return who === wallet ? signEntryAsRule(entry, agent, agentRule, pass, sequence + 60) : entry;
+      return entryAddress(entry) === wallet ? signEntryAsRule(entry, agent, agentRule, pass, sequence + 60) : entry;
     }),
   );
   const sim = await server.simulateTransaction(await build(signed));

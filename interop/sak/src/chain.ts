@@ -4,6 +4,7 @@
  */
 import {
   Account,
+  Address,
   Contract,
   Keypair,
   Operation,
@@ -29,6 +30,14 @@ export function explorerContract(id: string): string {
 /** Number of auth contexts `__check_auth` receives for this invocation tree. */
 export function countContexts(inv: xdr.SorobanAuthorizedInvocation): number {
   return 1 + inv.subInvocations.reduce((n: number, s: xdr.SorobanAuthorizedInvocation) => n + countContexts(s), 0);
+}
+
+/** Credential address of an auth entry, or undefined for source-account credentials. */
+export function entryAddress(entry: xdr.SorobanAuthorizationEntry): string | undefined {
+  const c = entry.credentials;
+  if (c.type === "sorobanCredentialsAddress") return Address.fromScAddress(c.address.address).toString();
+  if (c.type === "sorobanCredentialsAddressV2") return Address.fromScAddress(c.addressV2.address).toString();
+  return undefined;
 }
 
 export interface ContractErrorEvent {
