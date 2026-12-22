@@ -1,0 +1,7 @@
+# A workspace of its own, so the root install never pulls in the MPP SDK.
+# pnpm 12 stops on dependencies with install scripts unless they are approved here.
+# @stellar/mpp comes from GitHub at a pinned commit of main (unreleased). pnpm builds it with the
+# SDK's own `prepare` script (tsc), approved for this exact commit only.
+allowBuilds:
+  esbuild: true
+  "@stellar/mpp@https://codeload.github.com/stellar/stellar-mpp-sdk/tar.gz/59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1": true
