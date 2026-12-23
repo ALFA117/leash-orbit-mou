@@ -8,18 +8,20 @@
  * friendbot, with a USDC trustline), saves its secret in .env.testnet.provider and its address
  * in deployments/testnet.json as `provider2`. An identity that already exists is reused, and
  * funded or given its trustline only if Horizon testnet shows it has none.
+ *
+ * It needs only the owner's key (`.env.testnet.owner`), never Pepe's: see src/owner/owner.ts.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Address, xdr } from "@stellar/stellar-sdk";
 import { ROOT, secretsFile } from "../lib/config.ts";
-import { loadActors } from "../lib/actors.ts";
+import { explain } from "../lib/explain.ts";
+import { approveProvider, loadOwner } from "./owner.ts";
 
 const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const USDC_ASSET = `USDC:${USDC_ISSUER}`;
 const HORIZON = "https://horizon-testnet.stellar.org";
-const a = loadActors();
+const o = loadOwner();
 const stellar = (...args: string[]) => execFileSync("stellar", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** The CLI's own error, in one line. */
@@ -113,24 +115,14 @@ async function secondProvider(): Promise<string> {
 
 try {
   const provider = process.argv[2] || (await secondProvider());
-  const rule = xdr.ScVal.scvU32(a.dep.agentRuleId);
-  const account = new Address(a.dep.pepeAccount).toScVal();
-  const params = (await a.sb.read(a.dep.channelGuard, "params", rule, account)) as { providers: string[] };
-  const current = params.providers.map(String);
-  if (current.includes(provider)) {
-    console.log(`already approved: ${current.join(", ")}`);
+  const r = await approveProvider(o, provider);
+  if (!r.tx) {
+    console.log(r.what);
     process.exit(0);
   }
-  const next = [...current, provider];
-  console.error(`· owner signs set_providers: ${next.length} providers`);
-  const tx = await a.sb.invoke(
-    a.dep.channelGuard,
-    "set_providers",
-    [xdr.ScVal.scvVec(next.map((p) => new Address(p).toScVal())), rule, account],
-    a.owner,
-  );
-  console.log(`approved ${provider} by the owner in ${tx.hash}`);
+  console.log(`approved ${provider} by the owner in ${r.tx.hash}`);
 } catch (e) {
-  console.error(`approve-provider: ${(e as Error).message}`);
+  const { by, detail } = explain(e, o.dep.channelGuard);
+  console.error(`approve-provider: ${by === "client" ? detail : `${by}: ${detail}`}`);
   process.exit(1);
 }
