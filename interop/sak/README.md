@@ -4,7 +4,26 @@ This package shows that channel-guard can leash a **standard OpenZeppelin `stell
 
 > Testnet only. channel-guard is not audited. Every key in the demo is created fresh for the run.
 
-## What one run proved (Stellar testnet, 2026-12-22 04:53-04:55 UTC)
+## channel-guard v6 (Stellar testnet, 2026-12-23 03:49-03:51 UTC)
+
+`pnpm run demo -- --target targets/v6.json` ran against the live channel-guard v6 [`CAFFXWGE…GY3X`](https://stellar.expert/explorer/testnet/contract/CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X) and the v6 channel factory `CABBADEK…ZWP6` from [`deployments/testnet.json`](../../deployments/testnet.json). Everything is in [`result-testnet.v6.json`](result-testnet.v6.json): 11 transactions, each one successful on Horizon, and four simulated refusals. The wallet [`CCBPWFQP…BJMH4`](https://stellar.expert/explorer/testnet/contract/CCBPWFQPXSQT5GWOUXXSUA26WTJK2KEJG5ZQTUKWN5UJFXAZIN4BJMH4) runs the canonical OZ v0.8.0 WASM `c514d35e…`, and the guard's WASM is `34140a6b…`, the hash in the root README. The rule's `GuardParams` list two merchants (a fresh one made by the run, then the deployment's `GBTO6E3J…`) with `max_payment` 0.1 USDC, as in the deployment.
+
+| Step | Who signs | Result |
+|---|---|---|
+| Deploy the wallet, send it 1 USDC | fee payer | [`bd4f5861…`](https://stellar.expert/explorer/testnet/tx/bd4f58617495ca4ea130ed12a1b0ac21e3569136a2e3d8540880830977506e0b), [`7159c172…`](https://stellar.expert/explorer/testnet/tx/7159c172b04f280d2c3c7be4a8942a97f477ed18d9087df81439d629fa6c61f8) |
+| `kit.rules.add(Default, "agent", [agent key], {channel-guard v6: GuardParams})` | owner (rule 0) | [`0e49cf56…`](https://stellar.expert/explorer/testnet/tx/0e49cf56729582cfb2e7d26d731c96a93e92eab7fdd8c1f52feeeb7e7303329e), rule 1 |
+| `factory.open`: a 0.1 USDC channel to the approved provider | agent (rule 1 only) | [`e2d1a664…`](https://stellar.expert/explorer/testnet/tx/e2d1a6643e8dcdb9d1a26535e6e2c9a0f1279dc82bbbd4c69f548e5ea993a50c). `spent_today` = 0.1 USDC |
+| `usdc.transfer(wallet → merchant, 0.01 USDC)`, a direct payment within `max_payment` | agent (rule 1 only) | **allowed and sent**: [`0d23401d…`](https://stellar.expert/explorer/testnet/tx/0d23401d6a3f14dbf562b2fff8cccbf2e518e1cae5027ff0a94d139c143a6e1f). The merchant holds 0.01 USDC, `spent_today` = 0.11 USDC |
+| `usdc.transfer(wallet → a stranger)` and `(wallet → the provider)` | agent, **simulated only** | refused with channel-guard **#4116 MerchantNotApproved** (both) |
+| `usdc.transfer(wallet → merchant, max_payment + 1)` | agent, **simulated only** | refused with **#4117 PaymentTooLarge** |
+| `factory.open(to = stranger)` | agent, **simulated only** | refused with **#4104 ProviderNotApproved** |
+| `close_start`, then `refund` after 12 ledgers | agent (rule 1 only) | [`d932c612…`](https://stellar.expert/explorer/testnet/tx/d932c61273c9dfe70f1784346e3d0d4c5af255c80eea2a3dde9f37e87a2a48df), [`99858c28…`](https://stellar.expert/explorer/testnet/tx/99858c286aaf5b77fcfc446f8ea05e24f2935ba566ba6f754ae362ea25216f92). The wallet is back at 0.99 USDC (1 minus the payment) |
+
+Afterwards `pnpm run recover -- <run file> --sweep` emptied the wallet ([`338e0c9e…`](https://stellar.expert/explorer/testnet/tx/338e0c9e13ba89668b90e973de462646229fcdc4800b12268269c0b95294bf67)) and sold the fee payer's and the merchant's USDC back to XLM ([`d949253c…`](https://stellar.expert/explorer/testnet/tx/d949253c073c3f2b13c918e2766df49e2df5efb203f59ab2698f1962b1c19669), [`44d81234…`](https://stellar.expert/explorer/testnet/tx/44d81234905ed772e5742184fad62e4ae3cd926da480e4dc1a329978030243c1)). The run's other four transactions (funding and trustlines) are in the result file. The run uses only its own fresh keys and wallet: it never signs for Pepe's account or the deployment's owner, and it never pays the deployment's merchant.
+
+An attempt three minutes earlier (03:46 UTC) stopped at the stranger check: the stranger had no USDC trustline, so the token failed (#13) before the guard ran. The demo recovered the channel, `recover --sweep` cleaned up, and the stranger now gets a trustline.
+
+## channel-guard v5 (Stellar testnet, 2026-12-22 04:53-04:55 UTC)
 
 All of this is in [`result-testnet.json`](result-testnet.json). It holds addresses, WASM hashes, rule IDs, the simulated verdicts and eight transactions, each one successful on Horizon.
 
@@ -32,6 +51,7 @@ What is not stock SAK, and why:
 cd interop/sak
 pnpm install --ignore-workspace --allow-build esbuild   # or plain `pnpm install`: this folder's own pnpm-workspace.yaml approves esbuild
 pnpm run demo        # about 2 minutes, a minute of it the 12-ledger refund wait
+pnpm run demo -- --target targets/v6.json   # the same on channel-guard v6, plus a real merchant payment
 pnpm run check       # typecheck + offline tests
 ```
 
@@ -40,7 +60,7 @@ The demo needs Node 22.12+ and internet access to testnet: friendbot, Horizon, S
 Where the public result goes:
 
 - A run that passes every check on the default target replaces [`result-testnet.json`](result-testnet.json) (or writes where `--out <file>` says).
-- A passing run on another target writes `result-testnet.<target file name>.json`, so the v5 evidence stays.
+- A passing run on another target writes `result-testnet.<target file name>.json`, so the v5 evidence stays (the v6 run wrote [`result-testnet.v6.json`](result-testnet.v6.json)).
 - A failed or incomplete run writes to `data/result-incomplete-<time>.json` and never touches a committed file.
 
 ### If a run stops half way
@@ -62,13 +82,13 @@ The guard target is a JSON file, [`targets/v5-testnet.json`](targets/v5-testnet.
 { "paramsVersion": 5, "channelGuard": "C…", "factory": "C…", "usdc": "C…" }
 ```
 
-For a v6 deployment, `paramsVersion: 6` also sends `merchants` (default `[]`) and `max_payment` (default `0`) in `GuardParams`. See [`targets/v6-example.json`](targets/v6-example.json).
+For a v6 deployment, `paramsVersion: 6` also sends `merchants` (default `[]`) and `max_payment` (default `0`) in `GuardParams`. See [`targets/v6-example.json`](targets/v6-example.json), and [`targets/v6.json`](targets/v6.json) for the live v6. With `"freshMerchant": true` the demo creates its own merchant account, puts it first in `merchants`, and the agent pays it once for real (0.01 USDC, or `max_payment` if smaller). [`src/merchant.ts`](src/merchant.ts) holds this plan; if the guard would refuse the payment (for example `max_payment` 0), the demo stops before sending it.
 
-The expected refusals follow the version ([`src/expect.ts`](src/expect.ts)). In v5 the agent's direct transfer to the provider is #4110 UnexpectedTransfer. In v6 a direct transfer is a payment to a merchant, so the same call is #4116 MerchantNotApproved (the provider is not a merchant). When the v6 target lists merchants, the demo also simulates a payment of `max_payment + 1` to the first one and expects #4117 PaymentTooLarge. The open to a stranger is #4104 in both.
+The expected refusals follow the version ([`src/expect.ts`](src/expect.ts)). In v5 the agent's direct transfer to the provider is #4110 UnexpectedTransfer. In v6 a direct transfer is a payment to a merchant, so the same call is #4116 MerchantNotApproved (the provider is not a merchant), and so is a transfer to the stranger. When the v6 target lists merchants, the demo also simulates a payment of `max_payment + 1` to the first one and expects #4117 PaymentTooLarge. The open to a stranger is #4104 in both.
 
 ```bash
 pnpm run demo -- --target targets/my-v6.json
-pnpm run demo -- --target ../../deployments/testnet-v6.json --params-version 6   # a deployments file has no paramsVersion
+pnpm run demo -- --target ../../deployments/testnet.json --params-version 6   # a deployments file has no paramsVersion; its maxPayment is read as max_payment
 ```
 
 ## Leash your own SAK wallet
@@ -99,11 +119,11 @@ const tx = await kit.rules.add(
 await kit.signAndSubmitAdmin(tx);                                         // owner signs (passkey); the demo uses multiSigners.adminOperation
 ```
 
-[`src/guard-params.ts`](src/guard-params.ts) builds the same value for v5 and v6. The testnet IDs are in [`targets/v5-testnet.json`](targets/v5-testnet.json). When the agent signs, it must name its own rule for every auth context (`resolveContextRuleIds`). See `sakSubmit` in [`demo.ts`](demo.ts).
+[`src/guard-params.ts`](src/guard-params.ts) builds the same value for v5 and v6. The testnet IDs are in [`targets/v6.json`](targets/v6.json) (v6) and [`targets/v5-testnet.json`](targets/v5-testnet.json) (v5). When the agent signs, it must name its own rule for every auth context (`resolveContextRuleIds`). See `sakSubmit` in [`demo.ts`](demo.ts).
 
 ## Limits
 
-- **Testnet and channel-guard v5 only.** v6 is supported by the target file and its expected codes are unit-tested, but it has not been run on chain here.
+- **Testnet only.** Runs are recorded for channel-guard v5 and v6, each with one wallet and one agent rule.
 - **The owner rule can always override.** The owner's Default rule has no policy, so the owner can remove the agent rule, change the guard's parameters or move the money. That is intended: the leash binds the agent, not the owner.
 - **The agent's key must be in no other rule.** A second rule without channel-guard would be a way around it.
 - **An approval can outlive an unexecuted call, within one ledger.** channel-guard runs inside the account's `__check_auth`. It sees every call the agent signed, including calls the transaction never makes. An `open` the agent signed but did not execute still writes the guard's approval for the deposit, and that approval stays usable for the rest of that ledger. The next pepe-account closes this gap in its own `__check_auth`. A third-party wallet such as this one runs the stock OpenZeppelin account, so it does not have that protection. The approval is never valid in a later ledger.

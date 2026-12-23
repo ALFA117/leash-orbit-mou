@@ -3,7 +3,7 @@
  *
  * The default is channel-guard v5 on testnet. To run against v6, pass a file
  * with `paramsVersion: 6` (it also needs `merchants` and `max_payment`), or a
- * deployments/*.json file plus `--params-version 6`.
+ * deployments/*.json file plus `--params-version 6` (its `maxPayment` is read too).
  */
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -31,6 +31,11 @@ export interface GuardTarget {
   merchants: string[];
   /** v6 only: largest single direct payment, token base units. */
   maxPayment: bigint;
+  /**
+   * v6 only: the demo creates a fresh merchant account (with a USDC trustline),
+   * puts it first in `merchants`, and pays it once for real within `max_payment`.
+   */
+  freshMerchant: boolean;
 }
 
 function contractId(raw: Record<string, unknown>, key: string, file: string): string {
@@ -55,17 +60,25 @@ export function parseTarget(raw: unknown, file: string, versionOverride?: number
 
   let merchants: string[] = [];
   let maxPayment = 0n;
+  let freshMerchant = false;
   if (version === 6) {
     const m = o.merchants ?? [];
     if (!Array.isArray(m) || !m.every((x) => typeof x === "string" && (StrKey.isValidEd25519PublicKey(x) || StrKey.isValidContract(x)))) {
       throw new Error(`${file}: merchants must be a list of G... or C... addresses`);
     }
     merchants = m as string[];
-    const mp = o.max_payment ?? "0";
+    // Target files use max_payment (as in GuardParams); deployments/*.json use maxPayment.
+    if (o.max_payment !== undefined && o.maxPayment !== undefined && String(o.max_payment) !== String(o.maxPayment)) {
+      throw new Error(`${file}: max_payment and maxPayment disagree`);
+    }
+    const mp = o.max_payment ?? o.maxPayment ?? "0";
     if ((typeof mp !== "string" && typeof mp !== "number") || !/^\d+$/.test(String(mp))) {
       throw new Error(`${file}: max_payment must be a non-negative integer (token base units)`);
     }
     maxPayment = BigInt(mp);
+    const fm = o.freshMerchant ?? false;
+    if (typeof fm !== "boolean") throw new Error(`${file}: freshMerchant must be true or false`);
+    freshMerchant = fm;
   }
 
   return {
@@ -78,6 +91,7 @@ export function parseTarget(raw: unknown, file: string, versionOverride?: number
     usdc: contractId(o, "usdc", file),
     merchants,
     maxPayment,
+    freshMerchant,
   };
 }
 

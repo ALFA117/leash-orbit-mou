@@ -14,6 +14,8 @@ export interface RunState {
   owner: string;
   agent: string;
   voucher: string;
+  /** v6 with freshMerchant: the merchant the demo paid directly. */
+  merchant?: string;
   wallet?: string;
   agentRule?: number;
   channel?: string;

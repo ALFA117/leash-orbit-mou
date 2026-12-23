@@ -39,7 +39,7 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 - **Stellar Registry:** channel-guard v6 is published on testnet as `unverified/channel-guard` 0.6.0, with the same wasm hash as the deployed guard (34140a6b…, tx 9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392).
 - **x402:** the public x402.org facilitator verified and settled a 0.01 USDC payment from Pepe's leashed account to the approved merchant (tx 709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e). The same payment to a provider is refused with #4116, and 0.2 USDC with #4117.
 - **MPP:** the official MPP SDK (unreleased commit 59a6c8d, unmodified) served answers on a channel Pepe opened through channel-guard and closed it, in two runs (open 4f543596…, close df7a9efa…; open 2e012125…, close cf7bc350…).
-- **Smart Account Kit:** channel-guard (v5) attached with `add_context_rule` to a wallet running the canonical OpenZeppelin v0.8.0 wasm, deployed and signed with Smart Account Kit 0.11.1; the hashes are in `interop/sak/result-testnet.json`.
+- **Smart Account Kit:** channel-guard v6 attached with `add_context_rule` to a wallet running the canonical OpenZeppelin v0.8.0 wasm, deployed and signed with Smart Account Kit 0.11.1, including a real direct payment to a merchant and the #4116/#4117 refusals; the hashes are in `interop/sak/result-testnet.v6.json` (the earlier v5 run: `interop/sak/result-testnet.json`).
 
 **We broke it ourselves first.** Smart account policies also see calls that were signed but never made. We used that to move 0.3 USDC on testnet while Pepe was frozen on v3 (tx 87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15). The same attack on v4 is refused. In v6 Pepe's account also asks the guard, after every signature check, whether an approval is still unused, so a signed call tree that hides a deposit fails whole.
 
@@ -85,7 +85,7 @@ The work began on 2026-12-13, before the period opened. [CHANGELOG.md](CHANGELOG
 ## Honest notes
 
 - Testnet only, with Circle's testnet USDC. Not audited.
-- The MPP SDK used is an unreleased commit, and our own provider does not accept MPP payments yet. Smart Account Kit was run with channel-guard v5, not v6.
+- The MPP SDK used is an unreleased commit, and our own provider does not accept MPP payments yet.
 - With no model running, the provider streams mock text and says so in every answer. The payments are real either way.
 - The live demo signs with testnet keys, so it runs on your machine. The landing page shows a recorded run instead of a live one.
 - Built by one person with an AI coding assistant (Claude, from Anthropic, through Claude Code); every commit says so. The product itself runs an open model locally. Details: https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/AI-USE.md

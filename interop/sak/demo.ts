@@ -2,7 +2,7 @@
  * channel-guard on a standard Smart Account Kit wallet, end to end on Stellar testnet.
  *
  *   pnpm run demo                                   # channel-guard v5 (targets/v5-testnet.json)
- *   pnpm run demo -- --target targets/my-v6.json    # another deployment
+ *   pnpm run demo -- --target targets/v6.json       # channel-guard v6, with a real merchant payment
  *   pnpm run demo -- --out result-mine.json         # where a passing run writes its result
  *   pnpm run demo -- --leave-open                   # stop with the channel open (try `pnpm run recover`)
  *
@@ -20,6 +20,7 @@ import { buildCall, sakSubmit } from "./src/submit.ts";
 import { recoverChannel, tokenBalance, type RecoverContext } from "./src/recover.ts";
 import { writeRunState, type RunState } from "./src/state.ts";
 import { guardParamsScVal } from "./src/guard-params.ts";
+import { DIRECT_AMOUNT, expectedFinalBalance, plannedMerchantPayment, wantsFreshMerchant, withFreshMerchant } from "./src/merchant.ts";
 import {
   contractErrors,
   contractWasmHash,
@@ -48,7 +49,6 @@ const CHANNEL_DEPOSIT = 1_000_000n; // 0.1 USDC
 const DAILY_LIMIT = 10_000_000n; // 1 USDC
 const MAX_REFUND_WAIT = 120;
 const REFUND_WAIT = 12;
-const DIRECT_AMOUNT = 100_000n; // 0.01 USDC
 const MAX_XLM_FOR_USDC = "100"; // cap on what the 1 USDC may cost on the testnet DEX
 
 interface TxRecord {
@@ -69,16 +69,16 @@ function record(step: string, hash: string, ledger?: number, quiet = false): voi
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  const target = targetFromArgs(argv);
+  const fileTarget = targetFromArgs(argv);
   const flags = runFlags(argv);
-  const server = new rpc.Server(target.rpcUrl);
-  const pass = target.networkPassphrase;
+  const server = new rpc.Server(fileTarget.rpcUrl);
+  const pass = fileTarget.networkPassphrase;
   const startedAt = new Date().toISOString();
-  log(`channel-guard v${target.paramsVersion} ${target.channelGuard} on a Smart Account Kit wallet (Stellar testnet, ${startedAt})`);
+  log(`channel-guard v${fileTarget.paramsVersion} ${fileTarget.channelGuard} on a Smart Account Kit wallet (Stellar testnet, ${startedAt})`);
 
   // The issuer we buy from must be the asset behind the target's USDC SAC.
   const sacFromIssuer = usdcAsset().contractId(pass);
-  if (sacFromIssuer !== target.usdc) throw new Error(`USDC:${USDC_ISSUER_TESTNET} is ${sacFromIssuer}, not the target's ${target.usdc}`);
+  if (sacFromIssuer !== fileTarget.usdc) throw new Error(`USDC:${USDC_ISSUER_TESTNET} is ${sacFromIssuer}, not the target's ${fileTarget.usdc}`);
 
   // ---------------------------------------------------------------- fresh keys
   const feePayer = Keypair.random(); // sources transactions, pays fees, buys the USDC
@@ -86,7 +86,14 @@ async function main(): Promise<void> {
   const owner = Keypair.random();
   const agent = Keypair.random();
   const voucher = Keypair.random(); // signs the agent's vouchers; only its public key goes on chain
-  const stranger = Keypair.random().publicKey();
+  // A real account with a USDC trustline, so a transfer to it reaches the guard
+  // (to an address with no trustline the token itself fails first, #13).
+  const strangerKp = Keypair.random();
+  const stranger = strangerKp.publicKey();
+  // v6 with freshMerchant: our own merchant goes first in the rule's merchants, so the
+  // demo can pay it for real without touching anyone else's account.
+  const merchant = wantsFreshMerchant(fileTarget) ? Keypair.random() : undefined;
+  const target: GuardTarget = withFreshMerchant(fileTarget, merchant?.publicKey());
   const dataDir = join(PACKAGE_DIR, "data");
   mkdirSync(dataDir, { recursive: true });
   const runFile = join(dataDir, `run-${startedAt.replace(/[:.]/g, "-")}.json`);
@@ -99,6 +106,7 @@ async function main(): Promise<void> {
     owner: owner.secret(),
     agent: agent.secret(),
     voucher: voucher.secret(),
+    ...(merchant ? { merchant: merchant.secret() } : {}),
   };
   const save = (patch: Partial<RunState>) => writeRunState(runFile, Object.assign(state, patch));
   save({});
@@ -107,12 +115,18 @@ async function main(): Promise<void> {
 
   // ---------------------------------------------------------------- money
   log("\n1. Fund fresh testnet accounts");
-  await Promise.all([friendbot(feePayer.publicKey()), friendbot(provider.publicKey())]);
+  await Promise.all([friendbot(feePayer.publicKey()), friendbot(provider.publicKey()), friendbot(stranger), ...(merchant ? [friendbot(merchant.publicKey())] : [])]);
   const buy = await trustlineAndBuyExactUsdc(feePayer, pass, WALLET_FUNDING, MAX_XLM_FOR_USDC);
   record("fee payer: USDC trustline and strict-receive path payment XLM -> exactly 1 USDC on the testnet DEX", buy.hash);
   log(`  bought ${usdc(buy.received ?? 0n)} USDC`);
   const providerLine = await addUsdcTrustline(provider, pass);
   record("provider: USDC trustline", providerLine.hash);
+  const strangerLine = await addUsdcTrustline(strangerKp, pass);
+  record("stranger: USDC trustline (never approved, never paid)", strangerLine.hash);
+  if (merchant) {
+    const merchantLine = await addUsdcTrustline(merchant, pass);
+    record("merchant: USDC trustline", merchantLine.hash);
+  }
 
   // ---------------------------------------------------------------- wallet
   log("\n2. Create a canonical OpenZeppelin v0.8.0 smart account (Smart Account Kit bindings), owner = Ed25519 key");
@@ -200,6 +214,8 @@ async function main(): Promise<void> {
   let spentToday = 0n;
   let balanceAfterOpen = 0n;
   const simulated: Verdict[] = [];
+  let merchantPaid = 0n;
+  let merchantPayment: { to: string; amount: string; hash: string; merchantBalance: string; spentTodayAfter: string } | undefined;
   try {
     channelWasm = await contractWasmHash(server, channel);
     channelProvider = String(await readContract(server, pass, target.channelGuard, "channel_provider", new Address(wallet).toScVal(), new Address(channel).toScVal()));
@@ -208,6 +224,26 @@ async function main(): Promise<void> {
     log(`  guard: channel_provider = ${channelProvider}, spent_today = ${usdc(spentToday)} USDC; wallet ${usdc(balanceAfterOpen)} USDC`);
     if (channelProvider !== provider.publicKey()) throw new Error("the guard did not register the channel under the provider");
     if (spentToday !== CHANNEL_DEPOSIT) throw new Error(`spent_today is ${spentToday}, expected ${CHANNEL_DEPOSIT}`);
+
+    // -------------------------------------------------------------- direct payment (v6)
+    if (merchant) {
+      const amount = plannedMerchantPayment(target, merchant.publicKey());
+      log(`\n5b. Agent pays the approved merchant directly: usdc.transfer(wallet -> merchant, ${usdc(amount)} USDC), max_payment ${usdc(target.maxPayment)}`);
+      const pay = await buildCall(target, feePayer, target.usdc, "transfer", [
+        new Address(wallet).toScVal(),
+        new Address(merchant.publicKey()).toScVal(),
+        nativeToScVal(amount, { type: "i128" }),
+      ]);
+      const paid = await sakSubmit(kit, server, pay, agentSel, agentRule, false);
+      record(`agent: usdc.transfer(wallet -> merchant, ${usdc(amount)} USDC), a direct payment within max_payment`, paid.hash, paid.ledger);
+      const merchantBalance = await tokenBalance(server, target, merchant.publicKey());
+      spentToday = BigInt((await readContract(server, pass, target.channelGuard, "spent_today", xdr.ScVal.scvU32(agentRule), new Address(wallet).toScVal())) as bigint);
+      log(`  merchant holds ${usdc(merchantBalance)} USDC; guard spent_today = ${usdc(spentToday)} USDC`);
+      if (merchantBalance !== amount) throw new Error(`the merchant holds ${merchantBalance}, expected ${amount}`);
+      if (spentToday !== CHANNEL_DEPOSIT + amount) throw new Error(`spent_today is ${spentToday}, expected ${CHANNEL_DEPOSIT + amount}`);
+      merchantPaid = amount;
+      merchantPayment = { to: merchant.publicKey(), amount: amount.toString(), hash: paid.hash, merchantBalance: merchantBalance.toString(), spentTodayAfter: spentToday.toString() };
+    }
 
     // -------------------------------------------------------------- refusals
     log("\n6. Simulate what the agent must not do (nothing is sent)");
@@ -221,6 +257,15 @@ async function main(): Promise<void> {
         transferArgs(provider.publicKey(), DIRECT_AMOUNT),
         "usdc.transfer(wallet -> approved provider, 0.01 USDC)",
         expectedDirectTransferCode(target, provider.publicKey(), DIRECT_AMOUNT),
+      ),
+    );
+    simulated.push(
+      await sim(
+        target.usdc,
+        "transfer",
+        transferArgs(stranger, DIRECT_AMOUNT),
+        "usdc.transfer(wallet -> a stranger G account, 0.01 USDC)",
+        expectedDirectTransferCode(target, stranger, DIRECT_AMOUNT),
       ),
     );
     simulated.push(
@@ -257,7 +302,8 @@ async function main(): Promise<void> {
   log(`  wallet balance ${usdc(balanceFinal)} USDC`);
   if (checksError) throw checksError;
   if (!recovered.refund) throw new Error("the channel was not refunded");
-  if (balanceFinal !== balanceFunded) throw new Error(`wallet holds ${balanceFinal}, expected ${balanceFunded}`);
+  const expectedFinal = expectedFinalBalance(balanceFunded, merchantPaid);
+  if (balanceFinal !== expectedFinal) throw new Error(`wallet holds ${balanceFinal}, expected ${expectedFinal}`);
 
   // ---------------------------------------------------------------- evidence
   log("\n8. Check every transaction on Horizon");
@@ -274,7 +320,7 @@ async function main(): Promise<void> {
     network: "testnet",
     rpcUrl: target.rpcUrl,
     sdk: { "smart-account-kit": "0.11.1", "smart-account-kit-bindings": "0.6.0", "@stellar/stellar-sdk": "17.4.0" },
-    target: { file: relative(PACKAGE_DIR, target.file), paramsVersion: target.paramsVersion, channelGuard: target.channelGuard, factory: target.factory, usdc: target.usdc },
+    target: { file: relative(PACKAGE_DIR, target.file), paramsVersion: target.paramsVersion, channelGuard: target.channelGuard, factory: target.factory, usdc: target.usdc, ...(target.paramsVersion === 6 ? { freshMerchant: target.freshMerchant } : {}) },
     wallet: {
       address: wallet,
       link: explorerContract(wallet),
@@ -296,15 +342,17 @@ async function main(): Promise<void> {
       max_refund_wait: MAX_REFUND_WAIT,
       ...(target.paramsVersion === 6 ? { merchants: target.merchants, max_payment: target.maxPayment.toString() } : {}),
     },
-    accounts: { feePayer: feePayer.publicKey(), provider: provider.publicKey(), stranger },
+    accounts: { feePayer: feePayer.publicKey(), provider: provider.publicKey(), stranger, ...(merchant ? { merchant: merchant.publicKey() } : {}) },
     channel: { address: channel, wasmHash: channelWasm, deposit: CHANNEL_DEPOSIT.toString(), refundWait: REFUND_WAIT },
     reads: { channelProvider, spentToday: spentToday.toString() },
     balances: { funded: balanceFunded.toString(), afterOpen: balanceAfterOpen.toString(), final: balanceFinal.toString() },
+    ...(merchantPayment ? { merchantPayment } : {}),
     simulated,
     signing: "Owner and agent signatures were made by Smart Account Kit: kit.multiSigners.adminOperation / operation with kit.externalSigners.addEd25519FromSecret for transactions, signAuthEntryWithSigners for the simulations. Rule IDs were chosen explicitly (owner 0, agent rule for every auth context).",
     transactions: txs,
     allChecksPassed: allOk,
   });
+  if (merchant) log(`\nThe wallet still holds its USDC, and the merchant its payment. To sell it all back to XLM: pnpm run recover -- ${relative(PACKAGE_DIR, runFile)} --sweep`);
   if (!allOk) process.exitCode = 1;
 }
 

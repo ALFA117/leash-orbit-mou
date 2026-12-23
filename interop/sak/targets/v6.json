@@ -1,0 +1,13 @@
+{
+  "note": "channel-guard v6 on Stellar testnet (deployments/testnet.json at the repo root). merchants and max_payment match that deployment; freshMerchant makes the demo add its own fresh merchant first and pay it once within max_payment. The deployment's Ed25519 verifier (CCWFGT6W...) is not used: the SAK wallet's signers go through SAK's canonical verifier.",
+  "network": "testnet",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "paramsVersion": 6,
+  "channelGuard": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+  "factory": "CABBADEKVXV2UFXKZ6JAAPF2N4BODO4OY6QROM4IIBZO2RD4YFKJZWP6",
+  "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "merchants": ["GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK"],
+  "max_payment": "1000000",
+  "freshMerchant": true
+}

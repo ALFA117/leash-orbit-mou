@@ -1,0 +1,237 @@
+{
+  "note": "Stellar TESTNET data from one run of interop/sak/demo.ts. Every key was created fresh for the run.",
+  "generatedAt": "2026-12-23T03:51:40.991Z",
+  "startedAt": "2026-12-23T03:49:29.979Z",
+  "network": "testnet",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "sdk": {
+    "smart-account-kit": "0.11.1",
+    "smart-account-kit-bindings": "0.6.0",
+    "@stellar/stellar-sdk": "17.4.0"
+  },
+  "target": {
+    "file": "targets/v6.json",
+    "paramsVersion": 6,
+    "channelGuard": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+    "factory": "CABBADEKVXV2UFXKZ6JAAPF2N4BODO4OY6QROM4IIBZO2RD4YFKJZWP6",
+    "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "freshMerchant": true
+  },
+  "wallet": {
+    "address": "CCBPWFQPXSQT5GWOUXXSUA26WTJK2KEJG5ZQTUKWN5UJFXAZIN4BJMH4",
+    "link": "https://stellar.expert/explorer/testnet/contract/CCBPWFQPXSQT5GWOUXXSUA26WTJK2KEJG5ZQTUKWN5UJFXAZIN4BJMH4",
+    "wasmHash": "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+    "canonicalWasmHash": "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+    "canonicalSource": "smart-account-kit docs/deployments-stellar-accounts-0.8-2026-10-25.md",
+    "ed25519Verifier": "CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4",
+    "ed25519VerifierWasmHash": "60e8798db610bdaf3370d39ebda56ee1dc2c15ce1c3a9e28b528bfa24a06b477",
+    "ownerRule": {
+      "id": 0,
+      "signer": "External(CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4, f2d03d09f559ab7c76469bf7dd63e7da9a97adbd86b11e60fae68bcac6772361)",
+      "policies": []
+    },
+    "agentRule": {
+      "id": 1,
+      "name": "agent",
+      "context": "Default",
+      "signer": "External(CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4, 92c76258757a693d6651aa1985f817c3f85505c732966a9c4dae28674592b003)",
+      "policies": [
+        "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X"
+      ]
+    }
+  },
+  "channelGuardWasmHash": "34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f",
+  "guardParams": {
+    "factory": "CABBADEKVXV2UFXKZ6JAAPF2N4BODO4OY6QROM4IIBZO2RD4YFKJZWP6",
+    "token": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "providers": [
+      "GAF4MSN6PW34YC25YL44NJSN5JAIBIWLLSQL6DFQFB47ABS3H5QR6OX4"
+    ],
+    "commitment_key": "d21e802ba110b18f12bda7cc789c96cfa640e6bf9df45a684bf3c4ef193c500c",
+    "daily_limit": "10000000",
+    "max_refund_wait": 120,
+    "merchants": [
+      "GA7V3UHTYSR6BGCFP6DLXUPOG4LMZWKTVEBKBCCFPVWMYELDARCTNQCS",
+      "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK"
+    ],
+    "max_payment": "1000000"
+  },
+  "accounts": {
+    "feePayer": "GCBBMBZYWCVZJIJ4YWC4GYGMPCRGHKCENOVORL6NRTTK5WN2SWUTVLAC",
+    "provider": "GAF4MSN6PW34YC25YL44NJSN5JAIBIWLLSQL6DFQFB47ABS3H5QR6OX4",
+    "stranger": "GCYPPRMUE4RZQPXGT4TOAFSTUQQF2ROCVD4QLSSCTYWPZET7XBXWUSQO",
+    "merchant": "GA7V3UHTYSR6BGCFP6DLXUPOG4LMZWKTVEBKBCCFPVWMYELDARCTNQCS"
+  },
+  "channel": {
+    "address": "CDKF5YRROLVON5Q46MTNN4JXJWYQALX456PGXD6N6MDVZVIFIGRGVGG4",
+    "wasmHash": "0fe19fcaa38ceeab17be98e61a676dfe62b71edfdec09fb2aa628b4fc8124f45",
+    "deposit": "1000000",
+    "refundWait": 12
+  },
+  "reads": {
+    "channelProvider": "GAF4MSN6PW34YC25YL44NJSN5JAIBIWLLSQL6DFQFB47ABS3H5QR6OX4",
+    "spentToday": "1100000"
+  },
+  "balances": {
+    "funded": "10000000",
+    "afterOpen": "9000000",
+    "final": "9900000"
+  },
+  "merchantPayment": {
+    "to": "GA7V3UHTYSR6BGCFP6DLXUPOG4LMZWKTVEBKBCCFPVWMYELDARCTNQCS",
+    "amount": "100000",
+    "hash": "0d23401d6a3f14dbf562b2fff8cccbf2e518e1cae5027ff0a94d139c143a6e1f",
+    "merchantBalance": "100000",
+    "spentTodayAfter": "1100000"
+  },
+  "simulated": [
+    {
+      "call": "usdc.transfer(wallet -> approved provider, 0.01 USDC)",
+      "refused": true,
+      "expectedCode": 4116,
+      "codes": [
+        {
+          "contract": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+          "code": 4116
+        },
+        {
+          "contract": "CCBPWFQPXSQT5GWOUXXSUA26WTJK2KEJG5ZQTUKWN5UJFXAZIN4BJMH4",
+          "code": 4116
+        }
+      ],
+      "guardCode": 4116,
+      "guardError": "MerchantNotApproved",
+      "ok": true
+    },
+    {
+      "call": "usdc.transfer(wallet -> a stranger G account, 0.01 USDC)",
+      "refused": true,
+      "expectedCode": 4116,
+      "codes": [
+        {
+          "contract": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+          "code": 4116
+        },
+        {
+          "contract": "CCBPWFQPXSQT5GWOUXXSUA26WTJK2KEJG5ZQTUKWN5UJFXAZIN4BJMH4",
+          "code": 4116
+        }
+      ],
+      "guardCode": 4116,
+      "guardError": "MerchantNotApproved",
+      "ok": true
+    },
+    {
+      "call": "factory.open(to = a stranger G account, 0.1 USDC)",
+      "refused": true,
+      "expectedCode": 4104,
+      "codes": [
+        {
+          "contract": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+          "code": 4104
+        },
+        {
+          "contract": "CCBPWFQPXSQT5GWOUXXSUA26WTJK2KEJG5ZQTUKWN5UJFXAZIN4BJMH4",
+          "code": 4104
+        }
+      ],
+      "guardCode": 4104,
+      "guardError": "ProviderNotApproved",
+      "ok": true
+    },
+    {
+      "call": "usdc.transfer(wallet -> merchant, max_payment + 1 = 1000001)",
+      "refused": true,
+      "expectedCode": 4117,
+      "codes": [
+        {
+          "contract": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+          "code": 4117
+        },
+        {
+          "contract": "CCBPWFQPXSQT5GWOUXXSUA26WTJK2KEJG5ZQTUKWN5UJFXAZIN4BJMH4",
+          "code": 4117
+        }
+      ],
+      "guardCode": 4117,
+      "guardError": "PaymentTooLarge",
+      "ok": true
+    }
+  ],
+  "signing": "Owner and agent signatures were made by Smart Account Kit: kit.multiSigners.adminOperation / operation with kit.externalSigners.addEd25519FromSecret for transactions, signAuthEntryWithSigners for the simulations. Rule IDs were chosen explicitly (owner 0, agent rule for every auth context).",
+  "transactions": [
+    {
+      "step": "fee payer: USDC trustline and strict-receive path payment XLM -> exactly 1 USDC on the testnet DEX",
+      "hash": "2b4f687b59f86d232db20b7ba9e49dccd9e4387d47e72ab48deb7565b9fb3687",
+      "link": "https://stellar.expert/explorer/testnet/tx/2b4f687b59f86d232db20b7ba9e49dccd9e4387d47e72ab48deb7565b9fb3687",
+      "horizonSuccessful": true
+    },
+    {
+      "step": "provider: USDC trustline",
+      "hash": "4ff8830fa7a603947dfb124fdd500a3f3f9d09dddf4cf27aafb96f3dbd68e6cf",
+      "link": "https://stellar.expert/explorer/testnet/tx/4ff8830fa7a603947dfb124fdd500a3f3f9d09dddf4cf27aafb96f3dbd68e6cf",
+      "horizonSuccessful": true
+    },
+    {
+      "step": "stranger: USDC trustline (never approved, never paid)",
+      "hash": "a5186849d03b562e36253149dc679ebd40488668eae6c473c795d0b4f5bbc6b7",
+      "link": "https://stellar.expert/explorer/testnet/tx/a5186849d03b562e36253149dc679ebd40488668eae6c473c795d0b4f5bbc6b7",
+      "horizonSuccessful": true
+    },
+    {
+      "step": "merchant: USDC trustline",
+      "hash": "56e45aa81c3327647b24122455ca073f84d7606968004c3717fdc3446f961da4",
+      "link": "https://stellar.expert/explorer/testnet/tx/56e45aa81c3327647b24122455ca073f84d7606968004c3717fdc3446f961da4",
+      "horizonSuccessful": true
+    },
+    {
+      "step": "deploy the smart account (owner Ed25519 signer on SAK's canonical verifier)",
+      "hash": "bd4f58617495ca4ea130ed12a1b0ac21e3569136a2e3d8540880830977506e0b",
+      "link": "https://stellar.expert/explorer/testnet/tx/bd4f58617495ca4ea130ed12a1b0ac21e3569136a2e3d8540880830977506e0b",
+      "horizonSuccessful": true
+    },
+    {
+      "step": "fee payer -> wallet: 1 USDC (SAC transfer)",
+      "hash": "7159c172b04f280d2c3c7be4a8942a97f477ed18d9087df81439d629fa6c61f8",
+      "link": "https://stellar.expert/explorer/testnet/tx/7159c172b04f280d2c3c7be4a8942a97f477ed18d9087df81439d629fa6c61f8",
+      "ledger": 6394829,
+      "horizonSuccessful": true
+    },
+    {
+      "step": "owner: add_context_rule 'agent' (rule 1) with channel-guard",
+      "hash": "0e49cf56729582cfb2e7d26d731c96a93e92eab7fdd8c1f52feeeb7e7303329e",
+      "link": "https://stellar.expert/explorer/testnet/tx/0e49cf56729582cfb2e7d26d731c96a93e92eab7fdd8c1f52feeeb7e7303329e",
+      "ledger": 6394830,
+      "horizonSuccessful": true
+    },
+    {
+      "step": "agent: factory.open -> channel CDKF5YRROLVON5Q46MTNN4JXJWYQALX456PGXD6N6MDVZVIFIGRGVGG4 (0.1 USDC, refund wait 12)",
+      "hash": "e2d1a6643e8dcdb9d1a26535e6e2c9a0f1279dc82bbbd4c69f548e5ea993a50c",
+      "link": "https://stellar.expert/explorer/testnet/tx/e2d1a6643e8dcdb9d1a26535e6e2c9a0f1279dc82bbbd4c69f548e5ea993a50c",
+      "ledger": 6394831,
+      "horizonSuccessful": true
+    },
+    {
+      "step": "agent: usdc.transfer(wallet -> merchant, 0.0100000 USDC), a direct payment within max_payment",
+      "hash": "0d23401d6a3f14dbf562b2fff8cccbf2e518e1cae5027ff0a94d139c143a6e1f",
+      "link": "https://stellar.expert/explorer/testnet/tx/0d23401d6a3f14dbf562b2fff8cccbf2e518e1cae5027ff0a94d139c143a6e1f",
+      "ledger": 6394832,
+      "horizonSuccessful": true
+    },
+    {
+      "step": "agent: channel.close_start",
+      "hash": "d932c61273c9dfe70f1784346e3d0d4c5af255c80eea2a3dde9f37e87a2a48df",
+      "link": "https://stellar.expert/explorer/testnet/tx/d932c61273c9dfe70f1784346e3d0d4c5af255c80eea2a3dde9f37e87a2a48df",
+      "ledger": 6394834,
+      "horizonSuccessful": true
+    },
+    {
+      "step": "agent: channel.refund (0.1 USDC back to the wallet)",
+      "hash": "99858c286aaf5b77fcfc446f8ea05e24f2935ba566ba6f754ae362ea25216f92",
+      "link": "https://stellar.expert/explorer/testnet/tx/99858c286aaf5b77fcfc446f8ea05e24f2935ba566ba6f754ae362ea25216f92",
+      "ledger": 6394848,
+      "horizonSuccessful": true
+    }
+  ],
+  "allChecksPassed": true
+}
