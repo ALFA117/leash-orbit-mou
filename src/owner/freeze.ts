@@ -12,7 +12,7 @@ import { Address, xdr } from "@stellar/stellar-sdk";
 import type { Deployment } from "../lib/config.ts";
 import type { Soroban, SmartAccountAuth, TxResult } from "../lib/soroban.ts";
 
-/** What freezing needs: the owner's key and a way to call the chain. Both `Actors` (the demo) and `OwnerActors` (pnpm owner) have it. */
+/** What freezing needs: the owner's key and a way to call the chain. Both `Actors` (the demo) and `OwnerActors` (pnpm run owner) have it. */
 export interface FreezeActors {
   dep: Pick<Deployment, "channelGuard" | "pepeAccount" | "agentRuleId">;
   sb: Pick<Soroban, "read" | "invoke">;

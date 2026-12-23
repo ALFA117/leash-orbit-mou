@@ -10,18 +10,19 @@
  * funded or given its trustline only if Horizon testnet shows it has none.
  *
  * It needs only the owner's key (`.env.testnet.owner`), never Pepe's: see src/owner/owner.ts.
+ * The fee payer (FEE_PAYER_SECRET, else the owner's key as a G account) must exist: if it does
+ * not, it says how to fund it before it creates or funds anything.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, secretsFile } from "../lib/config.ts";
 import { explain } from "../lib/explain.ts";
-import { approveProvider, loadOwner } from "./owner.ts";
+import { approveProvider, feePayerProblem, loadOwner, type OwnerActors } from "./owner.ts";
 
 const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const USDC_ASSET = `USDC:${USDC_ISSUER}`;
 const HORIZON = "https://horizon-testnet.stellar.org";
-const o = loadOwner();
 const stellar = (...args: string[]) => execFileSync("stellar", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** The CLI's own error, in one line. */
@@ -113,7 +114,14 @@ async function secondProvider(): Promise<string> {
   return provider;
 }
 
+let o: OwnerActors | undefined;
 try {
+  o = loadOwner();
+  const problem = await feePayerProblem(o);
+  if (problem) {
+    console.error(`approve-provider: ${problem}`);
+    process.exit(1);
+  }
   const provider = process.argv[2] || (await secondProvider());
   const r = await approveProvider(o, provider);
   if (!r.tx) {
@@ -122,7 +130,7 @@ try {
   }
   console.log(`approved ${provider} by the owner in ${r.tx.hash}`);
 } catch (e) {
-  const { by, detail } = explain(e, o.dep.channelGuard);
+  const { by, detail } = explain(e, o?.dep.channelGuard ?? "");
   console.error(`approve-provider: ${by === "client" ? detail : `${by}: ${detail}`}`);
   process.exit(1);
 }

@@ -1,14 +1,16 @@
 /**
- * `pnpm owner <command>`: the owner's controls over channel-guard, with the owner's key only.
+ * `pnpm run owner <command>`: the owner's controls over channel-guard, with the owner's key only.
  * It reads .env.<network>.owner (OWNER_SECRET_HEX, optional FEE_PAYER_SECRET) and never
  * Pepe's .env.<network> or .env.<network>.vouchers. Every write takes --dry-run, which
- * signs and simulates the call but sends nothing. Run `pnpm owner help` for the list.
+ * signs and simulates the call but sends nothing. Run `pnpm run owner help` for the list.
+ * (Not `pnpm owner`: that runs pnpm's own registry command, not this script.)
  */
 import { explain } from "../lib/explain.ts";
 import {
   approveProvider,
-  feePayerFunded,
+  feePayerProblem,
   formatUsdc,
+  fundHint,
   keepAlive,
   loadOwner,
   type Outcome,
@@ -27,7 +29,7 @@ import {
   ttlDays,
 } from "./owner.ts";
 
-const HELP = `pnpm owner <command> [--dry-run]
+const HELP = `pnpm run owner <command> [--dry-run]   (not \`pnpm owner\`, which is pnpm's registry command)
 
 Read only:
   status                         params, today's spend, freeze, providers and their caps, merchants, TTLs
@@ -95,14 +97,6 @@ async function terms(o: OwnerActors): Promise<void> {
   console.log(`max refund wait: ${p.max_refund_wait} ledgers`);
 }
 
-function fundHint(o: OwnerActors): string {
-  return (
-    `The fee payer ${o.feePayer} has no account on ${o.dep.network}. Fund it once:\n` +
-    `  curl "https://friendbot.stellar.org/?addr=${o.feePayer}"\n` +
-    "or set FEE_PAYER_SECRET (in the owner file or the environment) to a funded account's secret."
-  );
-}
-
 async function write(o: OwnerActors): Promise<Outcome> {
   switch (cmd) {
     case "freeze":
@@ -145,8 +139,9 @@ try {
   if (cmd === "status") await status(o);
   else if (readOnly) await terms(o);
   else {
-    if (!dryRun && !(await feePayerFunded(o))) {
-      console.error(fundHint(o));
+    const problem = await feePayerProblem(o);
+    if (problem) {
+      console.error(`owner ${cmd}: ${problem}`);
       process.exit(1);
     }
     const r = await write(o);

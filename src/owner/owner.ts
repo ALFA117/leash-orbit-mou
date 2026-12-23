@@ -11,7 +11,8 @@
  * merchants, and so on), so most mistakes are explained before anything reaches the chain.
  */
 import { Address, Keypair, StrKey, nativeToScVal, type rpc, xdr } from "@stellar/stellar-sdk";
-import { loadDeployment, loadSecrets, need, type Deployment, type Role } from "../lib/config.ts";
+import { basename } from "node:path";
+import { loadDeployment, loadSecrets, need, secretsFile, type Deployment, type Role } from "../lib/config.ts";
 import { Soroban, type SmartAccountAuth, type TxResult } from "../lib/soroban.ts";
 import { freeze, isFrozen, unfreeze } from "./freeze.ts";
 
@@ -98,10 +99,13 @@ export function parseAddress(text: string, what = "address"): string {
   return a;
 }
 
-/** A comma-separated list of addresses, without duplicates. An empty string or "none" is the empty list. */
+/**
+ * A comma-separated list of addresses, each checked, in the order given. Duplicates are kept,
+ * so the command that uses the list can refuse them. An empty string or "none" is the empty list.
+ */
 export function parseAddressList(text: string, what = "address"): string[] {
   if (text.trim() === "" || text.trim() === "none") return [];
-  return [...new Set(text.split(",").map((t) => parseAddress(t, what)))];
+  return text.split(",").map((t) => parseAddress(t, what));
 }
 
 // ---------- reads ----------
@@ -213,6 +217,25 @@ export async function readStatus(o: Pick<OwnerActors, "dep" | "sb" | "feePayer">
 export async function feePayerFunded(o: Pick<OwnerActors, "sb" | "feePayer">): Promise<boolean> {
   const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(o.feePayer).xdrAccountId() }));
   return (await o.sb.server.getLedgerEntries(key)).entries.length > 0;
+}
+
+/** How to fund the fee payer, or name another one: printed when it has no account on the network. */
+export function fundHint(o: Pick<OwnerActors, "dep" | "feePayer">): string {
+  const friendbot = o.dep.network === "testnet" ? `  curl "https://friendbot.stellar.org/?addr=${o.feePayer}"\n` : "";
+  return (
+    `The fee payer ${o.feePayer} has no account on ${o.dep.network}, so nothing can be sent. Fund it once${friendbot ? ":" : "."}\n` +
+    friendbot +
+    `or set FEE_PAYER_SECRET (in ${basename(secretsFile("owner"))} or the environment) to the secret (S...) of a funded account.`
+  );
+}
+
+/**
+ * For commands that send: undefined if the fee payer exists, otherwise `fundHint`. Call it
+ * before the first chain call, so an unfunded fee payer gets this hint and not "Account not found".
+ */
+export async function feePayerProblem(o: Pick<OwnerActors, "dep" | "sb" | "feePayer" | "dryRun">): Promise<string | undefined> {
+  if (o.dryRun) return undefined;
+  return (await feePayerFunded(o)) ? undefined : fundHint(o);
 }
 
 /** Days from `ledger` to `liveUntil`, at about 5 s a ledger. */
