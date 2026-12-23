@@ -1321,6 +1321,46 @@ fn known_gap_hidden_full_open_is_accepted_and_charges_the_budget_but_moves_nothi
     assert_eq!(t.balance(&phantom), 0);
 }
 
+/// After the hidden full open, the salt is spent: a real open with it is refused.
+#[test]
+#[should_panic(expected = "Error(Contract, #4113)")] // ChannelExists
+fn known_gap_after_a_hidden_full_open_its_salt_cannot_be_opened() {
+    let t = T::new();
+    let b = t.open(USDC);
+    let salt = t.next_salt();
+    let tree = t.open_tree(
+        &salt,
+        &t.token.address,
+        &t.provider,
+        3 * USDC,
+        10,
+        &t.commitment_key,
+    );
+    t.close_start_hiding(&b, tree);
+    t.next_ledger();
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        t.open_tree(
+            &salt,
+            &t.token.address,
+            &t.provider,
+            USDC,
+            10,
+            &t.commitment_key,
+        ),
+    );
+    channel_factory::Client::new(&t.e, &t.factory).open(
+        &salt,
+        &t.token.address,
+        &t.account,
+        &t.commitment_key,
+        &t.provider,
+        &USDC,
+        &10,
+    );
+}
+
 /// KNOWN GAP (v6, deployed), the same for `top_up`: a hidden `top_up` with its deposit
 /// transfer under it passes `assert_settled`. No money moves; the deposit is charged to
 /// today's budget.
