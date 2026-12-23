@@ -95,7 +95,9 @@ export class Soroban {
     readonly dryRun = false,
     options: SorobanOptions = {},
   ) {
-    this.server = options.server ?? new rpc.Server(dep.rpcUrl);
+    // Plain http only on this machine (a local quickstart node, or a test's fake RPC).
+    const loopback = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(dep.rpcUrl);
+    this.server = options.server ?? new rpc.Server(dep.rpcUrl, { allowHttp: loopback });
     this.passphrase = dep.networkPassphrase;
     this.pollMs = options.pollMs ?? 1_000;
     this.simulateUnfunded = dryRun && Boolean(options.simulateUnfunded);
