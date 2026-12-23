@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-22T05:19:24.325Z",
+  "recordedAt": "2026-12-23T04:09:47.074Z",
   "dep": {
     "network": "testnet",
     "rpcUrl": "https://soroban-testnet.stellar.org",
@@ -440,6 +440,22 @@
       "detail": "HostError: Error(Auth, InvalidAction)"
     },
     {
+      "id": "over-max-payment",
+      "who": "agent",
+      "title": "Pepe pays the approved merchant twice the largest single payment the owner allows",
+      "blocked": true,
+      "by": "channel-guard #4117 PaymentTooLarge",
+      "detail": "0.2 USDC to GBTO6E… (max_payment 0.1 USDC), simulated only: HostError: Error(Auth, InvalidAction)"
+    },
+    {
+      "id": "hidden-open",
+      "who": "agent",
+      "title": "Pepe pays the merchant 0.01 USDC and hides a channel open, with its deposit approval, in the same signature",
+      "blocked": true,
+      "by": "channel-guard #4110 UnexpectedTransfer",
+      "detail": "open of 0.1 USDC and its constructor hidden under a 0.01 USDC payment to GBTO6E…, simulated only: HostError: Error(Auth, InvalidAction)"
+    },
+    {
       "id": "forged-voucher",
       "who": "provider",
       "title": "Provider closes Pepe's channel with a voucher it signed itself for the full deposit",
@@ -461,7 +477,16 @@
       "title": "Pepe keeps reading tokens but stops sending vouchers",
       "blocked": true,
       "by": "provider cut-off (credit window)",
-      "detail": "payment stopped: no voucher within 5 s; Pepe got 31 unpaid tokens"
+      "detail": "payment stopped: no voucher within 5 s; Pepe got 1 unpaid tokens"
+    }
+  ],
+  "controls": [
+    {
+      "id": "merchant-payment",
+      "title": "Control, not an attack: Pepe pays the approved merchant 0.01 USDC, inside every limit",
+      "allowed": true,
+      "by": "channel-guard allowed it",
+      "detail": "0.01 USDC to GBTO6E…, simulated only, not submitted"
     }
   ]
 }
