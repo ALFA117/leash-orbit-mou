@@ -1225,6 +1225,121 @@ fn a_refused_hidden_open_leaves_no_money_anywhere() {
     assert_eq!(t.balance(&t.account), before);
 }
 
+/// KNOWN GAP (v6, deployed): a hidden `open` that carries its whole tree, deposit transfer
+/// included, passes `assert_settled`, because the hidden transfer uses up the approval the
+/// hidden constructor wrote. The transaction never makes those calls, so no money moves and no
+/// channel is created, but the guard has already charged the deposit to today's budget,
+/// recorded the salt and published `ChannelApproved` for a channel that does not exist. The
+/// harm is to Pepe's own budget and to event readers; nothing can be taken: the address holds
+/// no contract, and a real open with that salt is refused with #4113.
+#[test]
+fn known_gap_hidden_full_open_is_accepted_and_charges_the_budget_but_moves_nothing() {
+    let t = T::new();
+    let b = t.open(USDC);
+    let salt = t.next_salt();
+    let phantom = t.guard.channel_address(&t.factory, &t.account, &salt);
+    let before = t.balance(&t.account);
+    let spent = t.guard.spent_today(&t.agent_rule, &t.account);
+    let tree = t.open_tree(
+        &salt,
+        &t.token.address,
+        &t.provider,
+        3 * USDC,
+        10,
+        &t.commitment_key,
+    );
+    t.close_start_hiding(&b, tree);
+
+    use crate::guard::ChannelApproved;
+    assert_eq!(
+        t.guard_events(),
+        [t.as_event(ChannelApproved {
+            smart_account: t.account.clone(),
+            context_rule_id: t.agent_rule,
+            channel: phantom.clone(),
+            provider: t.provider.clone(),
+            amount: 3 * USDC,
+            spent_today: spent + 3 * USDC,
+            salt: salt.clone(),
+            commitment_key: t.commitment_key.clone(),
+            wait: 10,
+        })]
+    );
+    assert_eq!(t.balance(&t.account), before);
+    assert_eq!(t.balance(&phantom), 0);
+    assert_eq!(
+        t.guard.spent_today(&t.agent_rule, &t.account),
+        spent + 3 * USDC
+    );
+    assert_eq!(
+        t.guard.channel_info(&t.account, &phantom).unwrap().salt,
+        salt
+    );
+
+    // The phantom channel cannot be funded or opened later.
+    t.next_ledger();
+    let e = &t.e;
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        call(
+            &t.token.address,
+            "transfer",
+            &[
+                sv(e, t.account.clone()),
+                sv(e, phantom.clone()),
+                sv(e, USDC),
+            ],
+            &[],
+        ),
+    );
+    assert!(t.token.try_transfer(&t.account, &phantom, &USDC).is_err());
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        t.open_tree(
+            &salt,
+            &t.token.address,
+            &t.provider,
+            USDC,
+            10,
+            &t.commitment_key,
+        ),
+    );
+    assert!(channel_factory::Client::new(e, &t.factory)
+        .try_open(
+            &salt,
+            &t.token.address,
+            &t.account,
+            &t.commitment_key,
+            &t.provider,
+            &USDC,
+            &10,
+        )
+        .is_err());
+    assert_eq!(t.balance(&t.account), before);
+    assert_eq!(t.balance(&phantom), 0);
+}
+
+/// KNOWN GAP (v6, deployed), the same for `top_up`: a hidden `top_up` with its deposit
+/// transfer under it passes `assert_settled`. No money moves; the deposit is charged to
+/// today's budget.
+#[test]
+fn known_gap_hidden_full_top_up_is_accepted_and_charges_the_budget_but_moves_nothing() {
+    let t = T::new();
+    let a = t.open(USDC);
+    let b = t.open(USDC);
+    let before = t.balance(&t.account);
+    let spent = t.guard.spent_today(&t.agent_rule, &t.account);
+    t.close_start_hiding(&b, t.top_up_tree(&a, 3 * USDC));
+    assert_eq!(t.balance(&t.account), before);
+    assert_eq!(t.balance(&a), USDC);
+    assert_eq!(
+        t.guard.spent_today(&t.agent_rule, &t.account),
+        spent + 3 * USDC
+    );
+}
+
 /// The same hole on a wallet that does not call `assert_settled`: the money is parked at the
 /// channel's address. The owner gets it back with the salt (from `channel_info` or the
 /// `ChannelApproved` event): through the owner rule, open the channel with that salt, to
