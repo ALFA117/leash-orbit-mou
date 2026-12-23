@@ -20,6 +20,7 @@ import { buildCall, sakSubmit } from "./src/submit.ts";
 import { recoverChannel, tokenBalance, type RecoverContext } from "./src/recover.ts";
 import { writeRunState, type RunState } from "./src/state.ts";
 import { guardParamsScVal } from "./src/guard-params.ts";
+import { DIRECT_AMOUNT, expectedFinalBalance, plannedMerchantPayment, wantsFreshMerchant, withFreshMerchant } from "./src/merchant.ts";
 import {
   contractErrors,
   contractWasmHash,
@@ -48,7 +49,6 @@ const CHANNEL_DEPOSIT = 1_000_000n; // 0.1 USDC
 const DAILY_LIMIT = 10_000_000n; // 1 USDC
 const MAX_REFUND_WAIT = 120;
 const REFUND_WAIT = 12;
-const DIRECT_AMOUNT = 100_000n; // 0.01 USDC
 const MAX_XLM_FOR_USDC = "100"; // cap on what the 1 USDC may cost on the testnet DEX
 
 interface TxRecord {
@@ -92,8 +92,8 @@ async function main(): Promise<void> {
   const stranger = strangerKp.publicKey();
   // v6 with freshMerchant: our own merchant goes first in the rule's merchants, so the
   // demo can pay it for real without touching anyone else's account.
-  const merchant = fileTarget.paramsVersion === 6 && fileTarget.freshMerchant ? Keypair.random() : undefined;
-  const target: GuardTarget = merchant ? { ...fileTarget, merchants: [merchant.publicKey(), ...fileTarget.merchants] } : fileTarget;
+  const merchant = wantsFreshMerchant(fileTarget) ? Keypair.random() : undefined;
+  const target: GuardTarget = withFreshMerchant(fileTarget, merchant?.publicKey());
   const dataDir = join(PACKAGE_DIR, "data");
   mkdirSync(dataDir, { recursive: true });
   const runFile = join(dataDir, `run-${startedAt.replace(/[:.]/g, "-")}.json`);
@@ -227,10 +227,7 @@ async function main(): Promise<void> {
 
     // -------------------------------------------------------------- direct payment (v6)
     if (merchant) {
-      const amount = target.maxPayment < DIRECT_AMOUNT ? target.maxPayment : DIRECT_AMOUNT;
-      if (expectedDirectTransferCode(target, merchant.publicKey(), amount) !== null) {
-        throw new Error(`a payment of ${amount} to the merchant would be refused by this target; nothing to send`);
-      }
+      const amount = plannedMerchantPayment(target, merchant.publicKey());
       log(`\n5b. Agent pays the approved merchant directly: usdc.transfer(wallet -> merchant, ${usdc(amount)} USDC), max_payment ${usdc(target.maxPayment)}`);
       const pay = await buildCall(target, feePayer, target.usdc, "transfer", [
         new Address(wallet).toScVal(),
@@ -305,7 +302,8 @@ async function main(): Promise<void> {
   log(`  wallet balance ${usdc(balanceFinal)} USDC`);
   if (checksError) throw checksError;
   if (!recovered.refund) throw new Error("the channel was not refunded");
-  if (balanceFinal !== balanceFunded - merchantPaid) throw new Error(`wallet holds ${balanceFinal}, expected ${balanceFunded - merchantPaid}`);
+  const expectedFinal = expectedFinalBalance(balanceFunded, merchantPaid);
+  if (balanceFinal !== expectedFinal) throw new Error(`wallet holds ${balanceFinal}, expected ${expectedFinal}`);
 
   // ---------------------------------------------------------------- evidence
   log("\n8. Check every transaction on Horizon");
