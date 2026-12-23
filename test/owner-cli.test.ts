@@ -1,0 +1,355 @@
+/**
+ * `pnpm run owner`: it loads the owner's key only (a run with only the owner's file present),
+ * checks amounts and lists before it signs, and asks channel-guard for exactly the calls the
+ * owner meant, signed through the owner rule. Against a fake Soroban client: nothing is sent.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { Address, Keypair, Networks, StrKey, type rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import type { Deployment } from "../src/lib/config.ts";
+import type { SmartAccountAuth } from "../src/lib/soroban.ts";
+import { Soroban } from "../src/lib/soroban.ts";
+import {
+  approveProvider,
+  formatUsdc,
+  keepAlive,
+  loadOwner,
+  type OwnerActors,
+  parseAddressList,
+  parseUsdc,
+  readStatus,
+  removeProvider,
+  setDailyLimit,
+  setFrozen,
+  setMerchants,
+  setProviderLimit,
+  setTerms,
+} from "../src/owner/owner.ts";
+
+const contract = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
+const GUARD = contract(1);
+const PEPE = contract(2);
+const FACTORY = contract(5);
+const TOKEN = contract(6);
+const P1 = Keypair.random().publicKey();
+const P2 = Keypair.random().publicKey();
+const M1 = Keypair.random().publicKey();
+
+// ---------- only the owner's file ----------
+
+/** Runs `fn` while every file read goes through a fake disk that has only `files`. Returns the paths asked for. */
+function withDisk<T>(files: Record<string, string>, fn: () => T): { result?: T; error?: unknown; asked: string[] } {
+  const asked: string[] = [];
+  const realRead = fs.readFileSync;
+  const realExists = fs.existsSync;
+  const find = (p: fs.PathOrFileDescriptor | fs.PathLike) => Object.keys(files).find((name) => String(p).endsWith(name));
+  // config.ts imports these by name: syncBuiltinESMExports updates those bindings too.
+  (fs as { readFileSync: unknown }).readFileSync = (p: fs.PathOrFileDescriptor) => {
+    asked.push(String(p));
+    const name = find(p);
+    if (name === undefined) throw Object.assign(new Error(`ENOENT: ${String(p)}`), { code: "ENOENT" });
+    return files[name];
+  };
+  (fs as { existsSync: unknown }).existsSync = (p: fs.PathLike) => {
+    asked.push(String(p));
+    return find(p) !== undefined;
+  };
+  syncBuiltinESMExports();
+  try {
+    return { result: fn(), asked };
+  } catch (error) {
+    return { error, asked };
+  } finally {
+    (fs as { readFileSync: unknown }).readFileSync = realRead;
+    (fs as { existsSync: unknown }).existsSync = realExists;
+    syncBuiltinESMExports();
+  }
+}
+
+/** A deployment file and an owner file for a fresh owner key, as the deploy script writes them. */
+function ownerOnlyDisk(ownerSeed = Buffer.alloc(32, 9), fileOwner = ownerSeed) {
+  const pub = Buffer.from(Keypair.fromRawEd25519Seed(fileOwner).rawPublicKey()).toString("hex");
+  const dep = { network: "testnet", rpcUrl: "https://rpc.invalid", networkPassphrase: Networks.TESTNET, channelGuard: GUARD, pepeAccount: PEPE, agentRuleId: 1, ownerRuleId: 0, ownerPublicKey: pub, ed25519Verifier: contract(3) };
+  return { "deployments/testnet.json": JSON.stringify(dep), ".env.testnet.owner": `OWNER_SECRET_HEX=${ownerSeed.toString("hex")}\n` };
+}
+
+/** Clears every variable loadSecrets would take from the environment, for the length of `fn`. */
+function cleanEnv<T>(fn: () => T): T {
+  const saved = { ...process.env };
+  for (const k of ["LEASH_NETWORK", "OWNER_SECRET_HEX", "FEE_PAYER_SECRET", "AGENT_SECRET_HEX", "SUBMITTER_SECRET", "COMMITMENT_SECRET_HEX"]) delete process.env[k];
+  try {
+    return fn();
+  } finally {
+    process.env = saved;
+  }
+}
+
+test("loadOwner works with only the owner's file present, and never opens the agent's, the vouchers' or the provider's", () => {
+  const run = cleanEnv(() => withDisk(ownerOnlyDisk(), () => loadOwner()));
+  assert.equal(run.error, undefined, String(run.error));
+  const o = run.result!;
+  assert.equal(o.owner.ruleId, 0);
+  assert.equal(o.owner.account, PEPE);
+  // No fee payer secret: the owner's own key pays, as a G account.
+  assert.equal(o.feePayer, Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey());
+  const envFiles = run.asked.filter((p) => /\.env\./.test(p)).map((p) => p.slice(p.lastIndexOf("/") + 1));
+  assert.deepEqual([...new Set(envFiles)], [".env.testnet.owner"]);
+  for (const p of run.asked) assert.doesNotMatch(p, /\.env\.testnet(\.vouchers|\.provider)?$/);
+});
+
+test("loadOwner takes FEE_PAYER_SECRET for the fees when it is set", () => {
+  const payer = Keypair.random();
+  const disk = ownerOnlyDisk();
+  disk[".env.testnet.owner"] += `FEE_PAYER_SECRET=${payer.secret()}\n`;
+  const run = cleanEnv(() => withDisk(disk, () => loadOwner()));
+  assert.equal(run.result?.feePayer, payer.publicKey());
+});
+
+test("loadOwner refuses a key that is not the deployment's owner", () => {
+  const run = cleanEnv(() => withDisk(ownerOnlyDisk(Buffer.alloc(32, 9), Buffer.alloc(32, 8)), () => loadOwner()));
+  assert.match(String(run.error), /OWNER_SECRET_HEX is not the owner of this deployment/);
+});
+
+test("loadOwner with no owner file says which key is missing", () => {
+  const disk: Record<string, string> = ownerOnlyDisk();
+  delete disk[".env.testnet.owner"];
+  const run = cleanEnv(() => withDisk(disk, () => loadOwner()));
+  assert.match(String(run.error), /Missing OWNER_SECRET_HEX/);
+});
+
+test("loadOwner asks for the owner role only", () => {
+  const roles: string[][] = [];
+  const disk = ownerOnlyDisk();
+  const run = cleanEnv(() =>
+    withDisk(disk, () =>
+      loadOwner({
+        secrets: (...r) => {
+          roles.push(r);
+          return { OWNER_SECRET_HEX: Buffer.alloc(32, 9).toString("hex") };
+        },
+      }),
+    ),
+  );
+  assert.equal(run.error, undefined);
+  assert.deepEqual(roles, [["owner"]]);
+});
+
+// ---------- amounts ----------
+
+test("USDC amounts are parsed with 7 decimals and nothing else", () => {
+  assert.equal(parseUsdc("5"), 50_000_000n);
+  assert.equal(parseUsdc("0.1"), 1_000_000n);
+  assert.equal(parseUsdc("2.5000001"), 25_000_001n);
+  assert.equal(parseUsdc("0"), 0n);
+  for (const bad of ["-1", "1.12345678", "1e3", "", "abc", "0x10", "1,5", ".5"]) assert.throws(() => parseUsdc(bad), /not an amount of USDC/, bad);
+  assert.equal(formatUsdc(50_000_000n), "5 USDC");
+  assert.equal(formatUsdc(1_000_000n), "0.1 USDC");
+  assert.equal(formatUsdc(25_000_001n), "2.5000001 USDC");
+});
+
+test("address lists are checked and deduplicated; none is the empty list", () => {
+  assert.deepEqual(parseAddressList(`${M1},${P1},${M1}`), [M1, P1]);
+  assert.deepEqual(parseAddressList("none"), []);
+  assert.throws(() => parseAddressList(`${M1},GNOTANADDRESS`), /not a valid Stellar address/);
+});
+
+// ---------- writes, against a fake chain ----------
+
+interface Call {
+  method: string;
+  args: unknown[];
+  auth?: SmartAccountAuth;
+}
+
+function owner(params: { providers?: string[]; merchants?: string[]; daily_limit?: bigint; max_payment?: bigint; frozen?: boolean } = {}) {
+  const p = { factory: FACTORY, token: TOKEN, providers: params.providers ?? [P1], commitment_key: new Uint8Array(32), daily_limit: params.daily_limit ?? 50_000_000n, max_refund_wait: 120, merchants: params.merchants ?? [M1], max_payment: params.max_payment ?? 1_000_000n };
+  const invokes: Call[] = [];
+  const sb = {
+    async read(_c: string, method: string) {
+      if (method === "params") return p;
+      if (method === "frozen") return params.frozen ?? false;
+      throw new Error(`no ${method}`);
+    },
+    async invoke(_c: string, method: string, args: xdr.ScVal[], auth?: SmartAccountAuth) {
+      invokes.push({ method, args: args.map((a) => scValToNative(a)), auth });
+      return { hash: "cd".repeat(32), ledger: 7, returnValue: undefined };
+    },
+    server: {} as OwnerActors["sb"]["server"],
+  };
+  const o: OwnerActors = {
+    dep: { channelGuard: GUARD, pepeAccount: PEPE, agentRuleId: 1, ownerRuleId: 0, network: "testnet" } as Deployment,
+    sb: sb as unknown as OwnerActors["sb"],
+    owner: { account: PEPE, ruleId: 0, signer: { secretHex: "11".repeat(32), publicHex: "22".repeat(32), verifier: contract(3) } },
+    feePayer: Keypair.random().publicKey(),
+    dryRun: false,
+  };
+  return { o, invokes };
+}
+
+/** Every owner setter ends with (agent rule id, Pepe's account) and is signed by the owner rule. */
+function assertOwnerCall(c: Call | undefined, method: string, head: unknown[], o: OwnerActors) {
+  assert.equal(c?.method, method);
+  assert.deepEqual(c?.args, [...head, 1, PEPE]);
+  assert.equal(c?.auth, o.owner);
+  assert.equal(c?.auth?.ruleId, 0);
+}
+
+test("approve appends the provider to the list and signs set_providers as the owner", async () => {
+  const { o, invokes } = owner();
+  const r = await approveProvider(o, P2);
+  assert.equal(r.tx?.hash, "cd".repeat(32));
+  assertOwnerCall(invokes[0], "set_providers", [[P1, P2]], o);
+});
+
+test("approve of a provider already approved sends nothing", async () => {
+  const { o, invokes } = owner();
+  const r = await approveProvider(o, P1);
+  assert.equal(r.tx, undefined);
+  assert.equal(invokes.length, 0);
+});
+
+test("approve refuses a 21st provider before signing", async () => {
+  const { o, invokes } = owner({ providers: Array.from({ length: 20 }, () => Keypair.random().publicKey()) });
+  await assert.rejects(approveProvider(o, P2), /at most 20 providers/);
+  assert.equal(invokes.length, 0);
+});
+
+test("remove drops the provider, and refuses one that is not approved", async () => {
+  const { o, invokes } = owner({ providers: [P1, P2] });
+  await removeProvider(o, P1);
+  assertOwnerCall(invokes[0], "set_providers", [[P2]], o);
+  await assert.rejects(removeProvider(o, M1), /is not an approved provider/);
+  assert.equal(invokes.length, 1);
+});
+
+test("limit sends set_daily_limit in base units, and refuses one under max_payment before signing", async () => {
+  const { o, invokes } = owner({ max_payment: 1_000_000n });
+  await setDailyLimit(o, parseUsdc("3"));
+  assertOwnerCall(invokes[0], "set_daily_limit", [30_000_000n], o);
+  await assert.rejects(setDailyLimit(o, parseUsdc("0.05")), /max_payment is 0\.1 USDC.*#4111/);
+  await assert.rejects(setDailyLimit(o, 0n), /more than 0/);
+  assert.equal(invokes.length, 1);
+});
+
+test("limit equal to the current one sends nothing", async () => {
+  const { o, invokes } = owner();
+  assert.equal((await setDailyLimit(o, 50_000_000n)).tx, undefined);
+  assert.equal(invokes.length, 0);
+});
+
+test("provider-limit sends set_provider_limit(provider, amount), 0 removes it, and over the daily limit is refused", async () => {
+  const { o, invokes } = owner();
+  await setProviderLimit(o, P1, parseUsdc("1.5"));
+  assertOwnerCall(invokes[0], "set_provider_limit", [P1, 15_000_000n], o);
+  await setProviderLimit(o, P1, 0n);
+  assertOwnerCall(invokes[1], "set_provider_limit", [P1, 0n], o);
+  await assert.rejects(setProviderLimit(o, P1, parseUsdc("6")), /over the daily limit/);
+  assert.equal(invokes.length, 2);
+});
+
+test("merchants sends set_merchants(list, max_payment) and refuses a max_payment over the daily limit", async () => {
+  const { o, invokes } = owner();
+  await setMerchants(o, [M1, P2], parseUsdc("0.2"));
+  assertOwnerCall(invokes[0], "set_merchants", [[M1, P2], 2_000_000n], o);
+  await assert.rejects(setMerchants(o, [M1], parseUsdc("6")), /over the daily limit.*#4111/);
+  await assert.rejects(setMerchants(o, [M1, M1], 0n), /listed twice/);
+  await assert.rejects(setMerchants(o, Array.from({ length: 21 }, () => Keypair.random().publicKey()), 0n), /at most 20 merchants/);
+  assert.equal(invokes.length, 1);
+});
+
+test("terms set sends set_terms(factory, token, wait) and refuses bad terms before signing", async () => {
+  const { o, invokes } = owner();
+  await setTerms(o, FACTORY, TOKEN, 60);
+  assertOwnerCall(invokes[0], "set_terms", [FACTORY, TOKEN, 60], o);
+  await assert.rejects(setTerms(o, FACTORY, FACTORY, 60), /must differ/);
+  await assert.rejects(setTerms(o, FACTORY, TOKEN, 0), /more than 0/);
+  await assert.rejects(setTerms(o, P1, TOKEN, 60), /contracts/);
+  assert.equal(invokes.length, 1);
+});
+
+test("keep-alive calls keep_alive(account, rule) with no signature from the owner", async () => {
+  const { o, invokes } = owner();
+  const r = await keepAlive(o);
+  assert.equal(r.permissionless, true);
+  assert.deepEqual(invokes, [{ method: "keep_alive", args: [PEPE, 1], auth: undefined }]);
+});
+
+test("freeze and unfreeze go through the owner rule; a dry run still simulates the call", async () => {
+  const open = owner({ frozen: false });
+  await setFrozen(open.o, true);
+  assertOwnerCall(open.invokes[0], "set_frozen", [true], open.o);
+  const frozen = owner({ frozen: true });
+  frozen.o.dryRun = true;
+  await setFrozen(frozen.o, false);
+  assertOwnerCall(frozen.invokes[0], "set_frozen", [false], frozen.o);
+  const noop = owner({ frozen: false });
+  assert.equal((await setFrozen(noop.o, false)).tx, undefined);
+  assert.equal(noop.invokes.length, 0);
+});
+
+// ---------- status ----------
+
+test("status reads params, today's spend, the freeze, each provider's cap and the TTLs, and sends nothing", async () => {
+  const { o, invokes } = owner({ providers: [P1, P2] });
+  const reads: string[] = [];
+  const base = o.sb.read;
+  o.sb.read = async (c, method, ...args) => {
+    reads.push(method);
+    if (method === "spent_today") return 4_000_000n;
+    if (method === "provider_limit") return scValToNative(args[2]!) === P1 ? 10_000_000n : undefined;
+    if (method === "provider_spent_today") return scValToNative(args[2]!) === P1 ? 3_000_000n : 1_000_000n;
+    return base(c, method, ...args);
+  };
+  const ledgerKeys: string[] = [];
+  o.sb.server = {
+    async getLatestLedger() {
+      return { id: "x", sequence: 1_000, protocolVersion: 23 };
+    },
+    async getLedgerEntries(...keys: xdr.LedgerKey[]) {
+      const k = keys[0]!;
+      ledgerKeys.push(k.type);
+      // Only the params entry exists here, live for 17,280 more ledgers (one day at 5 s).
+      if (k.type === "contractData" && k.contractData.key.type === "scvVec") {
+        const head = k.contractData.key.vec?.[0];
+        const name = head?.type === "scvSymbol" ? head.sym.toString() : "";
+        return { entries: name === "Params" ? [{ liveUntilLedgerSeq: 18_280 }] : [], latestLedger: 1_000 };
+      }
+      return { entries: [], latestLedger: 1_000 };
+    },
+  } as unknown as Pick<rpc.Server, "getLedgerEntries" | "getLatestLedger">;
+  const s = await readStatus(o);
+  assert.equal(invokes.length, 0);
+  assert.equal(s.spentToday, 4_000_000n);
+  assert.equal(s.frozen, false);
+  assert.deepEqual(s.providers, [
+    { address: P1, limit: 10_000_000n, spentToday: 3_000_000n },
+    { address: P2, limit: undefined, spentToday: 1_000_000n },
+  ]);
+  assert.equal(s.feePayer.funded, false);
+  assert.deepEqual(
+    s.ttl.map((t) => [t.what, t.liveUntil]),
+    [
+      ["channel-guard instance", undefined],
+      ["the rule's params", 18_280],
+      ["the rule's day counter", undefined],
+      ["the freeze flag", undefined],
+    ],
+  );
+  assert.ok(reads.includes("params") && reads.includes("spent_today") && reads.includes("frozen"));
+  // Four guard entries and the fee payer's account; no wasm lookup without an instance.
+  assert.deepEqual(ledgerKeys.sort(), ["account", "contractData", "contractData", "contractData", "contractData"]);
+});
+
+test("a dry-run Soroban client simulates with a fee payer that has no account yet; a sending one refuses", async () => {
+  const dep = { networkPassphrase: Networks.TESTNET, rpcUrl: "https://rpc.invalid" } as Deployment;
+  const server = {
+    getLedgerEntries: async () => ({ entries: [], latestLedger: 1 }),
+    simulateTransaction: async () => ({ _parsed: true, id: "1", latestLedger: 1, events: [], result: { auth: [], retval: xdr.ScVal.scvU32(5) } }),
+  } as unknown as rpc.Server;
+  const dry = new Soroban(dep, Keypair.random(), true, { server, simulateUnfunded: true });
+  assert.equal(await dry.read(GUARD, "anything", new Address(PEPE).toScVal()), 5);
+  const sending = new Soroban(dep, Keypair.random(), false, { server, simulateUnfunded: true });
+  await assert.rejects(sending.read(GUARD, "anything"), /Account not found/);
+});
