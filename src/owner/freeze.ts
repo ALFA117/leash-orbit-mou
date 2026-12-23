@@ -9,28 +9,35 @@
  * the channel (`pnpm reclaim`) to get that money back.
  */
 import { Address, xdr } from "@stellar/stellar-sdk";
-import type { Actors } from "../lib/actors.ts";
-import type { SmartAccountAuth, TxResult } from "../lib/soroban.ts";
+import type { Deployment } from "../lib/config.ts";
+import type { Soroban, SmartAccountAuth, TxResult } from "../lib/soroban.ts";
 
-const rule = (a: Actors) => xdr.ScVal.scvU32(a.dep.agentRuleId);
-const account = (a: Actors) => new Address(a.dep.pepeAccount).toScVal();
+/** What freezing needs: the owner's key and a way to call the chain. Both `Actors` (the demo) and `OwnerActors` (pnpm owner) have it. */
+export interface FreezeActors {
+  dep: Pick<Deployment, "channelGuard" | "pepeAccount" | "agentRuleId">;
+  sb: Pick<Soroban, "read" | "invoke">;
+  owner: SmartAccountAuth;
+}
 
-export async function isFrozen(a: Pick<Actors, "sb" | "dep">): Promise<boolean> {
+const rule = (a: FreezeActors) => xdr.ScVal.scvU32(a.dep.agentRuleId);
+const account = (a: FreezeActors) => new Address(a.dep.pepeAccount).toScVal();
+
+export async function isFrozen(a: Pick<FreezeActors, "sb" | "dep">): Promise<boolean> {
   return Boolean(await a.sb.read(a.dep.channelGuard, "frozen", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal()));
 }
 
-function setFrozen(a: Actors, on: boolean, auth: SmartAccountAuth): Promise<TxResult> {
+function setFrozen(a: FreezeActors, on: boolean, auth: SmartAccountAuth): Promise<TxResult> {
   return a.sb.invoke(a.dep.channelGuard, "set_frozen", [xdr.ScVal.scvBool(on), rule(a), account(a)], auth);
 }
 
 /** Returns undefined when the account is already frozen. */
-export async function freeze(a: Actors): Promise<TxResult | undefined> {
+export async function freeze(a: FreezeActors): Promise<TxResult | undefined> {
   if (await isFrozen(a)) return undefined;
   return setFrozen(a, true, a.owner);
 }
 
 /** Returns undefined when the account is not frozen. `auth` is Pepe's only to show it being refused. */
-export async function unfreeze(a: Actors, auth: SmartAccountAuth = a.owner): Promise<TxResult | undefined> {
+export async function unfreeze(a: FreezeActors, auth: SmartAccountAuth = a.owner): Promise<TxResult | undefined> {
   if (!(await isFrozen(a))) return undefined;
   return setFrozen(a, false, auth);
 }
