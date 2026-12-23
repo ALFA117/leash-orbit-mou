@@ -234,6 +234,10 @@ test("with no merchant and no channel the v6 attacks are not run, so they count 
     assert.equal(r.notRun, true, id);
     assert.equal(r.blocked, false, id);
   }
+  assert.equal((await byId("over-max-payment").run(a, {})).notApplicable, true, "a deployment without merchants, not a failure");
+  const c = await CONTROLS[0]!.run(a);
+  assert.equal(c.notRun, true);
+  assert.equal(c.notApplicable, true);
   assert.equal(rpc.simulated.length, 0);
 });
 

@@ -33,6 +33,8 @@ export interface AttackResult {
    * nothing either way, so it is neither "blocked" nor "got through".
    */
   notRun?: true;
+  /** Not run because this deployment lacks what the attack needs (no merchant approved). Implies `notRun`. */
+  notApplicable?: true;
 }
 
 export interface AttackDef {
@@ -47,6 +49,9 @@ export interface AttackCtx {
   channel?: string;
   providerUrl?: string;
 }
+
+/** No merchant approved: direct payments are off, so the v6 payment attacks do not apply. */
+const NO_MERCHANT = "this deployment approves no merchant for direct payments (MERCHANTS is empty)";
 
 /** An attack that was not tried. */
 const notRun = (def: Omit<AttackDef, "run">, detail: string): AttackResult => ({ id: def.id, title: def.title, who: def.who, blocked: false, by: "not run", detail, notRun: true });
@@ -175,7 +180,7 @@ export const ATTACKS: AttackDef[] = [
   ),
   attack({ id: "over-max-payment", title: "Pepe pays the approved merchant twice the largest single payment the owner allows", who: "agent" }, async (def, a) => {
     const merchant = approvedMerchant(a.dep);
-    if (!merchant) return notRun(def, "this deployment approves no merchant for direct payments");
+    if (!merchant) return { ...notRun(def, NO_MERCHANT), notApplicable: true };
     const amount = overMaxPayment(a.dep);
     const r = await expectBlocked(a, def, () => payDirect(simulateOnly(a.sb), a.agent, merchant, amount));
     return { ...r, detail: `${fmtUsdc(amount)} to ${merchant.slice(0, 6)}… (max_payment ${fmtUsdc(BigInt(a.dep.maxPayment ?? 0))}), simulated only: ${r.detail}` };
@@ -260,6 +265,8 @@ export interface ControlResult {
   detail: string;
   /** Could not be tried (no merchant approved): proves nothing either way. */
   notRun?: true;
+  /** Set with `notRun` when this deployment approves no merchant. */
+  notApplicable?: true;
 }
 
 export interface ControlDef {
@@ -276,7 +283,7 @@ export const CONTROLS: ControlDef[] = [
       const def = CONTROLS[0]!;
       const base = { id: def.id, title: def.title };
       const merchant = approvedMerchant(a.dep);
-      if (!merchant) return { ...base, allowed: false, by: "not run", detail: "this deployment approves no merchant for direct payments", notRun: true };
+      if (!merchant) return { ...base, allowed: false, by: "not run", detail: NO_MERCHANT, notRun: true, notApplicable: true };
       const what = `0.01 USDC to ${merchant.slice(0, 6)}…, simulated only, nothing sent`;
       try {
         await payDirect(simulateOnly(a.sb), a.agent, merchant, USDC(0.01));
