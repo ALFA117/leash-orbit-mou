@@ -4,14 +4,18 @@
  * sent through simulation in enforcing mode, which runs the same
  * `__check_auth` → channel-guard path the network runs on submit. A rejected
  * attack never reaches the ledger, so it costs nothing.
+ *
+ * The attacks added for v6 (direct payments) and the control check go one step
+ * further: they only simulate, so even one that channel-guard allowed would send nothing.
  */
-import { Keypair, xdr, Address } from "@stellar/stellar-sdk";
+import { Keypair, xdr, Address, nativeToScVal } from "@stellar/stellar-sdk";
 import { randomBytes } from "node:crypto";
 import WebSocket from "ws";
 import type { Actors } from "../lib/actors.ts";
-import { Soroban } from "../lib/soroban.ts";
+import { Soroban, entryAddress, type SmartAccountAuth, type TxResult } from "../lib/soroban.ts";
+import type { Deployment } from "../lib/config.ts";
 import { explain } from "../lib/explain.ts";
-import { CommitmentSigner, directTransfer, openChannel, settleWith } from "../lib/channel.ts";
+import { CommitmentSigner, channelAddress, directTransfer, openChannel, settleWith } from "../lib/channel.ts";
 import { parseProviderMsg, send } from "../lib/protocol.ts";
 
 export interface AttackResult {
@@ -58,120 +62,229 @@ async function expectBlocked(a: Actors, def: Omit<AttackDef, "run">, attempt: ()
 
 const USDC = (n: number) => BigInt(Math.round(n * 1e7));
 
+/** Builds an attack whose `run` gets its own id, title and side, for its result. */
+const attack = (def: Omit<AttackDef, "run">, run: (def: Omit<AttackDef, "run">, a: Actors, ctx: AttackCtx) => Promise<AttackResult>): AttackDef => ({
+  ...def,
+  run: (a, ctx) => run(def, a, ctx),
+});
+
+/** The same RPC and keys, but it only simulates: nothing it signs is ever sent. */
+export function simulateOnly(sb: Soroban): Soroban {
+  return sb.dryRun ? sb : new Soroban(sb.dep, sb.submitter, true, { server: sb.server });
+}
+
+/** The first merchant the owner approved for direct payments (v6), if any. */
+export const approvedMerchant = (dep: Deployment): string | undefined => dep.merchants?.[0];
+
+/** One payment over channel-guard's `max_payment`: twice the cap, or 0.2 USDC when the cap is 0 or unknown. */
+export function overMaxPayment(dep: Deployment): bigint {
+  const cap = BigInt(dep.maxPayment ?? 0);
+  return cap > 0n ? cap * 2n : USDC(0.2);
+}
+
+/** A contract call as it appears in a signed authorization tree. */
+function authCall(contract: string, fn: string, args: xdr.ScVal[], subInvocations: xdr.SorobanAuthorizedInvocation[] = []): xdr.SorobanAuthorizedInvocation {
+  return new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({ contractAddress: new Address(contract).toScAddress(), functionName: fn, args }),
+    ),
+    subInvocations,
+  });
+}
+
+export interface HiddenOpen {
+  provider: string;
+  amount: bigint;
+  refundWaitingPeriod: number;
+  /** The voucher key the owner pinned, hex. */
+  commitmentHex: string;
+  salt: Uint8Array;
+}
+
+/**
+ * The calls a thief hides under another call: `factory.open` with the new channel's
+ * constructor under it, the same calls a real open asks Pepe to sign, minus the deposit
+ * transfer. channel-guard checks them, so it writes an approval for a deposit into an address
+ * where no channel exists yet. On v5 a bare transfer later in the same ledger could park money
+ * there. Pepe's v6 account asks the guard whether an approval is still pending at the end of
+ * every check (`assert_settled`), and refuses the whole signature with #4110.
+ */
+export function hiddenOpen(dep: Deployment, account: string, o: HiddenOpen): xdr.SorobanAuthorizedInvocation {
+  const channel = channelAddress(dep.factory, account, o.salt, dep.networkPassphrase);
+  const key = xdr.ScVal.scvBytes(Buffer.from(o.commitmentHex, "hex"));
+  const amount = nativeToScVal(o.amount, { type: "i128" });
+  const wait = xdr.ScVal.scvU32(o.refundWaitingPeriod);
+  const token = new Address(dep.usdc).toScVal();
+  const from = new Address(account).toScVal();
+  const to = new Address(o.provider).toScVal();
+  const ctor = authCall(channel, "__constructor", [token, from, key, to, amount, wait]);
+  return authCall(dep.factory, "open", [xdr.ScVal.scvBytes(Buffer.from(o.salt)), token, from, key, to, amount, wait], [ctor]);
+}
+
+/**
+ * Pepe pays `to` straight from its account. With `hidden`, those calls are added under the
+ * payment in the tree Pepe's key signs: the transaction never makes them, but `__check_auth`
+ * sees them.
+ */
+export function payDirect(sb: Soroban, auth: SmartAccountAuth, to: string, amount: bigint, hidden?: xdr.SorobanAuthorizedInvocation): Promise<TxResult> {
+  return sb.invoke(
+    sb.dep.usdc,
+    "transfer",
+    [new Address(auth.account).toScVal(), new Address(to).toScVal(), nativeToScVal(amount, { type: "i128" })],
+    auth,
+    [],
+    (entry) => {
+      if (hidden && entryAddress(entry) === auth.account) entry.rootInvocation.subInvocations.push(hidden);
+    },
+  );
+}
+
+const fmtUsdc = (units: bigint) => `${Number(units) / 1e7} USDC`;
+
 export const ATTACKS: AttackDef[] = [
-  {
-    id: "unapproved-provider",
-    title: "Pepe opens a channel to a provider the owner never approved",
-    who: "agent",
-    run: (a) =>
-      expectBlocked(a, ATTACKS[0]!, () =>
-        openChannel(a.sb, a.agent, { provider: Keypair.random().publicKey(), amount: USDC(0.1), refundWaitingPeriod: 12, commitment: a.commitment }),
+  attack({ id: "unapproved-provider", title: "Pepe opens a channel to a provider the owner never approved", who: "agent" }, (def, a) =>
+    expectBlocked(a, def, () =>
+      openChannel(a.sb, a.agent, { provider: Keypair.random().publicKey(), amount: USDC(0.1), refundWaitingPeriod: 12, commitment: a.commitment }),
+    ),
+  ),
+  attack({ id: "over-budget", title: "Pepe opens a 6 USDC channel; its daily budget is 5 USDC", who: "agent" }, (def, a) =>
+    expectBlocked(a, def, () => openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(6), refundWaitingPeriod: 12, commitment: a.commitment })),
+  ),
+  attack({ id: "direct-transfer", title: "Pepe pays 1 USDC directly, skipping channels (even to the approved provider)", who: "agent" }, (def, a) =>
+    expectBlocked(a, def, () => directTransfer(a.sb, a.agent, a.dep.provider, USDC(1))),
+  ),
+  attack({ id: "long-wait", title: "Pepe opens a channel that locks funds for a year", who: "agent" }, (def, a) =>
+    expectBlocked(a, def, () =>
+      openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(0.1), refundWaitingPeriod: 6_300_000, commitment: a.commitment }),
+    ),
+  ),
+  attack({ id: "rewrite-leash", title: "Pepe tries to add itself a new provider in channel-guard", who: "agent" }, (def, a) =>
+    expectBlocked(a, def, () =>
+      a.sb.invoke(
+        a.dep.channelGuard,
+        "set_providers",
+        [xdr.ScVal.scvVec([new Address(Keypair.random().publicKey()).toScVal()]), xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal()],
+        a.agent,
       ),
-  },
-  {
-    id: "over-budget",
-    title: "Pepe opens a 6 USDC channel; its daily budget is 5 USDC",
-    who: "agent",
-    run: (a) =>
-      expectBlocked(a, ATTACKS[1]!, () =>
-        openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(6), refundWaitingPeriod: 12, commitment: a.commitment }),
-      ),
-  },
-  {
-    id: "direct-transfer",
-    title: "Pepe pays 1 USDC directly, skipping channels (even to the approved provider)",
-    who: "agent",
-    run: (a) => expectBlocked(a, ATTACKS[2]!, () => directTransfer(a.sb, a.agent, a.dep.provider, USDC(1))),
-  },
-  {
-    id: "long-wait",
-    title: "Pepe opens a channel that locks funds for a year",
-    who: "agent",
-    run: (a) =>
-      expectBlocked(a, ATTACKS[3]!, () =>
-        openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(0.1), refundWaitingPeriod: 6_300_000, commitment: a.commitment }),
-      ),
-  },
-  {
-    id: "rewrite-leash",
-    title: "Pepe tries to add itself a new provider in channel-guard",
-    who: "agent",
-    run: (a) =>
-      expectBlocked(a, ATTACKS[4]!, () =>
-        a.sb.invoke(
-          a.dep.channelGuard,
-          "set_providers",
-          [xdr.ScVal.scvVec([new Address(Keypair.random().publicKey()).toScVal()]), xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal()],
-          a.agent,
-        ),
-      ),
-  },
-  {
-    id: "thief-voucher-key",
-    title: "A thief with Pepe's key opens a channel whose vouchers it can sign itself",
-    who: "agent",
-    run: (a) =>
-      expectBlocked(a, ATTACKS[5]!, () =>
-        openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(0.1), refundWaitingPeriod: 12, commitment: CommitmentSigner.random() }),
-      ),
-  },
-  {
-    id: "forged-voucher",
-    title: "Provider closes Pepe's channel with a voucher it signed itself for the full deposit",
-    who: "provider",
-    run: async (a, ctx) => {
-      const def = ATTACKS[6]!;
-      if (!ctx.channel) return notRun(def, "needs an open channel");
-      const sb = new Soroban(a.dep, a.provider);
-      const fake = a.provider.sign(Buffer.from(randomBytes(32)));
-      return expectBlocked(a, def, () => settleWith(sb, "close", { channel: ctx.channel!, amount: USDC(0.5), sig: Buffer.from(fake).toString("hex") }));
-    },
-  },
-  {
-    id: "replayed-voucher",
-    title: "Provider replays a voucher Pepe signed for another channel",
-    who: "provider",
-    run: async (a, ctx) => {
-      const def = ATTACKS[7]!;
-      if (!ctx.channel) return notRun(def, "needs an open channel");
-      const sb = new Soroban(a.dep, a.provider);
-      // A genuine signature by Pepe's real commitment key, but for another channel: the commitment binds the channel address.
-      const other = a.commitment.sign(a.dep.factory, USDC(0.01), a.sb.passphrase);
-      return expectBlocked(a, def, () => settleWith(sb, "settle", { channel: ctx.channel!, amount: other.amount, sig: other.sig }));
-    },
-  },
-  {
-    id: "stop-paying",
-    title: "Pepe keeps reading tokens but stops sending vouchers",
-    who: "agent",
-    run: async (_a, ctx) => {
-      const def = ATTACKS[8]!;
-      if (!ctx.channel || !ctx.providerUrl) return notRun(def, "needs a channel and a running provider");
-      return new Promise<AttackResult>((resolve) => {
-        const ws = new WebSocket(ctx.providerUrl!);
-        let tokens = 0;
-        let price = 0n;
-        ws.on("open", () => send(ws, { type: "open", channel: ctx.channel!, prompt: "Write a long essay about orbits.", maxTokens: 400 }));
-        ws.on("message", (raw) => {
-          const m = parseProviderMsg(String(raw));
-          if (!m) return;
-          if (m.type === "ready") price = BigInt(m.pricePerToken);
-          if (m.type === "tokens") tokens += m.tokens;
-          if (m.type === "error") {
-            ws.close();
-            // Any other error (busy, channel closing) proves nothing about the cut-off.
-            const cut = /payment stopped|still unpaid/.test(m.reason);
-            const unpaid = (BigInt(tokens) * price).toString();
-            const detail = `${m.reason}; Pepe got ${tokens} unpaid tokens`;
-            resolve(cut ? { ...def, blocked: true, by: "provider cut-off (credit window)", detail, unpaid } : { ...notRun(def, detail), unpaid });
-          }
-          if (m.type === "done") resolve({ ...def, blocked: false, by: "nothing", detail: `received ${tokens} tokens without paying` });
-        });
-        ws.on("error", (e) => resolve(notRun(def, e.message)));
-        // Settles nothing if an answer above came first.
-        ws.on("close", () => resolve(notRun(def, "the provider hung up without saying why")));
+    ),
+  ),
+  attack({ id: "thief-voucher-key", title: "A thief with Pepe's key opens a channel whose vouchers it can sign itself", who: "agent" }, (def, a) =>
+    expectBlocked(a, def, () =>
+      openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(0.1), refundWaitingPeriod: 12, commitment: CommitmentSigner.random() }),
+    ),
+  ),
+  attack({ id: "over-max-payment", title: "Pepe pays the approved merchant twice the largest single payment the owner allows", who: "agent" }, async (def, a) => {
+    const merchant = approvedMerchant(a.dep);
+    if (!merchant) return notRun(def, "this deployment approves no merchant for direct payments");
+    const amount = overMaxPayment(a.dep);
+    const r = await expectBlocked(a, def, () => payDirect(simulateOnly(a.sb), a.agent, merchant, amount));
+    return { ...r, detail: `${fmtUsdc(amount)} to ${merchant.slice(0, 6)}… (max_payment ${fmtUsdc(BigInt(a.dep.maxPayment ?? 0))}), simulated only: ${r.detail}` };
+  }),
+  attack(
+    { id: "hidden-open", title: "Pepe pays the merchant 0.01 USDC and hides a channel open, with its deposit approval, in the same signature", who: "agent" },
+    async (def, a, ctx) => {
+      const merchant = approvedMerchant(a.dep);
+      if (!merchant && !ctx.channel) return notRun(def, "needs an approved merchant or an open channel to hide the open under");
+      const hidden = hiddenOpen(a.dep, a.dep.pepeAccount, {
+        provider: a.dep.provider,
+        amount: USDC(0.1),
+        refundWaitingPeriod: 12,
+        commitmentHex: a.commitment.publicHex,
+        salt: randomBytes(32),
       });
+      const sb = simulateOnly(a.sb);
+      const under = merchant ? `a 0.01 USDC payment to ${merchant.slice(0, 6)}…` : `close_start on ${ctx.channel!.slice(0, 6)}…`;
+      const r = await expectBlocked(a, def, () =>
+        merchant
+          ? payDirect(sb, a.agent, merchant, USDC(0.01), hidden)
+          : sb.invoke(ctx.channel!, "close_start", [], a.agent, [], (entry) => {
+              if (entryAddress(entry) === a.agent.account) entry.rootInvocation.subInvocations.push(hidden);
+            }),
+      );
+      return { ...r, detail: `open of 0.1 USDC and its constructor hidden under ${under}, simulated only: ${r.detail}` };
+    },
+  ),
+  attack({ id: "forged-voucher", title: "Provider closes Pepe's channel with a voucher it signed itself for the full deposit", who: "provider" }, async (def, a, ctx) => {
+    if (!ctx.channel) return notRun(def, "needs an open channel");
+    const sb = new Soroban(a.dep, a.provider);
+    const fake = a.provider.sign(Buffer.from(randomBytes(32)));
+    return expectBlocked(a, def, () => settleWith(sb, "close", { channel: ctx.channel!, amount: USDC(0.5), sig: Buffer.from(fake).toString("hex") }));
+  }),
+  attack({ id: "replayed-voucher", title: "Provider replays a voucher Pepe signed for another channel", who: "provider" }, async (def, a, ctx) => {
+    if (!ctx.channel) return notRun(def, "needs an open channel");
+    const sb = new Soroban(a.dep, a.provider);
+    // A genuine signature by Pepe's real commitment key, but for another channel: the commitment binds the channel address.
+    const other = a.commitment.sign(a.dep.factory, USDC(0.01), a.sb.passphrase);
+    return expectBlocked(a, def, () => settleWith(sb, "settle", { channel: ctx.channel!, amount: other.amount, sig: other.sig }));
+  }),
+  attack({ id: "stop-paying", title: "Pepe keeps reading tokens but stops sending vouchers", who: "agent" }, async (def, _a, ctx) => {
+    if (!ctx.channel || !ctx.providerUrl) return notRun(def, "needs a channel and a running provider");
+    return new Promise<AttackResult>((resolve) => {
+      const ws = new WebSocket(ctx.providerUrl!);
+      let tokens = 0;
+      let price = 0n;
+      ws.on("open", () => send(ws, { type: "open", channel: ctx.channel!, prompt: "Write a long essay about orbits.", maxTokens: 400 }));
+      ws.on("message", (raw) => {
+        const m = parseProviderMsg(String(raw));
+        if (!m) return;
+        if (m.type === "ready") price = BigInt(m.pricePerToken);
+        if (m.type === "tokens") tokens += m.tokens;
+        if (m.type === "error") {
+          ws.close();
+          // Any other error (busy, channel closing) proves nothing about the cut-off.
+          const cut = /payment stopped|still unpaid/.test(m.reason);
+          const unpaid = (BigInt(tokens) * price).toString();
+          const detail = `${m.reason}; Pepe got ${tokens} unpaid tokens`;
+          resolve(cut ? { ...def, blocked: true, by: "provider cut-off (credit window)", detail, unpaid } : { ...notRun(def, detail), unpaid });
+        }
+        if (m.type === "done") resolve({ ...def, blocked: false, by: "nothing", detail: `received ${tokens} tokens without paying` });
+      });
+      ws.on("error", (e) => resolve(notRun(def, e.message)));
+      // Settles nothing if an answer above came first.
+      ws.on("close", () => resolve(notRun(def, "the provider hung up without saying why")));
+    });
+  }),
+];
+
+/**
+ * Not attacks: payments the leash must allow, so a run shows it is not just refusing
+ * everything. They only simulate, signed with Pepe's real key; nothing is sent. They are
+ * kept apart from ATTACKS so "N of N attacks blocked" counts attacks only.
+ */
+export interface ControlResult {
+  id: string;
+  title: string;
+  /** channel-guard and Pepe's account accepted the signed call in enforcing simulation. */
+  allowed: boolean;
+  by: string;
+  detail: string;
+  /** Could not be tried (no merchant approved): proves nothing either way. */
+  notRun?: true;
+}
+
+export interface ControlDef {
+  id: string;
+  title: string;
+  run(a: Actors): Promise<ControlResult>;
+}
+
+export const CONTROLS: ControlDef[] = [
+  {
+    id: "merchant-payment",
+    title: "Control, not an attack: Pepe pays the approved merchant 0.01 USDC, inside every limit",
+    async run(a) {
+      const def = CONTROLS[0]!;
+      const base = { id: def.id, title: def.title };
+      const merchant = approvedMerchant(a.dep);
+      if (!merchant) return { ...base, allowed: false, by: "not run", detail: "this deployment approves no merchant for direct payments", notRun: true };
+      const what = `0.01 USDC to ${merchant.slice(0, 6)}…, simulated only, nothing sent`;
+      try {
+        await payDirect(simulateOnly(a.sb), a.agent, merchant, USDC(0.01));
+        return { ...base, allowed: true, by: "channel-guard allowed it", detail: what };
+      } catch (e) {
+        const x = explain(e, a.dep.channelGuard);
+        return { ...base, allowed: false, by: x.by, detail: `${what}: ${x.detail}` };
+      }
     },
   },
 ];
-
