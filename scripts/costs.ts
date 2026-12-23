@@ -1,30 +1,39 @@
 /**
  * Cost sheet: what each on-chain step of Leash Orbit Mou costs on testnet.
  *
- *   pnpm costs            # tables
- *   pnpm costs --json     # the same numbers as JSON
+ *   pnpm costs                 # tables
+ *   pnpm costs --json          # the same numbers as JSON
+ *   pnpm costs --setup-payer   # once: create the G-to-G comparison payer (see below)
  *
  * Two kinds of numbers, always labelled:
  * - SIMULATED: today's cost of each step for the current deployment (deployments/testnet.json),
  *   from Soroban RPC `simulateTransaction` with real signatures. Nothing is submitted: no fee is
- *   paid, no state changes. The agent's and the voucher key sign auth entries and a voucher that
- *   only the simulation sees.
+ *   paid, no state changes. The agent's key, the voucher key and the comparison payer sign auth
+ *   entries and a voucher for the simulation only. The RPC receives them, so the auth entries expire
+ *   AUTH_VALID_LEDGERS (2) ledgers after signing, about 10 seconds.
  * - RECORDED: transactions this repository already sent and links to (web/proof.json,
  *   interop/x402/result-testnet.json, interop/sak/result-testnet.json, docs/MPP-INTEROP.md) and
  *   every channel the current guard approved within RPC retention. `fee_charged` comes from
  *   Horizon; the split into non-refundable, refundable and rent comes from RPC `getTransaction`
  *   while the transaction is inside RPC retention (about 7 days on testnet).
  *
- * Needs .env.testnet and .env.testnet.vouchers (the deploy writes them). Reads .env.testnet.provider
- * only for the G-to-G comparison, which then signs as the provider; without it that row says so.
+ * Needs .env.testnet and .env.testnet.vouchers (the deploy writes them). It never reads the owner's
+ * or the provider's key. The G-to-G row needs a comparison payer: a fresh testnet G account with a
+ * little USDC that belongs to no role of the product, kept in $LEASH_DATA_DIR/costs-payer.json.
+ * `--setup-payer` creates it (friendbot, then one transaction that adds the USDC trustline and swaps
+ * 5 testnet XLM for USDC on the testnet DEX). That is the only mode that submits anything, and only
+ * from that fresh account. Without the file, the G-to-G row says it was not simulated.
  */
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   Account,
   Address,
+  Asset,
   Contract,
+  Horizon,
   Keypair,
+  Networks,
   Operation,
   TransactionBuilder,
   authorizeEntry,
@@ -35,11 +44,13 @@ import {
 } from "@stellar/stellar-sdk";
 import { loadAgent, type AgentActors } from "../src/lib/actors.ts";
 import { readChannel, type ChannelState } from "../src/lib/channel.ts";
-import { ROOT, loadSecrets } from "../src/lib/config.ts";
+import { ROOT, dataDir } from "../src/lib/config.ts";
 import { contractErrors, entryAddress, smartAccountSigner, type SmartAccountAuth } from "../src/lib/soroban.ts";
 import {
+  AUTH_VALID_LEDGERS,
   STEP_LABEL,
   STEP_PAYER,
+  accountLabel,
   breakEven,
   classify,
   describeCall,
@@ -47,7 +58,12 @@ import {
   feeSplit,
   hashesInJson,
   hashesInMarkdown,
+  isPriced,
+  pickChannels,
+  recordedBreakEven,
+  scanFinished,
   table,
+  voucherAmount,
   xlm,
   type Call,
   type FeeSplit,
@@ -99,9 +115,9 @@ async function simulate(server: rpc.Server, passphrase: string, contract: string
     (first.result?.auth ?? []).map(async (entry) => {
       const who = entryAddress(entry);
       if (!who) return entry;
-      if (o.auth && who === o.auth.account) return authorizeEntry(entry, smartAccountSigner(entry, o.auth), sequence + 60, passphrase);
+      if (o.auth && who === o.auth.account) return authorizeEntry(entry, smartAccountSigner(entry, o.auth), sequence + AUTH_VALID_LEDGERS, passphrase);
       const kp = o.signers?.find((k) => k.publicKey() === who);
-      if (kp) return authorizeEntry(entry, kp, sequence + 60, passphrase);
+      if (kp) return authorizeEntry(entry, kp, sequence + AUTH_VALID_LEDGERS, passphrase);
       throw new Error(`no signer for the auth entry of ${who}`);
     }),
   );
@@ -130,16 +146,70 @@ async function approvedChannels(server: rpc.Server, guard: string, account: stri
       const value = scValToNative(e.value) as { channel?: string };
       if (who === account && value.channel && !out.some((c) => c.channel === value.channel)) out.push({ channel: value.channel, txHash: e.txHash });
     }
-    // RPC scans a window of ledgers per request (10,000 on testnet), so an empty page is not the end:
-    // the cursor's ledger (its top 32 bits) says how far the scan got.
-    const scanned = Number(BigInt(page.cursor.split("-")[0] ?? "0") >> 32n);
-    if (page.events.length < 200 && scanned >= page.latestLedger) break;
+    if (scanFinished(page, 200)) break;
     page = await server.getEvents({ cursor: page.cursor, filters, limit: 200 });
   }
   return out;
 }
 
-async function simulateAll(a: AgentActors, channels: { channel: string }[]): Promise<{ rows: Simulated[]; channel?: ChannelState }> {
+/** States of channels listed oldest first, read a few at a time. Channels that cannot be read are left out. */
+async function readChannels(a: AgentActors, channels: { channel: string }[]): Promise<ChannelState[]> {
+  const out: (ChannelState | undefined)[] = [];
+  for (let i = 0; i < channels.length; i += 6) {
+    out.push(...(await Promise.all(channels.slice(i, i + 6).map((c) => readChannel(a.sb, c.channel).catch(() => undefined)))));
+  }
+  return out.filter((s): s is ChannelState => !!s);
+}
+
+// ---------- comparison payer ----------
+
+const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+const payerFile = () => join(dataDir(), "costs-payer.json");
+
+/** The comparison payer for the G-to-G row, if `--setup-payer` created it. */
+function loadPayer(): Keypair | undefined {
+  if (!existsSync(payerFile())) return undefined;
+  return Keypair.fromSecret((JSON.parse(readFileSync(payerFile(), "utf8")) as { secret: string }).secret);
+}
+
+/**
+ * Creates the comparison payer: a fresh testnet account that belongs to no role of the product.
+ * Friendbot funds it, then one transaction adds the USDC trustline and swaps 5 testnet XLM for at
+ * least 0.05 testnet USDC. Prints the hashes. Sends nothing for Pepe, the owner or the provider.
+ */
+async function setupPayer(): Promise<void> {
+  const horizon = new Horizon.Server(HORIZON);
+  const usdc = new Asset("USDC", USDC_ISSUER);
+  let kp = loadPayer();
+  if (!kp) {
+    kp = Keypair.random();
+    mkdirSync(dataDir(), { recursive: true });
+    writeFileSync(`${payerFile()}.tmp`, JSON.stringify({ publicKey: kp.publicKey(), secret: kp.secret() }, null, 2), { mode: 0o600 });
+    renameSync(`${payerFile()}.tmp`, payerFile());
+  }
+  console.log(`Comparison payer ${kp.publicKey()} (secret in ${payerFile()}, never printed).`);
+  if ((await fetch(`${HORIZON}/accounts/${kp.publicKey()}`)).status !== 200) {
+    const res = await fetch(`https://friendbot.stellar.org/?addr=${kp.publicKey()}`);
+    const body = (await res.json()) as { hash?: string; detail?: string };
+    if (!res.ok) throw new Error(`friendbot failed: ${body.detail ?? res.status}`);
+    console.log(`friendbot: ${body.hash}`);
+  }
+  const acc = await horizon.loadAccount(kp.publicKey());
+  const held = acc.balances.find((b) => "asset_code" in b && b.asset_code === "USDC" && b.asset_issuer === USDC_ISSUER);
+  if (held && Number(held.balance) >= 0.05) {
+    console.log(`Already holds ${held.balance} USDC; nothing sent.`);
+    return;
+  }
+  const b = new TransactionBuilder(acc, { fee: "1000", networkPassphrase: Networks.TESTNET }).setTimeout(120);
+  if (!held) b.addOperation(Operation.changeTrust({ asset: usdc }));
+  b.addOperation(Operation.pathPaymentStrictSend({ sendAsset: Asset.native(), sendAmount: "5", destination: kp.publicKey(), destAsset: usdc, destMin: "0.05", path: [] }));
+  const tx = b.build();
+  tx.sign(kp);
+  const res = await horizon.submitTransaction(tx);
+  console.log(`trustline and swap: ${res.hash} (successful ${res.successful})`);
+}
+
+async function simulateAll(a: AgentActors, channels: { channel: string }[]): Promise<{ rows: Simulated[]; channel?: ChannelState; refundChannel?: ChannelState }> {
   const { dep, sb } = a;
   const server = sb.server;
   const pass = sb.passphrase;
@@ -156,15 +226,14 @@ async function simulateAll(a: AgentActors, channels: { channel: string }[]): Pro
   const addr = (s: string) => new Address(s).toScVal();
   const providers = [dep.provider, dep.provider2].filter(Boolean) as string[];
 
-  // A channel of Pepe's that is open, funded, for the pinned voucher key and an approved provider.
-  let open: ChannelState | undefined;
-  for (const c of channels.toReversed()) {
-    const st = await readChannel(sb, c.channel).catch(() => undefined);
-    if (st && st.from === dep.pepeAccount && st.closeEffectiveAt === undefined && st.balance > 0n && st.commitmentKey === dep.commitmentPublicKey && providers.includes(st.to)) {
-      open = st;
-      break;
-    }
-  }
+  // The newest channel of Pepe's that is open and funded, and the newest one whose close_start wait is over.
+  const { sequence } = await server.getLatestLedger();
+  const { open, refundable } = pickChannels(await readChannels(a, channels), {
+    from: dep.pepeAccount,
+    commitmentKey: dep.commitmentPublicKey,
+    providers,
+    ledger: sequence,
+  });
 
   await run("open", `${xlm(OPEN_AMOUNT).replace(/0+$/, "")} USDC to ${short(dep.provider)}, refund wait ${REFUND_WAIT}, a fresh salt`, BASE_FEE, () =>
     simulate(
@@ -185,24 +254,23 @@ async function simulateAll(a: AgentActors, channels: { channel: string }[]): Pro
     ),
   );
 
-  const noChannel = async (): Promise<bigint> => {
-    throw new Error("Pepe has no open v6 channel within RPC retention");
+  const none = (what: string) => async (): Promise<bigint> => {
+    throw new Error(`Pepe has no ${what} v6 channel within RPC retention`);
   };
   const on = open ? `on ${short(open.channel)}` : "";
   await run("top_up", `${xlm(TOP_UP_AMOUNT).replace(/0+$/, "")} USDC ${on}`, BASE_FEE, () =>
-    open ? simulate(server, pass, open.channel, "top_up", [i128(TOP_UP_AMOUNT)], { source: submitter, auth: a.agent }) : noChannel(),
+    open ? simulate(server, pass, open.channel, "top_up", [i128(TOP_UP_AMOUNT)], { source: submitter, auth: a.agent }) : none("open")(),
   );
-  await run("provider_close", `cashes ${open ? xlm(open.withdrawn + VOUCHER_STEP) : "?"} USDC, the rest goes back ${on}`, BASE_FEE, () => {
-    if (!open) return noChannel();
-    const amount = open.withdrawn + VOUCHER_STEP > open.deposited ? open.deposited : open.withdrawn + VOUCHER_STEP;
-    const v = a.commitment.sign(open.channel, amount, pass);
+  await run("provider_close", `cashes ${open ? xlm(voucherAmount(open.withdrawn, open.deposited, VOUCHER_STEP)) : "?"} USDC, the rest goes back ${on}`, BASE_FEE, () => {
+    if (!open) return none("open")();
+    const v = a.commitment.sign(open.channel, voucherAmount(open.withdrawn, open.deposited, VOUCHER_STEP), pass);
     return simulate(server, pass, open.channel, "close", [i128(v.amount), xdr.ScVal.scvBytes(Buffer.from(v.sig, "hex"))], { source: open.to });
   });
-  await run("close_start", on, BASE_FEE, () => (open ? simulate(server, pass, open.channel, "close_start", [], { source: submitter, auth: a.agent }) : noChannel()));
-  // refund only works REFUND_WAIT ledgers after a close_start, and simulations cannot chain, so on an
-  // open channel the channel refuses it (#2 NotClosed). The recorded refunds stand in for it.
-  await run("refund", `${on}; works only ${REFUND_WAIT} ledgers after close_start, see the recorded refunds`, BASE_FEE, () =>
-    open ? simulate(server, pass, open.channel, "refund", [], { source: submitter, auth: a.agent }) : noChannel(),
+  await run("close_start", on, BASE_FEE, () => (open ? simulate(server, pass, open.channel, "close_start", [], { source: submitter, auth: a.agent }) : none("open")()));
+  // refund works only once a close_start's wait is over, and one simulation cannot build on another,
+  // so it needs a channel that is already past its wait and still holds money.
+  await run("refund", refundable ? `${xlm(refundable.balance)} USDC back from ${short(refundable.channel)}, past its close_start wait` : "", BASE_FEE, () =>
+    refundable ? simulate(server, pass, refundable.channel, "refund", [], { source: submitter, auth: a.agent }) : none("closing, past-the-wait, funded")(),
   );
 
   const merchant = (dep as { merchants?: string[] }).merchants?.[0];
@@ -211,16 +279,13 @@ async function simulateAll(a: AgentActors, channels: { channel: string }[]): Pro
     return simulate(server, pass, dep.usdc, "transfer", [addr(dep.pepeAccount), addr(merchant), i128(PAYMENT_AMOUNT)], { source: submitter, auth: a.agent });
   });
 
-  const providerSecret = loadSecrets("provider").PROVIDER_SECRET;
-  await run("g_to_g_transfer", `0.01 USDC, provider ${short(dep.provider)} to ${merchant ? short(merchant) : "?"}, signed auth entry; fee-bumped`, 2n * BASE_FEE, () => {
-    if (!providerSecret) throw new Error("PROVIDER_SECRET is not in .env.testnet.provider");
-    const payer = Keypair.fromSecret(providerSecret);
-    return simulate(server, pass, dep.usdc, "transfer", [addr(payer.publicKey()), addr(merchant ?? dep.provider2 ?? dep.provider), i128(PAYMENT_AMOUNT)], {
-      source: submitter,
-      signers: [payer],
-    });
+  const payer = loadPayer();
+  await run("g_to_g_transfer", `0.01 USDC, comparison payer ${payer ? short(payer.publicKey()) : "?"} to ${merchant ? short(merchant) : "?"}, signed auth entry; fee-bumped`, 2n * BASE_FEE, () => {
+    if (!payer) throw new Error("no comparison payer; run pnpm costs --setup-payer once");
+    if (!merchant) throw new Error("the deployment approves no merchant");
+    return simulate(server, pass, dep.usdc, "transfer", [addr(payer.publicKey()), addr(merchant), i128(PAYMENT_AMOUNT)], { source: submitter, signers: [payer] });
   });
-  return { rows, channel: open };
+  return { rows, channel: open, refundChannel: refundable };
 }
 
 // ---------- recorded ----------
@@ -240,6 +305,8 @@ interface Recorded {
   /** The other part of fee_charged: inclusion fee (and, for a fee bump, the outer fee). */
   inclusion?: bigint;
   source: string;
+  /** The contract the transaction called: for a close, the channel. */
+  contract: string;
   call: Call;
 }
 
@@ -248,11 +315,9 @@ function accountLabels(): Map<string, string> {
   const out = new Map<string, string>();
   const dir = join(ROOT, "deployments");
   for (const f of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+    const label = accountLabel(f);
     const d = JSON.parse(readFileSync(join(dir, f), "utf8")) as { pepeAccount?: string };
-    const m = f.match(/^(testnet|public-pepe)(?:\.(v\d+))?\.json$/);
-    if (!d.pepeAccount || !m) continue;
-    const v = m[2] ?? "v6";
-    out.set(d.pepeAccount, m[1] === "public-pepe" ? `public ${v}` : v);
+    if (d.pepeAccount && label) out.set(d.pepeAccount, label);
   }
   const sak = join(ROOT, "interop", "sak", "result-testnet.json");
   if (existsSync(sak)) {
@@ -306,8 +371,7 @@ async function loadRecorded(rpcUrl: string, sources: Map<string, string>, labels
         const step = call && classify(call);
         const signer = call?.signers.find((s) => labels.has(s));
         const account = signer ? labels.get(signer)! : step === "provider_close" || step === "provider_settle" ? "provider" : call?.signers[0]?.startsWith("G") ? "G account" : "-";
-        // Before v6 a transfer from the smart account was not a merchant payment (an attack or an owner proof).
-        if (!call || !step || (step === "merchant_payment" && !account.endsWith("v6"))) {
+        if (!call || !isPriced(step, account)) {
           skipped++;
           return;
         }
@@ -325,6 +389,7 @@ async function loadRecorded(rpcUrl: string, sources: Map<string, string>, labels
           entries,
           inclusion: split ? feeCharged - split.nonRefundable - split.refundable : undefined,
           source,
+          contract: call.contract,
           call,
         });
       }),
@@ -341,6 +406,7 @@ const fmt = (n: bigint | undefined) => (n === undefined ? "n/a" : n.toLocaleStri
 const STEPS = Object.keys(STEP_LABEL) as Step[];
 
 async function main() {
+  if (process.argv.includes("--setup-payer")) return setupPayer();
   const asJson = process.argv.includes("--json");
   const a = loadAgent();
   const { dep } = a;
@@ -367,23 +433,16 @@ async function main() {
     return { per: s, perPayment: per, channel: channelNow, n: per && channelNow ? breakEven(channelNow, per) : undefined };
   });
 
-  // Break-even, recorded: each recorded v6-or-earlier open with a successful latest provider close and the latest recorded G-to-G x402 payment.
+  // Break-even, recorded: each recorded open, plus a close (see recordedBreakEven for which one),
+  // against the latest recorded G-to-G x402 payment.
   const ok = rec.rows.filter((r) => r.successful);
-  const latestOf = (s: Step) => ok.filter((r) => r.step === s).at(-1);
-  const g2g = latestOf("g_to_g_transfer");
-  const close = latestOf("provider_close");
-  const breakEvenRecorded = ok
-    .filter((r) => r.step === "open")
-    .map((o) => ({
-      open: o.hash,
-      date: o.createdAt,
-      account: o.account,
-      openFee: o.feeCharged,
-      rent: o.split?.rent,
-      closeFee: close?.feeCharged,
-      perPayment: g2g?.feeCharged,
-      n: close && g2g ? breakEven(o.feeCharged + close.feeCharged, g2g.feeCharged) : undefined,
-    }));
+  const recorded = recordedBreakEven(
+    rec.rows.map((r) => ({ ...r, rent: r.split?.rent })),
+    { currentChannels: new Set(channels.map((c) => c.channel)), simulatedClose: simTotal("provider_close") },
+  );
+  const g2g = recorded.payment;
+  const close = recorded.close;
+  const breakEvenRecorded = recorded.opens;
 
   if (asJson) {
     const big = (v: unknown) => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x)));
@@ -394,11 +453,11 @@ async function main() {
           ledger: latest.sequence,
           deployment: { channelGuard: dep.channelGuard, pepeAccount: dep.pepeAccount },
           inclusionFeeStats: fees.sorobanInclusionFee,
-          simulated: { channel: sim.channel?.channel, rows: sim.rows },
+          simulated: { channel: sim.channel?.channel, refundChannel: sim.refundChannel?.channel, rows: sim.rows },
           recorded: rec.rows.map(({ call: _c, ...r }) => r),
           skippedRecorded: rec.skipped,
           missingOnHorizon: rec.missing,
-          breakEven: { simulated: breakEvenNow, recorded: breakEvenRecorded, recordedClose: close?.hash, recordedPayment: g2g?.hash },
+          breakEven: { simulated: breakEvenNow, recorded: breakEvenRecorded, recordedClose: close, recordedPayment: g2g?.hash },
         }),
         null,
         2,
@@ -414,8 +473,8 @@ async function main() {
   const sif = fees.sorobanInclusionFee;
   p(`Soroban inclusion fee on the network now (stroops): min ${sif.min}, p50 ${sif.p50}, p90 ${sif.p90}, max ${sif.max}. The tables assume 100 per transaction, 200 with a fee bump.`);
   p();
-  p(`SIMULATED NOW (simulateTransaction with real signatures; nothing submitted, no fee paid)`);
-  p(`Simulated channel: ${sim.channel ? sim.channel.channel : "none open"}`);
+  p(`SIMULATED NOW (simulateTransaction with real signatures that expire ${AUTH_VALID_LEDGERS} ledgers later; nothing submitted, no fee paid)`);
+  p(`Simulated channel: ${sim.channel ? sim.channel.channel : "none open"}. Refund channel: ${sim.refundChannel ? sim.refundChannel.channel : "none past its wait"}.`);
   p(
     table(
       ["step", "paid by", "resource fee", "inclusion", "total stroops", "total XLM", "note"],
@@ -506,7 +565,7 @@ async function main() {
       ],
     ),
   );
-  if (close) p(`Recorded rows use the latest recorded close by provider, ${close.hash} (${close.createdAt.slice(0, 10)}, ${fmt(close.feeCharged)} stroops).`);
+  if (close) p(`Recorded rows add one close by provider: the ${close.basis}${close.hash ? ` ${close.hash}` : ""}, ${fmt(close.fee)} stroops.`);
 }
 
 main().catch((e) => {

@@ -202,3 +202,130 @@ export function table(head: string[], rows: string[][]): string {
   const line = (r: string[]) => r.map((c, i) => (c ?? "").padEnd(width[i]!)).join("  ").trimEnd();
   return [line(head), line(width.map((w) => "-".repeat(w))), ...rows.map(line)].join("\n");
 }
+
+/**
+ * Ledgers an auth entry signed for a simulation stays valid. Simulations carry real signatures, and
+ * the RPC that receives them could submit them, so they expire almost at once: 2 ledgers (about
+ * 10 seconds) still covers the second simulation that follows the signing.
+ */
+export const AUTH_VALID_LEDGERS = 2;
+
+/**
+ * The label of a deployment file's smart account: "v6" for deployments/testnet.json (the current
+ * deployment), "v5" for testnet.v5.json, "public v6" for public-pepe.json, "public v4" for
+ * public-pepe.v4.json. Undefined for any other file name.
+ */
+export function accountLabel(fileName: string, current = "v6"): string | undefined {
+  const m = fileName.match(/^(testnet|public-pepe)(?:\.(v\d+))?\.json$/);
+  if (!m) return undefined;
+  const v = m[2] ?? current;
+  return m[1] === "public-pepe" ? `public ${v}` : v;
+}
+
+/**
+ * Whether a recorded transaction belongs in the sheet. Before v6 a transfer out of the smart account
+ * was not a merchant payment (it was an attack or an owner's proof), so only the current version's
+ * transfers count as merchant payments.
+ */
+export function isPriced(step: Step | undefined, account: string, current = "v6"): step is Step {
+  if (!step) return false;
+  if (step === "merchant_payment") return account === current || account === `public ${current}`;
+  return true;
+}
+
+/** The ledger an RPC getEvents cursor points at: the top 32 bits of its first part (TOID). */
+export function cursorLedger(cursor: string): number {
+  const toid = cursor.split("-")[0];
+  return toid && /^\d+$/.test(toid) ? Number(BigInt(toid) >> 32n) : 0;
+}
+
+/**
+ * Whether a getEvents scan is done. RPC scans a window of ledgers per request (10,000 on testnet),
+ * so a short or empty page is not the end on its own: the cursor must also have reached the latest ledger.
+ */
+export function scanFinished(page: { events: unknown[]; cursor: string; latestLedger: number }, limit: number): boolean {
+  return page.events.length < limit && cursorLedger(page.cursor) >= page.latestLedger;
+}
+
+/** The voucher a simulated close cashes: `step` more than already withdrawn, never more than deposited. */
+export function voucherAmount(withdrawn: bigint, deposited: bigint, step: bigint): bigint {
+  return withdrawn + step > deposited ? deposited : withdrawn + step;
+}
+
+/** The parts of a channel's state the simulations need to pick one. */
+export interface ChannelPick {
+  channel: string;
+  from: string;
+  to: string;
+  commitmentKey: string;
+  balance: bigint;
+  closeEffectiveAt?: number;
+}
+
+/**
+ * Picks, from channels listed oldest first, the newest one that is open and funded (for top_up,
+ * close and close_start) and the newest one whose close_start wait is over and that still holds
+ * money (for refund). Both must belong to `from`, use the pinned voucher key and pay an approved provider.
+ */
+export function pickChannels<T extends ChannelPick>(
+  states: T[],
+  o: { from: string; commitmentKey: string; providers: string[]; ledger: number },
+): { open?: T; refundable?: T } {
+  const ours = states.filter((s) => s.from === o.from && s.commitmentKey === o.commitmentKey && o.providers.includes(s.to) && s.balance > 0n);
+  return {
+    open: ours.findLast((s) => s.closeEffectiveAt === undefined),
+    refundable: ours.findLast((s) => s.closeEffectiveAt !== undefined && o.ledger >= s.closeEffectiveAt),
+  };
+}
+
+/** The fields of a recorded transaction the break-even needs. */
+export interface RecordedFee {
+  hash: string;
+  step: Step;
+  account: string;
+  createdAt: string;
+  successful: boolean;
+  feeCharged: bigint;
+  /** The contract the transaction called: for a close, the channel. */
+  contract: string;
+  rent?: bigint;
+}
+
+/** Middle value, the lower one for an even count. */
+function median(v: bigint[]): bigint | undefined {
+  const s = [...v].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+  return s.length ? s[Math.floor((s.length - 1) / 2)] : undefined;
+}
+
+/**
+ * Break-even of every recorded open (rows in ledger order) against the latest recorded G-to-G payment.
+ * The close added to each open is, in order of preference: the latest recorded close by provider on a
+ * channel of the current guard (`currentChannels`), the simulated close of the current version, or
+ * the median of all recorded closes. The chosen close is returned with a label that says which.
+ */
+export function recordedBreakEven(rows: RecordedFee[], o: { currentChannels: Set<string>; simulatedClose?: bigint }) {
+  const ok = rows.filter((r) => r.successful);
+  const payment = ok.filter((r) => r.step === "g_to_g_transfer").at(-1);
+  const closes = ok.filter((r) => r.step === "provider_close");
+  const current = closes.filter((r) => o.currentChannels.has(r.contract)).at(-1);
+  const close: { fee: bigint; basis: string; hash?: string } | undefined = current
+    ? { fee: current.feeCharged, basis: "recorded close on the current guard", hash: current.hash }
+    : o.simulatedClose !== undefined
+      ? { fee: o.simulatedClose, basis: "simulated close of the current version" }
+      : median(closes.map((r) => r.feeCharged)) !== undefined
+        ? { fee: median(closes.map((r) => r.feeCharged))!, basis: `median of ${closes.length} recorded closes` }
+        : undefined;
+  const opens = ok
+    .filter((r) => r.step === "open")
+    .map((r) => ({
+      open: r.hash,
+      date: r.createdAt,
+      account: r.account,
+      openFee: r.feeCharged,
+      rent: r.rent,
+      closeFee: close?.fee,
+      perPayment: payment?.feeCharged,
+      n: close && payment ? breakEven(r.feeCharged + close.fee, payment.feeCharged) : undefined,
+    }));
+  return { payment, close, opens };
+}
