@@ -13,7 +13,7 @@ import type { Actors } from "../lib/actors.ts";
 import { readChannel } from "../lib/channel.ts";
 import type { Provider } from "../provider/provider.ts";
 import type { Pepe } from "../agent/pepe.ts";
-import { ATTACKS, type AttackDef } from "./attacks.ts";
+import { ATTACKS, CONTROLS, type AttackDef, type ControlDef } from "./attacks.ts";
 import { explain } from "../lib/explain.ts";
 import { freeze, isFrozen, unfreeze } from "../owner/freeze.ts";
 import { sameSite as isSameSite } from "../lib/same-site.ts";
@@ -34,6 +34,8 @@ export interface DemoDeps {
   port: number;
   host: string;
   attacks?: AttackDef[];
+  /** Payments the leash must allow, shown apart from the attacks. */
+  controls?: ControlDef[];
 }
 
 export interface Demo {
@@ -48,7 +50,7 @@ export interface Demo {
 /** One thing at a time uses Pepe's channel: an answer, an attack or a reclaim. */
 export const BUSY = "busy: an answer, an attack or a reclaim is using Pepe's channel right now; try again when it ends";
 
-export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS }: DemoDeps): Demo {
+export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, controls = CONTROLS }: DemoDeps): Demo {
   // Port 0 means "any free port" (tests): check against the port the server actually got.
   const livePort = () => port || ((http.address() as AddressInfo | null)?.port ?? 0);
   const sameSite = (req: { headers: Record<string, string | string[] | undefined> }) => isSameSite(req.headers, livePort(), host);
@@ -147,6 +149,13 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS }
         json(res, 200, await state(pick(url)));
       } else if (req.method === "GET" && url.pathname === "/api/attacks") {
         json(res, 200, attacks.map(({ id, title, who }) => ({ id, title, who })));
+      } else if (req.method === "GET" && url.pathname === "/api/controls") {
+        json(res, 200, controls.map(({ id, title }) => ({ id, title })));
+      } else if (req.method === "POST" && url.pathname.startsWith("/api/control/")) {
+        // Simulation only: it sends nothing and does not use Pepe's channel, so it needs no busy flag.
+        const ctl = controls.find((x) => x.id === url.pathname.split("/").pop());
+        if (!ctl) return json(res, 404, { error: "unknown control" });
+        json(res, 200, await ctl.run(a));
       } else if (req.method === "GET" && url.pathname === "/api/ask") {
         // Server-sent events: text, voucher, info, done, error.
         if (busy) return json(res, 409, { error: BUSY });

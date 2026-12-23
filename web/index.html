@@ -129,6 +129,7 @@
   /* attacks */
   .attacks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 40px; }
   .attacks li { display: flex; }
+  #controls-box { margin-top: 32px; } #controls { margin-top: 16px; }
   .atk { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 6px 20px; align-content: start; text-align: left; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); font: 400 17px/1.4 var(--sans); }
   button.atk { cursor: pointer; } button.atk:hover:not(:disabled) { border-color: var(--ink); }
   .atk b { font-weight: 600; text-wrap: pretty; } .atk .stamp { font: 600 15px/1.6 var(--sans); color: var(--ink); display: inline-flex; gap: 6px; align-items: center; height: 24px; }
@@ -372,10 +373,14 @@
 
     <!-- ============ both ============ -->
     <section id="attacks-s" aria-labelledby="t-atk">
-      <h2 id="t-atk"><span data-static>9 attacks. <span id="score-s">9</span> blocked.</span><span data-live>Try to break it</span></h2>
-      <p class="sub">Each one is signed with real keys. The testnet contracts refuse eight, and the provider cuts off the ninth. <a data-static href="#try">Try your own below.</a></p>
-      <div class="row" data-live><button class="btn big" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all 9 attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
+      <h2 id="t-atk"><span data-static><span id="total-s">11</span> attacks. <span id="score-s">11</span> blocked.</span><span data-live>Try to break it</span></h2>
+      <p class="sub">Each one is signed with real keys. The testnet contracts refuse every attack but one: a reader who stops paying, whom the provider cuts off. <a data-static href="#try">Try your own below.</a></p>
+      <div class="row" data-live><button class="btn big" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all <span id="n-atk">11</span> attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
       <ul class="attacks" id="attacks"></ul>
+      <div id="controls-box" hidden>
+        <p class="sub">Control, not an attack: a payment the leash must allow, so you can see it does not refuse everything. Signed with Pepe's real key and only simulated; nothing is sent. It is not counted above.</p>
+        <ul class="attacks" id="controls"></ul>
+      </div>
     </section>
 
     <section class="panel" id="try" data-static aria-labelledby="t-try">
@@ -840,6 +845,45 @@ function atkCard(a, tag) {
     <span class="res"><span>${a.by ?? (a.who === "agent" ? "Signed by a rogue agent" : "Signed by a rogue provider")}</span></span></${tag}></li>`;
 }
 
+/* ---------- controls: payments the leash must allow (not attacks, not in the score) ---------- */
+let controls = [];
+const ctlStamp = (r) => (r.notRun ? "Not run" : r.allowed ? `${icon("check")}Allowed` : `${icon("x")}Refused`);
+function ctlCard(c, tag) {
+  const ran = c.allowed !== undefined, refused = ran && !c.notRun && !c.allowed;
+  return `<li><${tag} class="atk ctl${refused ? " leaked" : ""}" id="ctl-${c.id}" ${tag === "button" ? 'type="button"' : ""}>
+    <b>${c.title}</b><span class="stamp">${ran ? ctlStamp(c) : "Try it"}</span>
+    <span class="res"><span>${ran ? c.by : "Signed with Pepe's key, simulated only"}</span></span></${tag}></li>`;
+}
+async function runControl(c) {
+  const el = $("ctl-" + c.id); el.disabled = true;
+  el.classList.remove("leaked"); el.classList.add("running");
+  el.querySelector(".res").innerHTML = `${icon("loader")}<span>simulating on testnet…</span>`;
+  let r;
+  try {
+    const x = await fetch("/api/control/" + c.id, { method: "POST" });
+    r = await x.json();
+    if (!x.ok) r = { error: r.error || `answered ${x.status}` };
+  } catch (e) { r = { error: e.message }; }
+  el.classList.remove("running");
+  const res = el.querySelector(".res"), stamp = el.querySelector(".stamp");
+  res.innerHTML = "<span></span>";
+  if (r.error) {
+    el.classList.add("leaked"); stamp.textContent = "Error"; res.querySelector("span").textContent = r.error + " (tap to retry)";
+  } else {
+    if (!r.allowed && !r.notRun) el.classList.add("leaked");
+    stamp.innerHTML = ctlStamp(r); res.querySelector("span").textContent = r.by; el.title = r.detail;
+  }
+  el.disabled = streaming();
+  return r;
+}
+function showControls(list, tag) {
+  if (!list || !list.length) return;
+  $("controls").innerHTML = list.map((c) => ctlCard(c, tag)).join("");
+  $("controls-box").hidden = false;
+  if (tag === "button") list.forEach((c) => $("ctl-" + c.id).addEventListener("click", () => runControl(c)));
+}
+if (!STATIC) fetch("/api/controls").then((r) => (r.ok ? r.json() : [])).then((list) => { controls = list; showControls(list, "button"); }).catch(() => {});
+
 async function renderStatic() {
   let p;
   try { p = await fetch("/proof.json").then((r) => { if (!r.ok) throw new Error(`answered ${r.status}`); return r.json(); }); }
@@ -887,9 +931,10 @@ async function renderStatic() {
   $("r-open").innerHTML = see(r.txs[0].hash); $("r-close").innerHTML = see(r.txs[1].hash);
   $("s-limit").textContent = fmt(d.dailyLimit);
   const held = p.attacks.filter((a) => a.blocked).length;
-  $("score-s").textContent = held;
+  $("score-s").textContent = held; $("total-s").textContent = p.attacks.length;
   $("attacks").innerHTML = p.attacks.map((a) => atkCard(a, "div")).join("");
   p.attacks.forEach((a) => ($("atk-" + a.id).title = a.detail));
+  if (p.controls) { showControls(p.controls, "div"); p.controls.forEach((c) => ($("ctl-" + c.id).title = c.detail)); }
   $("txs").innerHTML = [...r.txs, ...r.more].map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
   const rows = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]];
   // The first runs (payment, reclaim, fair close, Provider B, owner limit) used the v1 deployment.
@@ -902,6 +947,7 @@ async function renderStatic() {
 
 if (!STATIC) fetch("/api/attacks").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then((list) => {
   attacks = list;
+  $("n-atk").textContent = list.length;
   $("attacks").innerHTML = list.map((a) => atkCard(a, "button")).join("");
   list.forEach((a) => $("atk-" + a.id).addEventListener("click", () => runAttack(a)));
   score();
@@ -911,6 +957,7 @@ $("run-all").addEventListener("click", async () => {
   const b = $("run-all"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
   runningAll = true;
   for (const [i, a] of attacks.entries()) { setStatus($("atk-summary"), `${i + 1} of ${attacks.length}…`); await runAttack(a); }
+  for (const c of controls) { setStatus($("atk-summary"), "Control payment…"); await runControl(c); }
   runningAll = false;
   const ran = attacks.map((a) => results[a.id]).filter((r) => r && !r.notRun);
   const held = ran.filter((r) => r.blocked).length, through = ran.length - held, notRun = attacks.length - ran.length, all = held === attacks.length;

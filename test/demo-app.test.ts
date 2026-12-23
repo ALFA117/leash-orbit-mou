@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { WebSocketServer } from "ws";
 import type { Pepe, ReclaimResult } from "../src/agent/pepe.ts";
 import { BUSY, createDemo, type DemoProvider } from "../src/demo/app.ts";
-import { ATTACKS, type AttackDef, type AttackResult } from "../src/demo/attacks.ts";
+import { ATTACKS, type AttackDef, type AttackResult, type ControlDef } from "../src/demo/attacks.ts";
 import type { Actors } from "../src/lib/actors.ts";
 import type { ProviderMsg } from "../src/lib/protocol.ts";
 
@@ -15,8 +15,8 @@ const a = { dep: { channelGuard: "CGUARD", provider: "GPROV" } } as unknown as A
 const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: "GPROV", llm: { name: "mock" } } }] as unknown as DemoProvider[];
 const channel = { channel: "CCHAN", provider: "GPROV", commitmentPublicHex: "", signed: "0", status: "open", createdAt: 0 };
 
-async function demo(pepe: Partial<Pepe>, attacks: AttackDef[], run: (base: string, d: ReturnType<typeof createDemo>) => Promise<void>) {
-  const d = createDemo({ a, pepe: pepe as Pepe, providers, port: 0, host: "0.0.0.0", attacks });
+async function demo(pepe: Partial<Pepe>, attacks: AttackDef[], run: (base: string, d: ReturnType<typeof createDemo>) => Promise<void>, controls: ControlDef[] = []) {
+  const d = createDemo({ a, pepe: pepe as Pepe, providers, port: 0, host: "0.0.0.0", attacks, controls });
   await new Promise<void>((r) => d.http.listen(0, "127.0.0.1", r));
   try {
     await run(`http://127.0.0.1:${(d.http.address() as AddressInfo).port}`, d);
@@ -145,4 +145,30 @@ test("the page shows a not-run attack as a neutral 'Not run', never as 'Got thro
   assert.equal(stateClass({ notRun: true, blocked: false }), "");
   assert.equal(stampFor({ blocked: false }), "[x]Got through");
   assert.equal(stateClass({ blocked: true }), "blocked");
+});
+
+test("controls are listed apart from the attacks and run without Pepe's channel", { timeout: 5000 }, async () => {
+  let ensures = 0;
+  const ctl: ControlDef = { id: "c", title: "Control, not an attack", run: async () => ({ id: "c", title: "Control, not an attack", allowed: true, by: "channel-guard allowed it", detail: "" }) };
+  const atk: AttackDef = { id: "x", title: "X", who: "agent", run: async () => result(atk) };
+  const pepe: Partial<Pepe> = {
+    ensureChannel: async () => {
+      ensures++;
+      return channel as never;
+    },
+  };
+  await demo(
+    pepe,
+    [atk],
+    async (base) => {
+      assert.deepEqual(await (await fetch(`${base}/api/attacks`)).json(), [{ id: "x", title: "X", who: "agent" }]);
+      assert.deepEqual(await (await fetch(`${base}/api/controls`)).json(), [{ id: "c", title: "Control, not an attack" }]);
+      const r = await fetch(`${base}/api/control/c`, { method: "POST" });
+      assert.equal(r.status, 200);
+      assert.equal(((await r.json()) as { allowed: boolean }).allowed, true);
+      assert.equal(ensures, 0, "a control needs no channel");
+      assert.equal((await fetch(`${base}/api/control/nope`, { method: "POST" })).status, 404);
+    },
+    [ctl],
+  );
 });

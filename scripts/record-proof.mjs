@@ -15,6 +15,15 @@ for (const a of list) {
   attacks.push({ id: a.id, who: a.who, title: a.title, blocked: r.blocked, by: r.by, detail: r.detail });
   console.log(`${r.blocked ? "blocked" : "LEAKED "} ${a.id}: ${r.by}`);
 }
+// Controls: payments the leash must allow, simulated only. Kept apart so the attack score counts attacks only.
+const controlList = await fetch(`${BASE}/api/controls`).then((r) => (r.ok ? r.json() : []));
+const controls = [];
+for (const c of controlList) {
+  const r = await fetch(`${BASE}/api/control/${c.id}`, { method: "POST" }).then((x) => x.json());
+  if (r.error) throw new Error(`${c.id}: ${r.error}`);
+  controls.push({ id: c.id, title: c.title, allowed: r.allowed, by: r.by, detail: r.detail, ...(r.notRun ? { notRun: true } : {}) });
+  console.log(`${r.allowed ? "allowed" : "REFUSED"} control ${c.id}: ${r.by}`);
+}
 
 // The full cycle recorded on testnet (see README, "Proof on testnet").
 const run = {
@@ -180,6 +189,6 @@ const merchantPay = {
   facilitator: x402.x402Flow.facilitator,
   txs: [{ label: "Pepe pays an approved merchant 0.01 USDC over x402, settled by the public facilitator", hash: x402.x402Flow.settlement.transaction }],
 };
-const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, depV4, depV5, merchantPay, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, freezeV3, hiddenCall, gateway, attacks };
+const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, depV4, depV5, merchantPay, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, freezeV3, hiddenCall, gateway, attacks, controls };
 writeFileSync(new URL("../web/proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
 console.log(`wrote web/proof.json (${attacks.filter((a) => a.blocked).length}/${attacks.length} blocked)`);
