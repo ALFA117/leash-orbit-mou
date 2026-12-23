@@ -49,8 +49,8 @@ An AI agent that pays for every token it reads through Stellar payment channels,
 
 - The payments on the landing page link to their transactions on stellar.expert. Blocked attempts are refused before they reach the ledger, so they have none.
 - Contracts on testnet now (v6, 2026-12-22 UTC): channel-guard CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X, Pepe's account CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU, public Pepe CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP. The built `channel_guard.wasm` (SHA-256 34140a6b…) and `pepe_account.wasm` (bab30437…) are the same bytes as the deployed ones. Earlier versions (v1 to v5) and their transactions stay on testnet.
-- 9 attacks run with real keys on v6: paying an unapproved provider, overspending, sending money directly (#4116), a long refund wait, the agent rewriting its own leash, a thief opening a channel whose payments it signs itself, a forged voucher, a replayed voucher, and not paying. All 9 are stopped: 8 by the contracts, and the last one by the provider, which cuts the stream at 32 unpaid tokens.
-- Tests: 118 contract tests (84 for channel-guard, with real authorization trees, including a seeded random sequence; a stand-in verifier accepts the signatures there, and the real Ed25519 verifier runs on testnet) and 153 TypeScript tests (1 skipped). CI runs them on every push; `pnpm smoke` checks the live landing and testnet.
+- 11 attacks run with real keys on v6: paying an unapproved provider, overspending, sending money directly (#4116), a long refund wait, the agent rewriting its own leash, a thief opening a channel whose payments it signs itself, a merchant payment over max_payment (#4117), a channel open hidden in another signature (#4110), a forged voucher, a replayed voucher, and not paying. All 11 are stopped: 10 by the contracts, and the last one by the provider, which cuts the stream at 32 unpaid tokens. Each attack names the refusal it expects; any other refusal is not counted as blocked. A control payment of 0.01 USDC to the approved merchant, simulated only, is allowed, so the leash is not just refusing everything. One known v6 gap (a hidden open that carries its own deposit moves no money but uses up budget) is described in the README's Honest notes.
+- Tests: 121 contract tests (87 for channel-guard, with real authorization trees, including a seeded random sequence; a stand-in verifier accepts the signatures there, and the real Ed25519 verifier runs on testnet) and 153 TypeScript tests (1 skipped). CI runs them on every push; `pnpm smoke` checks the live landing and testnet.
 
 **Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Qwen2.5 as the LLM, an open model running locally with llama.cpp (labeled mock text when no model is running).
 
@@ -77,7 +77,7 @@ The work began on 2026-12-13, before the period opened. [CHANGELOG.md](CHANGELOG
 - channel-guard v5: a real freeze flag (#4114) and a pinned voucher key (#4115), with a ninth attack;
 - channel-guard v6 and pepe-account v6: direct payments to approved merchants (#4116, #4117), approvals settled inside the signed tree, owner setters `set_terms` and `set_merchants`, a permissionless `keep_alive`;
 - runs with x402, the MPP SDK and Smart Account Kit on testnet (`interop/`);
-- a new attack run on v6, 9 of 9 blocked;
+- a new attack run on v6 with two new attacks (#4117, hidden open #4110), 11 of 11 blocked, and a control payment allowed;
 - CI on GitHub Actions;
 - security hardening of the demo server: localhost only, plus Host and Origin checks;
 - the flow diagram, the recorded proof on the landing page, and the demo video.

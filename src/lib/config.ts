@@ -31,6 +31,10 @@ export interface Deployment {
   commitmentPublicKey: string;
   dailyLimit: string;
   maxRefundWait: number;
+  /** Merchants Pepe may pay directly (v6). Empty or missing: direct payments are off. */
+  merchants?: string[];
+  /** Largest single direct payment, in USDC base units (v6). "0" or missing: direct payments are off. */
+  maxPayment?: string;
 }
 
 export function loadDeployment(network = process.env.LEASH_NETWORK ?? "testnet"): Deployment {
