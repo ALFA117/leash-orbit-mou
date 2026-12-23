@@ -83,6 +83,8 @@ As far as we know, no other smart-account policy guards payment channels that do
 
 **Use x402 for one-off requests.** A channel pays off with repeated, small payments. In our recorded run, 143 payments for 176 tokens needed 2 transactions, with 0.138 XLM in testnet fees for both. One transaction per payment would have been 143. With v6 the same leashed account can do both.
 
+What each step costs today, and the break-even against x402 (a few dozen paid requests on v6 when the open renews nothing, a few hundred when it does): [docs/COSTS.md](docs/COSTS.md), from `pnpm costs`.
+
 ## Built during the submission period
 
 <details><summary>Show the table of what was built from 2026-12-14</summary>
