@@ -30,17 +30,32 @@ test("the default target matches the repo's v5 deployment (deployments/testnet.v
   assert.equal(dep.usdc, t.usdc);
 });
 
-test("targets/v6.json matches the live v6 deployment (deployments/testnet.json)", () => {
+test("deployments/testnet.json loads as a v6 target with its maxPayment and merchants", () => {
   const raw = JSON.parse(readFileSync(join(DEPLOYMENTS, "testnet.json"), "utf8")) as { merchants: string[]; maxPayment: string };
+  const dep = loadTarget(join(DEPLOYMENTS, "testnet.json"), 6);
+  assert.equal(dep.maxPayment, 1_000_000n);
+  assert.equal(dep.maxPayment, BigInt(raw.maxPayment));
+  assert.deepEqual(dep.merchants, raw.merchants);
+});
+
+test("targets/v6.json matches the live v6 deployment (deployments/testnet.json)", () => {
   const dep = loadTarget(join(DEPLOYMENTS, "testnet.json"), 6);
   const t = loadTarget(join(PACKAGE_DIR, "targets", "v6.json"));
   assert.equal(t.paramsVersion, 6);
   assert.equal(t.channelGuard, dep.channelGuard);
   assert.equal(t.factory, dep.factory);
   assert.equal(t.usdc, dep.usdc);
-  assert.deepEqual(t.merchants, raw.merchants);
-  assert.equal(t.maxPayment, BigInt(raw.maxPayment));
+  assert.deepEqual(t.merchants, dep.merchants);
+  assert.equal(t.maxPayment, dep.maxPayment);
   assert.equal(t.freshMerchant, true);
+});
+
+test("max_payment is read from max_payment or maxPayment, and the two must agree", () => {
+  assert.equal(parseTarget({ ...base, paramsVersion: 6, maxPayment: "500" }, "f").maxPayment, 500n);
+  assert.equal(parseTarget({ ...base, paramsVersion: 6, max_payment: "700" }, "f").maxPayment, 700n);
+  assert.equal(parseTarget({ ...base, paramsVersion: 6, max_payment: "700", maxPayment: 700 }, "f").maxPayment, 700n);
+  assert.throws(() => parseTarget({ ...base, paramsVersion: 6, max_payment: "700", maxPayment: "500" }, "f"), /disagree/);
+  assert.throws(() => parseTarget({ ...base, paramsVersion: 6, maxPayment: "-1" }, "f"), /max_payment/);
 });
 
 test("paramsVersion must be 5 or 6, unless overridden", () => {

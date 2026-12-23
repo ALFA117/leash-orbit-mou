@@ -3,7 +3,7 @@
  *
  * The default is channel-guard v5 on testnet. To run against v6, pass a file
  * with `paramsVersion: 6` (it also needs `merchants` and `max_payment`), or a
- * deployments/*.json file plus `--params-version 6`.
+ * deployments/*.json file plus `--params-version 6` (its `maxPayment` is read too).
  */
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -67,7 +67,11 @@ export function parseTarget(raw: unknown, file: string, versionOverride?: number
       throw new Error(`${file}: merchants must be a list of G... or C... addresses`);
     }
     merchants = m as string[];
-    const mp = o.max_payment ?? "0";
+    // Target files use max_payment (as in GuardParams); deployments/*.json use maxPayment.
+    if (o.max_payment !== undefined && o.maxPayment !== undefined && String(o.max_payment) !== String(o.maxPayment)) {
+      throw new Error(`${file}: max_payment and maxPayment disagree`);
+    }
+    const mp = o.max_payment ?? o.maxPayment ?? "0";
     if ((typeof mp !== "string" && typeof mp !== "number") || !/^\d+$/.test(String(mp))) {
       throw new Error(`${file}: max_payment must be a non-negative integer (token base units)`);
     }

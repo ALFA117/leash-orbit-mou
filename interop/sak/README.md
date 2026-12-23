@@ -82,13 +82,13 @@ The guard target is a JSON file, [`targets/v5-testnet.json`](targets/v5-testnet.
 { "paramsVersion": 5, "channelGuard": "C…", "factory": "C…", "usdc": "C…" }
 ```
 
-For a v6 deployment, `paramsVersion: 6` also sends `merchants` (default `[]`) and `max_payment` (default `0`) in `GuardParams`. See [`targets/v6-example.json`](targets/v6-example.json), and [`targets/v6.json`](targets/v6.json) for the live v6. With `"freshMerchant": true` the demo creates its own merchant account, puts it first in `merchants`, and the agent pays it once for real (0.01 USDC, or `max_payment` if smaller).
+For a v6 deployment, `paramsVersion: 6` also sends `merchants` (default `[]`) and `max_payment` (default `0`) in `GuardParams`. See [`targets/v6-example.json`](targets/v6-example.json), and [`targets/v6.json`](targets/v6.json) for the live v6. With `"freshMerchant": true` the demo creates its own merchant account, puts it first in `merchants`, and the agent pays it once for real (0.01 USDC, or `max_payment` if smaller). [`src/merchant.ts`](src/merchant.ts) holds this plan; if the guard would refuse the payment (for example `max_payment` 0), the demo stops before sending it.
 
 The expected refusals follow the version ([`src/expect.ts`](src/expect.ts)). In v5 the agent's direct transfer to the provider is #4110 UnexpectedTransfer. In v6 a direct transfer is a payment to a merchant, so the same call is #4116 MerchantNotApproved (the provider is not a merchant), and so is a transfer to the stranger. When the v6 target lists merchants, the demo also simulates a payment of `max_payment + 1` to the first one and expects #4117 PaymentTooLarge. The open to a stranger is #4104 in both.
 
 ```bash
 pnpm run demo -- --target targets/my-v6.json
-pnpm run demo -- --target ../../deployments/testnet-v6.json --params-version 6   # a deployments file has no paramsVersion
+pnpm run demo -- --target ../../deployments/testnet.json --params-version 6   # a deployments file has no paramsVersion; its maxPayment is read as max_payment
 ```
 
 ## Leash your own SAK wallet
