@@ -122,7 +122,9 @@ usdc_stroops() {
 say "Identities (testnet, funded by friendbot)"
 # The submitter pays Pepe's fees and lives on Pepe's machine, so it is not the factory's admin.
 DEPLOYER=$(identity lom-deployer); SUBMITTER=$(identity lom-submitter); PROVIDER=$(identity lom-provider); FUNDER=$(identity lom-funder)
-echo "deployer $DEPLOYER"; echo "submitter $SUBMITTER"; echo "provider $PROVIDER"; echo "funder   $FUNDER"
+# The owner's own fee payer: owner commands (pnpm run owner, freeze, approve-provider) never read Pepe's files.
+OWNER_FEES=$(identity lom-owner-fees)
+echo "deployer $DEPLOYER"; echo "submitter $SUBMITTER"; echo "provider $PROVIDER"; echo "funder   $FUNDER"; echo "owner fees $OWNER_FEES"
 
 say "USDC: trustlines and testnet DEX swap XLM -> USDC for the funder"
 for k in lom-provider lom-funder; do trustline $k; done
@@ -222,6 +224,8 @@ EOF
 cat > .env.testnet.owner <<EOF
 # The human owner. Pepe never reads this file. Never commit.
 OWNER_SECRET_HEX=$OWNER_SK
+# A funded account that pays the fees of the owner's commands (lom-owner-fees), so they need nothing from Pepe's files.
+FEE_PAYER_SECRET=$(stellar keys show lom-owner-fees)
 EOF
 cat > .env.testnet.provider <<EOF
 # The provider. Never commit.
