@@ -51,6 +51,11 @@ export interface SorobanOptions {
   server?: rpc.Server;
   /** Wait between two polls of a pending transaction, in ms. Resends after TRY_AGAIN_LATER start here and double. */
   pollMs?: number;
+  /**
+   * With `dryRun` only: a fee account that does not exist yet is simulated with sequence 0
+   * (simulation does not check the source account), so reads and dry runs need no funded account.
+   */
+  simulateUnfunded?: boolean;
 }
 
 /** Seconds a transaction stays valid after it is built. */
@@ -81,6 +86,7 @@ export class Soroban {
   readonly server: rpc.Server;
   readonly passphrase: string;
   private readonly pollMs: number;
+  private readonly simulateUnfunded: boolean;
 
   constructor(
     readonly dep: Deployment,
@@ -92,6 +98,7 @@ export class Soroban {
     this.server = options.server ?? new rpc.Server(dep.rpcUrl);
     this.passphrase = dep.networkPassphrase;
     this.pollMs = options.pollMs ?? 1_000;
+    this.simulateUnfunded = dryRun && Boolean(options.simulateUnfunded);
   }
 
   /**
@@ -103,7 +110,10 @@ export class Soroban {
     const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: this.submitter.xdrPublicKey() }));
     const { entries } = await this.server.getLedgerEntries(key);
     const data = entries[0]?.val;
-    if (data?.type !== "account") throw new Error(`Account not found: ${id}`);
+    if (data?.type !== "account") {
+      if (this.simulateUnfunded) return new Account(id, "0");
+      throw new Error(`Account not found: ${id}`);
+    }
     return new Account(id, data.value.seqNum.toString());
   }
 
