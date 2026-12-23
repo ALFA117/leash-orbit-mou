@@ -77,6 +77,14 @@ function inTurn<T>(account: string, job: () => Promise<T>): Promise<T> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** How many ledgers past the latest one a signed authorization entry stays valid. */
+export const SIGNED_VALID_LEDGERS = 60;
+/**
+ * The same on a dry run (simulation only). The simulation runs at the next ledger, so 1 is the
+ * least it accepts; 2 leaves room for one ledger closing between reading the sequence and simulating.
+ */
+export const DRY_RUN_VALID_LEDGERS = 2;
+
 export class Soroban {
   readonly server: rpc.Server;
   readonly passphrase: string;
@@ -166,7 +174,10 @@ export class Soroban {
     const entries = sim.result?.auth ?? [];
     entries.forEach(tamper);
     const { sequence } = await this.server.getLatestLedger();
-    const validUntil = sequence + 60;
+    // A dry run still hands real signatures to the RPC inside the simulation request. Anyone who
+    // sees that request could submit the signed entries, so on a dry run they expire two ledgers
+    // ahead (about 10 s) instead of 60 (about 5 minutes).
+    const validUntil = sequence + (this.dryRun ? DRY_RUN_VALID_LEDGERS : SIGNED_VALID_LEDGERS);
     const signed = await Promise.all(
       entries.map(async (entry) => {
         const who = entryAddress(entry);

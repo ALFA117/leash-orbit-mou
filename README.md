@@ -263,7 +263,7 @@ Other runs: first channel opened through the guard [`82f3c149…`](https://stell
 
 `pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. The contracts refuse ten. The last is stopped off-chain by the provider. Attacks 7 and 8 only simulate: even if the guard allowed one, nothing would be sent.
 
-After the attacks comes one **control, not an attack**: Pepe pays the approved merchant 0.01 USDC, inside every limit. It must be allowed, so the run shows the leash is not just refusing everything. It is only simulated, nothing is sent, and it is not counted in "11 of 11". `pnpm attacks` exits 0 only when every attack is blocked and the control is allowed.
+After the attacks comes one **control, not an attack**: Pepe pays the approved merchant 0.01 USDC, inside every limit. It must be allowed, so the run shows the leash is not just refusing everything. It is only simulated and never submitted by us, and it is not counted in "11 of 11". The signed authorization does reach the testnet RPC inside the simulation request, so on a simulation-only run signatures expire two ledgers ahead (about 10 seconds) instead of the usual 60 (about 5 minutes). `pnpm attacks` exits 0 only when every attack is blocked and the control is allowed.
 
 | # | Attacker | Attempt | Stopped by |
 |---|---|---|---|
