@@ -19,7 +19,7 @@ Give an AI agent a wallet, and one prompt injection can spend all of it. Paying 
 | 3 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): pick a receiver and an amount | channel-guard answering on testnet, with a key that is public on purpose |
-| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 173 TypeScript tests (172 pass, 1 is skipped because its fixture comes from the v5 account), including hostile agents and hostile providers |
+| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 181 TypeScript tests (180 pass, 1 is skipped because its fixture comes from the v5 account), including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
 
 To run everything yourself, with your own contracts on testnet:
@@ -95,7 +95,7 @@ The first version was written on 13 December, the day before the period opened. 
 | pepe-account v6: settles every guard approval inside the signed tree that wrote it, and refuses an agent key that is also an owner. 6 contract tests | `contracts/pepe-account` |
 | Pepe gets its money back alone, and the provider cashes in time | `src/agent/pepe.ts`, `src/provider/provider.ts` |
 | The owner's controls: daily limit, provider limits, second provider, freeze, merchants, terms and `pnpm run owner` with the owner's key only | `src/owner`, demo page |
-| Provider and Pepe rewritten to survive a hostile peer. There were 11 TypeScript tests on 13 December and there are 173 now | `src/provider`, `src/agent`, `test/` |
+| Provider and Pepe rewritten to survive a hostile peer. There were 11 TypeScript tests on 13 December and there are 181 now | `src/provider`, `src/agent`, `test/` |
 | An OpenAI-style API, so existing apps can pay per token by changing one line | `src/gateway`, `examples/` |
 | Runs with the MPP SDK, x402 and Smart Account Kit on testnet | `interop/`, `docs/MPP-INTEROP.md` |
 | CI, a guide to reuse the policy, the video and the recorded proof | `.github`, `docs/` |
@@ -296,7 +296,7 @@ We tested v4 from a clean clone on 2026-12-14. One command deployed a new accoun
 
 **Owner controls.** On the demo page, "Who holds the leash?" changes the daily limit with the owner's key (`set_daily_limit`), or one provider's share of it (`set_provider_limit`, 0 removes the cap). The provider picker shows each cap as "spent/limit today". "Try as Pepe" sends the same call signed with the agent key, and it is refused. An open over a provider's cap fails with `#4112 ProviderBudgetExceeded`, even when the daily budget still has room.
 
-**Owner controls from the terminal, with the owner's key only.** `pnpm run owner <command>` loads `.env.testnet.owner` and nothing else: it never reads Pepe's agent key (`.env.testnet`) or voucher key (`.env.testnet.vouchers`), and a test runs it with only the owner's file present. Every write is a call to channel-guard signed through the owner rule (rule 0) of Pepe's smart account. `pnpm freeze`, `pnpm unfreeze` and `pnpm approve-provider` use the same code.
+**Owner controls from the terminal, with the owner's key only.** `pnpm run owner <command>` loads `.env.testnet.owner` and nothing else: it never reads Pepe's agent key (`.env.testnet`) or voucher key (`.env.testnet.vouchers`), and tests run `pnpm run owner`, `pnpm freeze` and `pnpm approve-provider` as separate processes with only the owner's file present and check every secrets file they open. Every write is a call to channel-guard signed through the owner rule (rule 0) of Pepe's smart account. `pnpm freeze`, `pnpm unfreeze` and `pnpm approve-provider` use the same code.
 
 | Command | What it does |
 |---|---|
@@ -309,11 +309,11 @@ We tested v4 from a clean clone on 2026-12-14. One command deployed a new accoun
 | `terms`, `terms set <factory> <token> <wait>` | show, or change, the channel factory, the token and the longest refund wait in ledgers (`set_terms`) |
 | `keep-alive` | renews the rule's params, freeze flag and day counter (`keep_alive`); anyone may call it, so the owner's key does not sign |
 
-Amounts are USDC with up to 7 decimals (`0.1` is 1,000,000 base units). Add `--dry-run` to any write: the owner's key signs and the network simulates the call, but nothing is sent, so you see channel-guard's answer first. Fees are paid by `FEE_PAYER_SECRET` if the owner file or the environment sets it, otherwise by the owner's own key used as a plain Stellar account; if that account does not exist yet, the command prints the friendbot command to fund it. Refusals are named the same way as elsewhere, for example `channel-guard #4111 InvalidParams`. Type `pnpm run owner`, not `pnpm owner`, which is pnpm's own registry command.
+Amounts are USDC with up to 7 decimals (`0.1` is 1,000,000 base units). Add `--dry-run` to any write: the owner's key signs and the network simulates the call, but nothing is sent, so you see channel-guard's answer first. Fees are paid by `FEE_PAYER_SECRET` if the owner file or the environment sets it, otherwise by the owner's own key used as a plain Stellar account. `scripts/deploy-testnet.sh` creates and funds a fee payer for the owner (`lom-owner-fees`) and writes it to `.env.testnet.owner`. If the fee payer has no account, every write (including `pnpm freeze` and `pnpm approve-provider`) stops before it calls the chain and prints the friendbot command to fund it. Refusals are named the same way as elsewhere, for example `channel-guard #4111 InvalidParams`. Type `pnpm run owner`, not `pnpm owner`, which is pnpm's own registry command.
 
-**Emergency stop.** "Freeze Pepe" on the demo page, or `pnpm freeze`, sets channel-guard's frozen flag with the owner's key (`set_frozen`, since v5). Pepe can then open no channel and add no money to one (`#4114 Frozen`), but it can still close channels and get its money back. The provider list, the limits and today's spend are not touched, so `pnpm unfreeze` puts everything back as it was, and approving a provider while frozen does not unfreeze Pepe. Before v5 the freeze emptied the provider list. Money already in an open channel stays spendable until it closes, so follow a freeze with `pnpm reclaim`.
+**Emergency stop.** "Freeze Pepe" on the demo page, or `pnpm freeze`, sets channel-guard's frozen flag with the owner's key (`set_frozen`, since v5). Pepe can then open no channel and add no money to one (`#4114 Frozen`), but it can still close channels and get its money back. The provider list, the limits and today's spend are not touched, so `pnpm unfreeze` puts everything back as it was, and approving a provider while frozen does not unfreeze Pepe. Before v5 the freeze emptied the provider list. Money already in an open channel stays spendable until it closes, so follow a freeze with `pnpm reclaim`. `pnpm freeze` pays its fee from the owner's fee payer (see above), so fund it once before you need the emergency stop: `pnpm run owner status` shows whether it is funded.
 
-**A second provider.** `pnpm approve-provider` creates a second testnet provider and has the **owner's** key add it to channel-guard. The demo page then shows a picker: Pepe can pay either one, and one daily budget covers both.
+**A second provider.** `pnpm approve-provider` creates a second testnet provider and has the **owner's** key add it to channel-guard (the owner's fee payer pays; see above). The demo page then shows a picker: Pepe can pay either one, and one daily budget covers both.
 
 **Provider vanished?** `pnpm reclaim` (or the "Reclaim" button on the demo page) gets Pepe's money back without the provider's help. Pepe starts the close and the provider gets 12 ledgers, about a minute, to cash Pepe's last voucher. Then Pepe takes back the rest. channel-guard allows both calls only on channels it saw Pepe open. A recorded run is on the landing page.
 
@@ -321,7 +321,7 @@ Amounts are USDC with up to 7 decimals (`0.1` is 1,000,000 base units). Add `--d
 
 More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push.
 
-**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 118 contract tests (channel 26, channel-factory 2, channel-guard 84, pepe-account 6). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 173 TypeScript tests (172 pass, 1 is skipped because its fixture comes from the v5 account). `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
+**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 118 contract tests (channel 26, channel-factory 2, channel-guard 84, pepe-account 6). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 181 TypeScript tests (180 pass, 1 is skipped because its fixture comes from the v5 account). `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
 
 ## Honest notes
 

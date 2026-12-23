@@ -75,7 +75,7 @@ There is one pending approval per account, not per rule. On a wallet without `as
 | channel-guard setters (section 4) | no | yes |
 | anything else | no | yes |
 
-To freeze the agent, call `set_frozen(true, rule_id, account)`; `set_frozen(false, …)` unfreezes it. While frozen the agent can close channels and take money back, but cannot open one, add money to one or pay a merchant. The lists and the limits are kept. In this repo: `pnpm freeze` and `pnpm unfreeze`.
+To freeze the agent, call `set_frozen(true, rule_id, account)`; `set_frozen(false, …)` unfreezes it. While frozen the agent can close channels and take money back, but cannot open one, add money to one or pay a merchant. The lists and the limits are kept. In this repo: `pnpm freeze` and `pnpm unfreeze` (or `pnpm run owner freeze|unfreeze`). They need only the owner's key, and a funded account to pay the fee (`FEE_PAYER_SECRET` in `.env.testnet.owner`, else the owner's key as a G account); fund it before you need it.
 
 ## 4. Change the settings
 
