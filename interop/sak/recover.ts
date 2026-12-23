@@ -8,6 +8,7 @@
  * refunds the channel, both allowed by channel-guard. With --sweep the owner
  * (rule 0) moves the wallet's USDC to the fee payer, and the fee payer sells
  * all its USDC back on the testnet DEX, so no testnet USDC is left stranded.
+ * A v6 run's fresh merchant sells the payment it received back too.
  * Older run files without addresses take --wallet <C...>, --rule <id> and
  * --channel <C...>.
  */
@@ -81,6 +82,15 @@ async function main(): Promise<void> {
       log(`  tx ${sold.hash}  (fee payer: sell ${usdc(sold.sold)} USDC back to XLM on the testnet DEX)`);
     } else {
       log("  the fee payer holds no USDC");
+    }
+    if (state.merchant) {
+      const merchantSold = await sellAllUsdc(Keypair.fromSecret(state.merchant), target.networkPassphrase);
+      if (merchantSold) {
+        hashes.push(merchantSold.hash);
+        log(`  tx ${merchantSold.hash}  (merchant: sell ${usdc(merchantSold.sold)} USDC back to XLM on the testnet DEX)`);
+      } else {
+        log("  the merchant holds no USDC");
+      }
     }
   }
 

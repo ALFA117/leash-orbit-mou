@@ -31,6 +31,11 @@ export interface GuardTarget {
   merchants: string[];
   /** v6 only: largest single direct payment, token base units. */
   maxPayment: bigint;
+  /**
+   * v6 only: the demo creates a fresh merchant account (with a USDC trustline),
+   * puts it first in `merchants`, and pays it once for real within `max_payment`.
+   */
+  freshMerchant: boolean;
 }
 
 function contractId(raw: Record<string, unknown>, key: string, file: string): string {
@@ -55,6 +60,7 @@ export function parseTarget(raw: unknown, file: string, versionOverride?: number
 
   let merchants: string[] = [];
   let maxPayment = 0n;
+  let freshMerchant = false;
   if (version === 6) {
     const m = o.merchants ?? [];
     if (!Array.isArray(m) || !m.every((x) => typeof x === "string" && (StrKey.isValidEd25519PublicKey(x) || StrKey.isValidContract(x)))) {
@@ -66,6 +72,9 @@ export function parseTarget(raw: unknown, file: string, versionOverride?: number
       throw new Error(`${file}: max_payment must be a non-negative integer (token base units)`);
     }
     maxPayment = BigInt(mp);
+    const fm = o.freshMerchant ?? false;
+    if (typeof fm !== "boolean") throw new Error(`${file}: freshMerchant must be true or false`);
+    freshMerchant = fm;
   }
 
   return {
@@ -78,6 +87,7 @@ export function parseTarget(raw: unknown, file: string, versionOverride?: number
     usdc: contractId(o, "usdc", file),
     merchants,
     maxPayment,
+    freshMerchant,
   };
 }
 
