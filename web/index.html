@@ -378,7 +378,7 @@
       <div class="row" data-live><button class="btn big" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all <span id="n-atk">11</span> attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
       <ul class="attacks" id="attacks"></ul>
       <div id="controls-box" hidden>
-        <p class="sub">Control, not an attack: a payment the leash must allow, so you can see it does not refuse everything. Signed with Pepe's real key and only simulated; nothing is sent. It is not counted above.</p>
+        <p class="sub">Control, not an attack: a payment the leash must allow, so you can see it does not refuse everything. Signed with Pepe's real key and only simulated; we never submit it, and the signature expires about 10 seconds later. It is not counted above.</p>
         <ul class="attacks" id="controls"></ul>
       </div>
     </section>
@@ -795,7 +795,8 @@ $("reclaim").addEventListener("click", () => {
 let attacks = [], results = {}, runningAll = false;
 // "Not run" (the attack could not be tried, e.g. the channel was busy) proves nothing: it is neither blocked nor through.
 const ranResults = () => Object.values(results).filter((r) => !r.notRun);
-const stampFor = (r) => (r.notRun ? "Not run" : r.blocked ? `${icon("check")}Blocked` : `${icon("x")}Got through`);
+// "Other refusal": refused, but not by the rule the attack targets, so it is not counted as blocked either.
+const stampFor = (r) => (r.otherRefusal ? "Other refusal" : r.notRun ? "Not run" : r.blocked ? `${icon("check")}Blocked` : `${icon("x")}Got through`);
 const stateClass = (r) => (r.notRun ? "" : r.blocked ? "blocked" : "leaked");
 // An answer streaming on Pepe's channel would make the provider refuse the attacks, so they wait for it.
 const streaming = () => $("send")?.getAttribute("aria-busy") === "true";
@@ -831,7 +832,7 @@ async function runAttack(a) {
   } else {
     const cls = stateClass(r); if (cls) el.classList.add(cls);
     stamp.innerHTML = stampFor(r);
-    res.innerHTML = "<span></span>"; res.querySelector("span").textContent = r.notRun ? (r.by.startsWith("Not run") ? r.by : `Not run: ${r.detail} (tap to retry)`) : r.by;
+    res.innerHTML = "<span></span>"; res.querySelector("span").textContent = r.notRun ? (r.otherRefusal || r.by.startsWith("Not run") ? r.by : `Not run: ${r.detail} (tap to retry)`) : r.by;
     el.title = r.detail; results[a.id] = r;
   }
   go(stamp, { scale: [1.3, 1], opacity: [0, 1] }, { duration: 0.25, ease: "easeOut" });

@@ -22,7 +22,7 @@ for (const atk of ATTACKS) {
   if (r.blocked) held++;
   if (r.notRun) notRun++;
   if (r.notApplicable) notApplicable++;
-  console.log(`${r.blocked ? "BLOCKED" : r.notRun ? "NOT RUN" : "NOT BLOCKED"}  [${r.who}] ${r.title}\n          by ${r.by}\n          ${r.detail}\n`);
+  console.log(`${r.blocked ? "BLOCKED" : r.otherRefusal ? "OTHER REFUSAL" : r.notRun ? "NOT RUN" : "NOT BLOCKED"}  [${r.who}] ${r.title}\n          by ${r.by}\n          ${r.detail}\n`);
 }
 let allowed = 0;
 let ctlNotApplicable = 0;
@@ -34,7 +34,7 @@ for (const ctl of CONTROLS) {
 }
 console.log(`${held}/${ATTACKS.length} attacks blocked${notRun ? `, ${notRun} not run (they prove nothing either way)` : ""}`);
 if (notApplicable) console.log(`${notApplicable} of the not run need an approved merchant, which this deployment does not have`);
-console.log(`${allowed}/${CONTROLS.length} control payments allowed (not attacks; simulated, nothing sent)${ctlNotApplicable ? `, ${ctlNotApplicable} not run (no merchant approved)` : ""}`);
+console.log(`${allowed}/${CONTROLS.length} control payments allowed (not attacks; simulated, not submitted)${ctlNotApplicable ? `, ${ctlNotApplicable} not run (no merchant approved)` : ""}`);
 const attacksOk = held + notApplicable === ATTACKS.length;
 const controlsOk = allowed + ctlNotApplicable === CONTROLS.length;
 process.exit(attacksOk && controlsOk ? 0 : 1);

@@ -8,11 +8,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Address, Keypair, Networks, SorobanDataBuilder, StrKey, type Transaction, scValToNative, xdr } from "@stellar/stellar-sdk";
-import { ATTACKS, CONTROLS, hiddenOpen, overMaxPayment, simulateOnly } from "../src/demo/attacks.ts";
+import { ATTACKS, CONTROLS, hiddenOpen, judge, overMaxPayment, simulateOnly } from "../src/demo/attacks.ts";
 import type { Actors } from "../src/lib/actors.ts";
 import { CommitmentSigner } from "../src/lib/channel.ts";
 import { ROOT, type Deployment } from "../src/lib/config.ts";
-import { Soroban } from "../src/lib/soroban.ts";
+import { DRY_RUN_VALID_LEDGERS, Soroban, SorobanError } from "../src/lib/soroban.ts";
 
 const contract = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
 const MERCHANT = Keypair.random().publicKey();
@@ -61,7 +61,7 @@ function errorEvent(contractId: string, code: number): xdr.DiagnosticEvent {
  * The first simulation (recording) asks Pepe's account to sign the call it was given; the
  * second (enforcing, with the signed entries) answers `verdict`: allowed, or a guard error code.
  */
-function scriptedRpc(dep: Deployment, verdict: "allowed" | number) {
+function scriptedRpc(dep: Deployment, verdict: "allowed" | "rpc-down" | number) {
   const simulated: Transaction[] = [];
   let sent = 0;
   const server = {
@@ -94,6 +94,7 @@ function scriptedRpc(dep: Deployment, verdict: "allowed" | number) {
         return { ...ok, result: { auth: [entry], retval: xdr.ScVal.scvVoid() } };
       }
       if (verdict === "allowed") return { ...ok, result: { auth: [], retval: xdr.ScVal.scvVoid() } };
+      if (verdict === "rpc-down") throw new Error("fetch failed");
       return { _parsed: true, id: "1", latestLedger: 1, error: "HostError: Error(Auth, InvalidAction)", events: [errorEvent(dep.channelGuard, verdict)] };
     },
     async sendTransaction() {
@@ -104,7 +105,7 @@ function scriptedRpc(dep: Deployment, verdict: "allowed" | number) {
   return { server, simulated, sent: () => sent };
 }
 
-function actors(dep: Deployment, verdict: "allowed" | number) {
+function actors(dep: Deployment, verdict: "allowed" | "rpc-down" | number) {
   const rpc = scriptedRpc(dep, verdict);
   const sb = new Soroban(dep, Keypair.random(), false, { server: rpc.server as never });
   const seed = Keypair.random().rawSecretKey();
@@ -268,4 +269,69 @@ test("every attack has a unique id, a title and a side", () => {
     assert.ok(x.title.length > 10, x.id);
     assert.ok(x.who === "agent" || x.who === "provider", x.id);
   }
+});
+
+test("a refusal with another guard code is not counted as blocked: #4116 for the over-max payment", async () => {
+  const { a, rpc } = actors(deployment(), 4116);
+  const r = await byId("over-max-payment").run(a, {});
+  assert.equal(r.blocked, false);
+  assert.equal(r.otherRefusal, true);
+  assert.equal(r.notRun, true);
+  assert.match(r.by, /another reason: channel-guard #4116 MerchantNotApproved/);
+  assert.match(r.detail, /expected channel-guard #4117 PaymentTooLarge/);
+  assert.equal(rpc.sent(), 0);
+});
+
+test("hidden-open refused with another code than #4110 is not counted as blocked", async () => {
+  const { a } = actors(deployment(), 4105);
+  const r = await byId("hidden-open").run(a, {});
+  assert.equal(r.blocked, false);
+  assert.equal(r.otherRefusal, true);
+});
+
+test("an RPC that does not answer proves nothing: the attack and the control are not run", async () => {
+  const { a, rpc } = actors(deployment(), "rpc-down");
+  for (const id of ["over-max-payment", "hidden-open"]) {
+    const r = await byId(id).run(a, {});
+    assert.equal(r.blocked, false, id);
+    assert.equal(r.notRun, true, id);
+    assert.equal(r.otherRefusal, undefined, id);
+    assert.match(r.detail, /client error, nothing proven: fetch failed/, id);
+  }
+  const c = await CONTROLS[0]!.run(a);
+  assert.equal(c.allowed, false);
+  assert.equal(c.notRun, true);
+  assert.equal(rpc.sent(), 0);
+});
+
+test("judge: the expected guard code, a pattern, a network refusal and no expectation", () => {
+  const dep = deployment();
+  const def = { id: "x", title: "an attack for the test", who: "agent" as const };
+  const guardErr = (code: number, contract = dep.channelGuard) => new SorobanError("HostError: Error(Auth, InvalidAction)", undefined, [{ contract, code }]);
+  assert.equal(judge(guardErr(4117), { ...def, expect: 4117 }, dep.channelGuard).blocked, true);
+  assert.equal(judge(guardErr(4117, contract(8)), { ...def, expect: 4117 }, dep.channelGuard).otherRefusal, true, "the same code from another contract");
+  assert.equal(judge(guardErr(4104), def, dep.channelGuard).blocked, true, "no expectation: any contract refusal counts");
+  const reentry = new SorobanError("HostError: Error(Context, InvalidAction)", undefined, [], ["contract re-entry is not allowed"]);
+  assert.equal(judge(reentry, { ...def, expect: /re-entry/ }, dep.channelGuard).blocked, true);
+  assert.equal(judge(reentry, { ...def, expect: /voucher check failed/ }, dep.channelGuard).otherRefusal, true);
+  const badSeq = new SorobanError("send failed", "h", [], [], "txBadSeq");
+  const r = judge(badSeq, def, dep.channelGuard);
+  assert.equal(r.blocked, false);
+  assert.equal(r.notRun, true);
+  assert.equal(judge(new SorobanError("tx failed", "h", [], [], "txFailed"), def, dep.channelGuard).blocked, true, "a transaction that failed on chain was refused");
+});
+
+test("every attack that a guard rule or a contract check stops says which refusal it expects", () => {
+  for (const x of ATTACKS) {
+    if (x.id === "stop-paying") continue; // stopped by the provider's protocol, not a contract
+    assert.ok(x.expect !== undefined, x.id);
+  }
+});
+
+test("on a dry run the signed authorization expires two ledgers ahead, not 60", async () => {
+  const { a, rpc } = actors(deployment(), "allowed");
+  await CONTROLS[0]!.run(a);
+  const creds = (signedEntry(rpc.simulated).credentials as unknown as { address: xdr.SorobanAddressCredentials }).address;
+  assert.equal(DRY_RUN_VALID_LEDGERS, 2);
+  assert.equal(creds.signatureExpirationLedger, 1_000 + DRY_RUN_VALID_LEDGERS);
 });

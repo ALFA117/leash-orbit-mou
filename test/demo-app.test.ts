@@ -144,6 +144,8 @@ test("the page shows a not-run attack as a neutral 'Not run', never as 'Got thro
   assert.equal(stampFor({ notRun: true, blocked: false }), "Not run");
   assert.equal(stateClass({ notRun: true, blocked: false }), "");
   assert.equal(stampFor({ blocked: false }), "[x]Got through");
+  assert.equal(stampFor({ notRun: true, otherRefusal: true, blocked: false }), "Other refusal");
+  assert.equal(stateClass({ notRun: true, otherRefusal: true, blocked: false }), "");
   assert.equal(stateClass({ blocked: true }), "blocked");
 });
 
