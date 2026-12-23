@@ -39,7 +39,7 @@ To deploy the way a judge on a new machine would, with new identities funded by 
 | `pnpm freeze` / `pnpm unfreeze` | the owner's emergency stop: sets or clears channel-guard's frozen flag (`set_frozen`, since v5). While frozen, Pepe can open no channel and add no money to one (`#4114 Frozen`), but it can still close channels and get its money back. The provider list, the limits and today's spend are untouched (`POST /api/freeze?on=1\|0` in the demo) |
 | `pnpm prove-hidden-call` | on testnet: an approval hidden in a signed call is used after a freeze. v4 refuses it |
 | `pnpm prove-revoke` | on testnet: the owner removes a provider, a top-up to it is refused, Pepe recovers its money, the owner approves it again |
-| `pnpm attacks` | runs the 9 attacks against testnet (needs `pnpm demo` or `pnpm provider` running); exit 1 unless all 9 are blocked |
+| `pnpm attacks` | runs the 11 attacks against testnet (needs `pnpm demo` or `pnpm provider` running), then one control payment the leash must allow (simulated only); exit 1 unless all 11 are blocked and the control is allowed (on a deployment with no merchant, attack 7 and the control are reported as not run and do not fail it) |
 | `pnpm exec tsx scripts/bench.ts [CHANNEL_ID] [--n 50]` | times the RPC `prepare_commitment` simulation against building the voucher bytes locally |
 | `./scripts/deploy-testnet.sh` | redeploys everything: funds any identity without a testnet account through friendbot (with retries), checks the USDC trustlines, extends the new contracts and their code to 60 days (testnet gives about 7), prints a link for each transaction, writes `deployments/testnet.json` and one secrets file per role |
 

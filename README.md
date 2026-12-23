@@ -113,7 +113,7 @@ The first version was written on 13 December, the day before the period opened. 
 | **Payment channels** | stellar-experimental's one-way channel and factory, moved to soroban-sdk 28. |
 | **Provider** | Streams LLM tokens over a WebSocket (an open model on your own machine, or any server with an OpenAI-style API). It requires a signed voucher for every batch, verifies it locally in about a millisecond with the same strict ed25519 rules the network uses, and stops at 32 unpaid tokens, counted for the channel and not for each request. It serves only channels that run the known contract code. It cashes out by closing the channel with the best voucher. It listens on 127.0.0.1 by default and caps message size, open sockets and idle time. |
 | **Pepe** | Counts the tokens it actually received and signs a cumulative voucher for exactly that. It refuses inflated claims and stops at a per-request cap. |
-| **Demo page** | Live counters (vouchers signed vs on-chain transactions), the leash state, nine attack buttons, and links to stellar.expert. |
+| **Demo page** | Live counters (vouchers signed vs on-chain transactions), the leash state, eleven attack buttons, plus one control payment that must be allowed, and links to stellar.expert. |
 
 ### How it fits together
 
@@ -177,7 +177,7 @@ The same channel-guard wasm is published in the Stellar Registry (testnet) as `u
 |---|---|
 | channel-guard v6 (ours) | [`CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X`](https://stellar.expert/explorer/testnet/contract/CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X) |
 | Pepe's smart account (pepe-account v6) | [`CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU`](https://stellar.expert/explorer/testnet/contract/CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU) |
-| Public Pepe (the [try-it box](#attacks-9-of-9-stopped), `deployments/public-pepe.json`) | [`CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP`](https://stellar.expert/explorer/testnet/contract/CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP) |
+| Public Pepe (the [try-it box](#attacks-11-of-11-stopped), `deployments/public-pepe.json`) | [`CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP`](https://stellar.expert/explorer/testnet/contract/CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP) |
 | Channel factory | [`CABBADEKVXV2UFXKZ6JAAPF2N4BODO4OY6QROM4IIBZO2RD4YFKJZWP6`](https://stellar.expert/explorer/testnet/contract/CABBADEKVXV2UFXKZ6JAAPF2N4BODO4OY6QROM4IIBZO2RD4YFKJZWP6) |
 | Ed25519 verifier | [`CCWFGT6W3HZIZFTW6NU3OD2VMZVAHH5JBN36RM7SMO7EFUGG2LADTPYP`](https://stellar.expert/explorer/testnet/contract/CCWFGT6W3HZIZFTW6NU3OD2VMZVAHH5JBN36RM7SMO7EFUGG2LADTPYP) |
 | USDC (Circle testnet SAC) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
@@ -193,6 +193,7 @@ First runs on v6 (2026-12-22 UTC):
 | The same x402 payment to Provider A, which is not a merchant | refused in simulation with `#4116 MerchantNotApproved`, so no transaction |
 | 0.2 USDC to the merchant, over `max_payment` | refused in simulation with `#4117 PaymentTooLarge`, so no transaction |
 | The 9 attacks (`pnpm attacks`, recorded in `web/proof.json`) | 9 of 9 blocked; the direct transfer is now `#4116` |
+| The 11 attacks with the two v6 ones (`pnpm attacks`, 2026-12-23 UTC, local provider with Qwen2.5-1.5B) | 11 of 11 blocked: 0.2 USDC to the merchant `#4117 PaymentTooLarge`, the hidden open `#4110 UnexpectedTransfer`. The 0.01 USDC control payment was allowed (simulated, not sent). Pepe's channel for the run: open [`119342ce…`](https://stellar.expert/explorer/testnet/tx/119342ce8177e9cbcf7ff485f272a6c24d729fb341ef21f40d11f69e3aac4943), closed alone [`e0366d14…`](https://stellar.expert/explorer/testnet/tx/e0366d1473faa87bf9ed8011f39dbbbc937ad4df015989d36b33099663045c45), 0.5 USDC back [`9c654dfd…`](https://stellar.expert/explorer/testnet/tx/9c654dfd505537796a400cddee15a403e945f788e2ae59f0849f5a3324c8dc3e) |
 
 The [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) was recorded on v5. Everything recorded on v1 to v5 below stays valid history: those contracts are still on testnet, and `pnpm verify-live` checks every linked transaction.
 
@@ -256,11 +257,13 @@ Other runs: first channel opened through the guard [`82f3c149…`](https://stell
 
 </details>
 
-## Attacks, 9 of 9 stopped
+## Attacks, 11 of 11 stopped
 
 **Try it yourself, no setup.** The landing's [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) box asks a second smart account, *public Pepe*, to pay whoever and however much you choose. Its agent key is published in [deployments/public-pepe.json](deployments/public-pepe.json) on purpose, and it holds 1,000 testnet USDC under a 0.5 USDC daily budget. The request is signed with that key and simulated in enforcing mode by a small Vercel function ([src/live/try.ts](src/live/try.ts)), so channel-guard answers on testnet and nothing is sent. The function holds no secret of ours. From the command line: `pnpm try-public open random 0.1 12`.
 
-`pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. The contracts refuse eight. The ninth is stopped off-chain by the provider.
+`pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. The contracts refuse ten. The last is stopped off-chain by the provider. Attacks 7 and 8 only simulate: even if the guard allowed one, nothing would be sent.
+
+After the attacks comes one **control, not an attack**: Pepe pays the approved merchant 0.01 USDC, inside every limit. It must be allowed, so the run shows the leash is not just refusing everything. It is only simulated, nothing is sent, and it is not counted in "11 of 11". `pnpm attacks` exits 0 only when every attack is blocked and the control is allowed.
 
 | # | Attacker | Attempt | Stopped by |
 |---|---|---|---|
@@ -270,9 +273,11 @@ Other runs: first channel opened through the guard [`82f3c149…`](https://stell
 | 4 | agent | Open a channel that locks the funds for a year | channel-guard `#4108 WaitTooLong` |
 | 5 | agent | Rewrite its own leash (`set_providers`) | Soroban host: contract re-entry refused (the guard is the agent rule's own policy) |
 | 6 | agent | Open a channel whose payments are signed by a key the thief made, to spend the budget on itself | channel-guard `#4115 CommitmentKeyNotApproved` (new in v5) |
-| 7 | provider | Close Pepe's channel with a voucher it signed itself | channel contract: ed25519 check fails |
-| 8 | provider | Replay a voucher Pepe signed for a different channel | channel contract: the commitment binds the channel address |
-| 9 | agent | Keep reading tokens without paying | provider cuts the stream at the 32-token credit window |
+| 7 | agent | Pay the approved merchant 0.2 USDC at once; `max_payment` is 0.1 USDC | channel-guard `#4117 PaymentTooLarge` (new in v6) |
+| 8 | agent | Pay the merchant 0.01 USDC and hide `factory.open` and the channel's constructor (the deposit approval) in the same signature | Pepe's account asks the guard at the end of `__check_auth` (`assert_settled`): channel-guard `#4110 UnexpectedTransfer`, the whole signature is refused (new in v6) |
+| 9 | provider | Close Pepe's channel with a voucher it signed itself | channel contract: ed25519 check fails |
+| 10 | provider | Replay a voucher Pepe signed for a different channel | channel contract: the commitment binds the channel address |
+| 11 | agent | Keep reading tokens without paying | provider cuts the stream at the 32-token credit window |
 
 The tests add attacks that need no chain: a provider that claims more than it delivered, hangs up or sends garbage (`test/pepe.test.ts`), and an agent that sends garbage, opens the same channel twice, asks for free credit again and again, or brings a fake channel (`test/provider.test.ts`).
 
@@ -288,7 +293,7 @@ The tests add attacks that need no chain: a provider that claims more than it de
    ```
 
    The first run deploys: friendbot funds new identities, USDC comes from a swap on the testnet DEX, Pepe's account gets 10 USDC, and the owner approves a second provider. Later runs only start the demo. Then open http://localhost:8787.
-5. **Check it.** `pnpm attacks` in another terminal runs the 9 attacks against your deployment and exits 1 unless all 9 are blocked.
+5. **Check it.** `pnpm attacks` in another terminal runs the 11 attacks against your deployment and exits 1 unless all 11 are blocked and the control payment is allowed. On a fresh deploy no merchant is approved: attack 7 and the control then report *not run* (they prove nothing either way, and do not fail the run), and attack 8 hides its open under `close_start` on Pepe's channel instead. Set `MERCHANTS` and `MAX_PAYMENT` before deploying to run them all.
 
 We tested v4 from a clean clone on 2026-12-14. One command deployed a new account ([`CCXG67RO…`](https://stellar.expert/explorer/testnet/contract/CCXG67RO35WXYRK2VL42SKP52QTYBBU4BNBTRNZTYZEPNPVNCUHBMIUS)), had the owner approve the second provider ([`db7ad405…`](https://stellar.expert/explorer/testnet/tx/db7ad405ed4cbf301b9d00245c6bdc719078d3b0458e163a3074c556ab5ec309)), paid Provider B 40 tokens with 26 vouchers, and blocked attack 01 with `#4104`.
 
@@ -302,7 +307,7 @@ We tested v4 from a clean clone on 2026-12-14. One command deployed a new accoun
 
 **Provider vanished?** `pnpm reclaim` (or the "Reclaim" button on the demo page) gets Pepe's money back without the provider's help. Pepe starts the close and the provider gets 12 ledgers, about a minute, to cash Pepe's last voucher. Then Pepe takes back the rest. channel-guard allows both calls only on channels it saw Pepe open. A recorded run is on the landing page.
 
-**Landing page.** `node scripts/record-proof.mjs` runs the 9 attacks against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
+**Landing page.** `node scripts/record-proof.mjs` runs the attacks and the control payment against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
 More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push.
 
@@ -415,7 +420,7 @@ Redesigned on 2026-12-16 and again on 2026-12-17. The first version was hard to 
 **Two-minute phone check.** Start the demo with `HOST=0.0.0.0 pnpm demo` on a network you trust, because it signs with the testnet keys. Then open `http://<your-mac-ip>:8787` on the phone.
 1. There is no sideways scroll.
 2. *Ask and pay* fills the screen width and the answer appears highlighted as it is paid.
-3. *Run all 9 attacks* marks all nine as *Blocked*.
+3. *Run all 11 attacks* marks all eleven as *Blocked*, and the control payment under them as *Allowed*.
 4. *Provider cashes out* shows a transaction link that opens stellar.expert.
 5. Every button is easy to hit with a thumb.
 6. The sun and moon button switches light and dark, and the choice stays after a reload.
