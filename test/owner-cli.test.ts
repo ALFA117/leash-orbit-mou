@@ -5,7 +5,12 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import { execFile } from "node:child_process";
+import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { Address, Keypair, Networks, StrKey, type rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import type { Deployment } from "../src/lib/config.ts";
@@ -149,8 +154,12 @@ test("USDC amounts are parsed with 7 decimals and nothing else", () => {
   assert.equal(formatUsdc(25_000_001n), "2.5000001 USDC");
 });
 
-test("address lists are checked and deduplicated; none is the empty list", () => {
-  assert.deepEqual(parseAddressList(`${M1},${P1},${M1}`), [M1, P1]);
+test("address lists are checked and keep duplicates, so merchants can refuse them; none is the empty list", async () => {
+  assert.deepEqual(parseAddressList(`${M1},${P1},${M1}`), [M1, P1, M1]);
+  // From the command line to the check: a merchant typed twice is refused before signing.
+  const { o, invokes } = owner();
+  await assert.rejects(setMerchants(o, parseAddressList(`${M1},${M1}`, "merchant"), parseUsdc("0.2")), /listed twice/);
+  assert.equal(invokes.length, 0);
   assert.deepEqual(parseAddressList("none"), []);
   assert.throws(() => parseAddressList(`${M1},GNOTANADDRESS`), /not a valid Stellar address/);
 });
@@ -352,4 +361,122 @@ test("a dry-run Soroban client simulates with a fee payer that has no account ye
   assert.equal(await dry.read(GUARD, "anything", new Address(PEPE).toScVal()), 5);
   const sending = new Soroban(dep, Keypair.random(), false, { server, simulateUnfunded: true });
   await assert.rejects(sending.read(GUARD, "anything"), /Account not found/);
+});
+
+// ---------- the CLI entry points, as separate processes, with only the owner's file ----------
+
+const ROOT = join(import.meta.dirname, "..");
+
+/** A JSON-RPC Soroban server on 127.0.0.1 that knows no account and no contract. Logs each method. */
+async function emptyRpc(): Promise<{ url: string; methods: string[]; close: () => Promise<void> }> {
+  const methods: string[] = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const { id, method } = JSON.parse(body) as { id: number; method: string };
+      methods.push(method);
+      const result =
+        method === "getLedgerEntries"
+          ? { entries: [], latestLedger: 1000 }
+          : method === "getLatestLedger"
+            ? { id: "x", sequence: 1000, protocolVersion: 23 }
+            : method === "simulateTransaction"
+              ? { id: "1", latestLedger: 1000, error: "fake rpc: no such contract" }
+              : undefined;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(result === undefined ? { jsonrpc: "2.0", id, error: { code: -32601, message: `fake rpc: no ${method}` } } : { jsonrpc: "2.0", id, result }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, methods, close: () => new Promise((r) => server.close(() => r())) };
+}
+
+/**
+ * Runs `node --import tsx <script> ...args` with a network whose only files are its deployment and
+ * the owner's secrets (see test/owner-only-disk.ts), and no key in the environment.
+ */
+async function runOwnerOnly(script: string, args: string[], rpcUrl: string) {
+  const net = "ownerclitest";
+  const seed = Buffer.alloc(32, 9);
+  const disk = ownerOnlyDisk(seed);
+  const dep = { ...JSON.parse(disk["deployments/testnet.json"]!), rpcUrl };
+  const dir = mkdtempSync(join(tmpdir(), "owner-only-"));
+  const log = join(dir, "reads.log");
+  writeFileSync(log, "");
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) if (!/SECRET|LEASH_NETWORK|OWNER_ONLY_DISK/.test(k)) env[k] = v;
+  env.LEASH_NETWORK = net;
+  env.LEASH_DATA_DIR = dir;
+  env.OWNER_ONLY_DISK = JSON.stringify({ log, files: { [`deployments/${net}.json`]: JSON.stringify(dep), [`.env.${net}.owner`]: `OWNER_SECRET_HEX=${seed.toString("hex")}\n` } });
+  const r = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+    execFile(process.execPath, ["--import", "tsx", "--import", join(ROOT, "test", "owner-only-disk.ts"), join(ROOT, script), ...args], { cwd: ROOT, env, timeout: 60_000 }, (err, stdout, stderr) =>
+      resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout, stderr }),
+    );
+  });
+  const reads = readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => l.slice(l.lastIndexOf("/") + 1));
+  rmSync(dir, { recursive: true, force: true });
+  return { ...r, reads: [...new Set(reads)], ownerG: Keypair.fromRawEd25519Seed(seed).publicKey() };
+}
+
+const ENTRY_POINTS: [string, string[]][] = [
+  ["src/owner/freeze-cli.ts", ["on"]],
+  ["src/owner/freeze-cli.ts", ["off"]],
+  ["src/owner/approve-provider.ts", [P2]],
+  ["src/owner/owner-cli.ts", ["limit", "3"]],
+  ["src/owner/owner-cli.ts", ["keep-alive"]],
+];
+
+for (const [script, args] of ENTRY_POINTS) {
+  test(`${script} ${args[0]}: with only the owner's file it reads no other key, and an unfunded fee payer gets the friendbot command before any call`, async () => {
+    const rpc = await emptyRpc();
+    try {
+      const r = await runOwnerOnly(script, args, rpc.url);
+      assert.equal(r.code, 1, r.stdout + r.stderr);
+      assert.match(r.stderr, new RegExp(`friendbot\\.stellar\\.org/\\?addr=${r.ownerG}`));
+      assert.match(r.stderr, /FEE_PAYER_SECRET \(in \.env\.ownerclitest\.owner/);
+      assert.doesNotMatch(r.stderr, /Account not found/);
+      // Only the deployment and the owner's file: never .env.<net>, .vouchers or .provider.
+      assert.deepEqual(r.reads.sort(), [".env.ownerclitest.owner", "ownerclitest.json"]);
+      // It asked whether the fee payer exists, and nothing was simulated or sent.
+      assert.ok(rpc.methods.includes("getLedgerEntries"), rpc.methods.join());
+      assert.ok(!rpc.methods.some((m) => m === "simulateTransaction" || m === "sendTransaction"), rpc.methods.join());
+    } finally {
+      await rpc.close();
+    }
+  });
+}
+
+test("owner-cli status (read-only) with only the owner's file reads no other key and sends nothing", async () => {
+  const rpc = await emptyRpc();
+  try {
+    const r = await runOwnerOnly("src/owner/owner-cli.ts", ["status"], rpc.url);
+    assert.equal(r.code, 1, r.stdout + r.stderr);
+    // The fake RPC knows no contract, so status fails; what matters is what it read and sent.
+    assert.match(r.stderr, /^owner status: /);
+    assert.deepEqual(r.reads.sort(), [".env.ownerclitest.owner", "ownerclitest.json"]);
+    assert.ok(!rpc.methods.includes("sendTransaction"), rpc.methods.join() + r.stderr);
+  } finally {
+    await rpc.close();
+  }
+});
+
+test("owner-cli help says `pnpm run owner`, never a bare `pnpm owner`", async () => {
+  const r = await runOwnerOnly("src/owner/owner-cli.ts", ["help"], "http://127.0.0.1:1");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^pnpm run owner <command> \[--dry-run\]/);
+  assert.doesNotMatch(r.stdout.replace(/not `pnpm owner`/g, ""), /pnpm owner/);
+});
+
+test("deploy-testnet.sh gives the owner a funded fee payer before it runs approve-provider", () => {
+  const sh = readFileSync(join(ROOT, "scripts", "deploy-testnet.sh"), "utf8");
+  const funded = sh.indexOf("OWNER_FEES=$(identity lom-owner-fees)");
+  const written = sh.indexOf("FEE_PAYER_SECRET=$(stellar keys show lom-owner-fees)");
+  const approve = sh.indexOf("$PNPM -s approve-provider");
+  assert.ok(funded > 0 && written > funded && approve > written, `${funded} ${written} ${approve}`);
+  // It goes into the owner's file, and not into Pepe's.
+  const ownerFile = sh.slice(sh.indexOf("cat > .env.testnet.owner"), sh.indexOf("cat > .env.testnet.provider"));
+  assert.match(ownerFile, /FEE_PAYER_SECRET=/);
+  assert.doesNotMatch(sh.slice(sh.indexOf("cat > .env.testnet <<"), sh.indexOf("cat > .env.testnet.vouchers")), /lom-owner-fees/);
 });
