@@ -4,6 +4,13 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 ## During the submission period
 
+### 2026-12-22
+
+- **Two new attacks on v6, and a control payment** (`33efe15`, `7a62e2c`, `f08c1b7`, `44eaa5d`): Pepe pays the approved merchant twice `max_payment` (`#4117 PaymentTooLarge`), and Pepe hides `factory.open` and the channel's constructor under a 0.01 USDC merchant payment (`#4110 UnexpectedTransfer` from `assert_settled`). Both only simulate. A control payment of 0.01 USDC to the merchant, also simulated, must be allowed and is not counted as an attack. Run on 2026-12-23 03:52 to 03:54 UTC with Qwen2.5-1.5B: 11 of 11 blocked, the control allowed; the run's channel was opened, closed and refunded in full ([`119342ce…`](https://stellar.expert/explorer/testnet/tx/119342ce8177e9cbcf7ff485f272a6c24d729fb341ef21f40d11f69e3aac4943), [`e0366d14…`](https://stellar.expert/explorer/testnet/tx/e0366d1473faa87bf9ed8011f39dbbbc937ad4df015989d36b33099663045c45), [`9c654dfd…`](https://stellar.expert/explorer/testnet/tx/9c654dfd505537796a400cddee15a403e945f788e2ae59f0849f5a3324c8dc3e)).
+- **Attacks name the refusal they expect** (`e30c23a`): a refusal with another code is shown as *Other refusal*, and a client or network error as *Not run*. Neither counts as blocked.
+- **Shorter signatures on dry runs** (`0354278`): a simulation still hands Pepe's signed authorization to the RPC, so on a dry run it now expires two ledgers ahead (about 10 s) instead of 60.
+- **Known v6 gap, documented and pinned by three contract tests** (`a95a6bc`, `e6b89c6`): a hidden `open` or `top_up` that carries its own deposit transfer passes `assert_settled`. No money moves, but the deposit is charged to today's budget and a `ChannelApproved` event is published for a channel that does not exist. See the README's Honest notes.
+
 ### 2026-12-19 to 2026-12-21 (v6 deployed at 23:17, which is 2026-12-22 05:17 UTC)
 
 - **channel-guard v6 and pepe-account v6, deployed on testnet** (`4afbfb1`; guard `CAFFXWGE…OSGY3X`, account `CCPRJCZO…OOITYU`; v5 kept in `deployments/testnet.v5.json`). Public Pepe redeployed on v6 (`01ab533`, `CAH2QQDH…`; v5 in `public-pepe.v5.json`). The deployed `channel_guard.wasm` (SHA-256 `34140a6b…`) and `pepe_account.wasm` (`bab30437…`) are the same bytes as a local `stellar contract build --locked`.
