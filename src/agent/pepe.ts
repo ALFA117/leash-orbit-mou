@@ -13,7 +13,8 @@ import type { AgentActors } from "../lib/actors.ts";
 import { channelAddress, closeStart, openChannel, readChannel, refund, topUp, type ChannelState } from "../lib/channel.ts";
 import { SorobanError } from "../lib/soroban.ts";
 import { estimateTokens } from "../lib/llm.ts";
-import { parseProviderMsg, send, type Finish, type Prompt, type ProviderMsg, LIST_PRICE } from "../lib/protocol.ts";
+import { parseProviderMsg, send, type Finish, type Prompt, type ProviderMsg } from "../lib/protocol.ts";
+import { priceFromEnv } from "../lib/price.ts";
 import { ChannelBook, type SavedChannel } from "./book.ts";
 
 export type { SavedChannel, ChannelStatus } from "./book.ts";
@@ -71,10 +72,13 @@ export class Pepe {
   /** One ensureChannel at a time per provider, so concurrent calls never open two channels. */
   private readonly locks = new Map<string, Promise<unknown>>();
 
-  /** The most Pepe pays per token (in stroops of USDC). A provider asking more is refused before any token. */
+  /**
+   * The most Pepe pays per token (USDC base units). A provider asking more is refused before any token
+   * and before any voucher. Default: MAX_PRICE_PER_TOKEN from the environment, else LIST_PRICE (0.0001 USDC).
+   */
   constructor(
     readonly a: AgentActors,
-    readonly maxPricePerToken = LIST_PRICE,
+    readonly maxPricePerToken = priceFromEnv("MAX_PRICE_PER_TOKEN"),
   ) {}
 
   /** The channel Pepe pays this provider through: the newest open one. */

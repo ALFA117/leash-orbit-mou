@@ -18,10 +18,10 @@ import { dataDir, type Deployment } from "../lib/config.ts";
 import { Soroban, SorobanError, type SorobanOptions, type TxResult } from "../lib/soroban.ts";
 import { readChannel, settleWith, verifyVoucher, type ChannelState, type Voucher } from "../lib/channel.ts";
 import { estimateTokens, type Llm } from "../lib/llm.ts";
-import { LIST_PRICE, parseAgentMsg, send, type AgentMsg, type Finish } from "../lib/protocol.ts";
+import { parseAgentMsg, send, type AgentMsg, type Finish } from "../lib/protocol.ts";
+import { priceFromEnv } from "../lib/price.ts";
 import { readJson, writeJson } from "../lib/json-file.ts";
 
-export const PRICE_PER_TOKEN = LIST_PRICE;
 /** Tokens the provider will stream ahead of payment. Bounds its risk to 32 tokens. */
 export const CREDIT_TOKENS = 32;
 /** Ledgers the provider needs to see a close and cash its voucher (about 5 s each; the watcher polls every 5 s). */
@@ -72,6 +72,8 @@ export interface ProviderOptions {
   afterDoneMs?: number;
   /** For the provider's own transactions (cashing vouchers). Tests pass a fake RPC. */
   soroban?: SorobanOptions;
+  /** USDC base units asked per output token. Default: PRICE_PER_TOKEN from the environment, else LIST_PRICE (0.0001 USDC). */
+  pricePerToken?: bigint;
 }
 
 /**
@@ -130,6 +132,8 @@ export class Provider {
   private readonly closing: (channel: string) => Promise<boolean>;
   private readonly recheckMs: number;
   private readonly afterDoneMs: number;
+  /** USDC base units per output token, sent to Pepe in "ready". */
+  readonly pricePerToken: bigint;
 
   constructor(
     readonly dep: Deployment,
@@ -146,6 +150,8 @@ export class Provider {
     this.closing = options.closing ?? (read ? async (c) => isClosing(await read(c)) : (c) => closeStarted(this.sb, c));
     this.recheckMs = options.recheckMs ?? 1_000;
     this.afterDoneMs = options.afterDoneMs ?? VOUCHER_TIMEOUT_MS;
+    this.pricePerToken = options.pricePerToken ?? priceFromEnv("PRICE_PER_TOKEN");
+    if (this.pricePerToken <= 0n) throw new Error("the price per token must be above zero");
     // One voucher book per provider; the first keeps its original file name.
     this.file = join(dataDir(), keypair.publicKey() === dep.provider ? "provider-vouchers.json" : `provider-vouchers-${keypair.publicKey().slice(0, 8)}.json`);
     this.load();
@@ -288,7 +294,7 @@ export class Provider {
     const v: Voucher = { channel: s.channel, amount, sig };
     if (amount > book.state.deposited) return "voucher exceeds the channel deposit";
     if (!verifyVoucher(v, book.state.commitmentKey, this.sb.passphrase)) return "bad voucher signature";
-    const newTokens = Number((amount - s.paid) / PRICE_PER_TOKEN);
+    const newTokens = Number((amount - s.paid) / this.pricePerToken);
     s.paid = amount;
     book.best = v;
     book.unpaid = s.carried + (s.owed > amount ? s.owed - amount : 0n);
@@ -333,15 +339,15 @@ export class Provider {
     }
     // The credit window belongs to the channel, not to the request: without this, an agent
     // could take 32 free tokens per request, forever.
-    const credit = BigInt(CREDIT_TOKENS) * PRICE_PER_TOKEN;
-    if (s.carried >= credit) return s.end(`${s.carried / PRICE_PER_TOKEN} tokens are still unpaid on this channel`);
+    const credit = BigInt(CREDIT_TOKENS) * this.pricePerToken;
+    if (s.carried >= credit) return s.end(`${s.carried / this.pricePerToken} tokens are still unpaid on this channel`);
 
-    const affordable = Number((book.state.deposited - s.paid) / PRICE_PER_TOKEN);
+    const affordable = Number((book.state.deposited - s.paid) / this.pricePerToken);
     const maxTokens = Math.min(msg.maxTokens, affordable);
     if (maxTokens < 1) return s.end("channel has no balance left; top it up");
     // A model started after the provider is picked up here, so "ready" names the one that answers.
     await this.llm.refresh?.();
-    send(ws, { type: "ready", pricePerToken: PRICE_PER_TOKEN.toString(), creditTokens: CREDIT_TOKENS, model: this.llm.name, paid: s.paid.toString() });
+    send(ws, { type: "ready", pricePerToken: this.pricePerToken.toString(), creditTokens: CREDIT_TOKENS, model: this.llm.name, paid: s.paid.toString() });
 
     const waitForPayment = () =>
       new Promise<boolean>((resolve) => {
@@ -381,7 +387,7 @@ export class Provider {
             s.abort.abort();
             return;
           }
-          const cost = BigInt(tokens) * PRICE_PER_TOKEN;
+          const cost = BigInt(tokens) * this.pricePerToken;
           // Hold this batch back while it would put more than CREDIT_TOKENS on credit. A single
           // batch bigger than the whole window is still sent once everything else is paid.
           while (s.owed > s.paid && s.carried + s.owed - s.paid + cost > credit) {
