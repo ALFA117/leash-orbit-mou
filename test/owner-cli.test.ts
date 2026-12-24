@@ -480,3 +480,19 @@ test("deploy-testnet.sh gives the owner a funded fee payer before it runs approv
   assert.match(ownerFile, /FEE_PAYER_SECRET=/);
   assert.doesNotMatch(sh.slice(sh.indexOf("cat > .env.testnet <<"), sh.indexOf("cat > .env.testnet.vouchers")), /lom-owner-fees/);
 });
+
+test("deploy-testnet.sh approves a new merchant by default; MERCHANTS=none turns it off; an explicit list wins", () => {
+  const sh = readFileSync(join(ROOT, "scripts", "deploy-testnet.sh"), "utf8");
+  // The merchant gets an account and a USDC trustline before Pepe's account is deployed with it.
+  const created = sh.indexOf("MERCHANTS=$(identity lom-merchant)");
+  const trusted = sh.indexOf('for k in $TRUSTERS; do trustline "$k"; done');
+  const deployed = sh.indexOf('\\"merchants\\":$MERCHANTS_JSON');
+  assert.ok(created > 0 && trusted > created && deployed > trusted, `${created} ${trusted} ${deployed}`);
+  assert.match(sh, /TRUSTERS="\$TRUSTERS lom-merchant"/);
+  assert.match(sh, /none\) MERCHANTS=""; NEW_MERCHANT=no ;;/);
+  assert.match(sh, /""\) NEW_MERCHANT=yes ;;/);
+  assert.match(sh, /\*\) NEW_MERCHANT=no ;;/);
+  assert.match(sh, /if \[ -n "\$MERCHANTS" \]; then MAX_PAYMENT=\$\{MAX_PAYMENT:-1000000\}; else MAX_PAYMENT=\$\{MAX_PAYMENT:-0\}; fi/);
+  // Both land in the deployment file.
+  assert.match(sh, /"merchants": \$MERCHANTS_JSON,\n {2}"maxPayment": "\$MAX_PAYMENT"/);
+});
