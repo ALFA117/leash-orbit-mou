@@ -1343,7 +1343,8 @@ async function renderStatic() {
   }).join("") + p.attacks.filter((a) => groupOf(a) < 0).map((a) => atkCard(a, "div")).join("");
   p.attacks.forEach((a) => ($("atk-" + a.id).title = a.detail));
   if (p.controls) { showControls(p.controls, "div"); p.controls.forEach((c) => ($("ctl-" + c.id).title = c.detail)); }
-  $("txs").innerHTML = [...r.txs, ...r.more].map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
+  const v4 = p.runV4 ? p.runV4.txs.map((t) => ({ ...t, label: `v4 run: ${t.label}` })) : [];
+  $("txs").innerHTML = [...r.txs, ...(r.more ?? []), ...v4, ...(p.runV4?.more ?? [])].map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
   const rows = [["channel-guard v6 (ours)", d.channelGuard], ["Pepe's v6 account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]];
   // The first runs (payment, reclaim, fair close, Provider B, owner limit) used the v1 deployment.
   if (p.depV5) rows.push(["channel-guard v5 (runs until 2026-12-21)", p.depV5.channelGuard], ["Pepe's v5 account", p.depV5.pepeAccount]);

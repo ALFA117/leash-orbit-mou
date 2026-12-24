@@ -55,3 +55,14 @@ test("the guard.rs link points at channel_address, the sum the landing describes
   assert.match(body, /pub fn channel_address\(/);
   assert.match(body, /with_address\(factory/);
 });
+
+test("the recorded run in web/proof.json has every field the landing reads from it", () => {
+  // renderStatic reads p.run as r; a missing array field threw on the hosted page once (r.more), so check them all.
+  const proof = JSON.parse(readFileSync(join(ROOT, "web", "proof.json"), "utf8"));
+  const start = page.indexOf("const d = p.dep, r = p.run;");
+  assert.ok(start > 0, "renderStatic still names the run r");
+  const body = page.slice(start, page.indexOf("\n}\n", start));
+  const used = new Set([...body.matchAll(/\br\.([A-Za-z]+)\b(?!\s*(\?\?|\?\.))/g)].map((m) => m[1]!));
+  assert.ok(used.size > 5, "found the fields renderStatic reads");
+  for (const k of used) assert.ok(proof.run[k] !== undefined, `web/proof.json run has no "${k}", which the landing reads`);
+});
