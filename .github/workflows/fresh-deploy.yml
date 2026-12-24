@@ -2,8 +2,10 @@ name: Fresh deploy
 
 # What a judge does on a new machine, from nothing. A clean runner, with no repository secrets and an empty
 # Stellar config, runs the README's one command (./scripts/run.sh): friendbot funds new identities, every
-# contract is deployed again to Stellar testnet (a testnet DEX swap turns friendbot XLM into test USDC), and
-# the demo starts with a mock LLM. Then Pepe pays for one answer and `pnpm attacks` must block all 9.
+# contract is deployed again to Stellar testnet (a testnet DEX swap turns friendbot XLM into test USDC), the
+# deploy approves a new merchant (lom-merchant, MAX_PAYMENT 0.1 USDC, its default), and the demo starts with a
+# mock LLM. Then Pepe pays for one answer, and `pnpm attacks` must block all 11 attacks and allow the control
+# payment: it exits 1 otherwise, and the step fails (bash runs with -o pipefail, so `| tee` keeps the exit code).
 # The run's summary lists the new contracts and transactions with stellar.expert links.
 # Testnet only: nothing here has value, no key leaves the runner, nothing is committed back.
 on:
@@ -20,7 +22,7 @@ concurrency:
 
 jobs:
   fresh-deploy:
-    name: One-command deploy, a paid answer and the 9 attacks
+    name: One-command deploy, a paid answer, the 11 attacks and the control
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -72,8 +74,13 @@ jobs:
           echo "READY=$(date +%s)" >> "$GITHUB_ENV"
       - name: Pepe pays for one answer
         run: pnpm agent "In one sentence, why does paying per token need payment channels?" 2>&1 | tee "$LOGS/agent.log"
-      - name: The 9 attacks (fails unless every one is blocked)
-        run: pnpm attacks 2>&1 | tee "$LOGS/attacks.log"
+      - name: The 11 attacks and the control payment (fails unless all 11 are blocked and the control is allowed)
+        run: |
+          pnpm attacks 2>&1 | tee "$LOGS/attacks.log"
+          # The default merchant must make every attack run: "not run" passes pnpm attacks, but not this check.
+          # N/N with the same N (a backreference), so a new attack or control does not need an edit here.
+          grep -q '^\([1-9][0-9]*\)/\1 attacks blocked$' "$LOGS/attacks.log" || { echo "::error::not every attack was blocked (some may not have run)"; exit 1; }
+          grep -q '^\([1-9][0-9]*\)/\1 control payments allowed' "$LOGS/attacks.log" || { echo "::error::not every control payment was allowed"; exit 1; }
       - name: Summary with the new contracts and transactions
         if: always()
         run: |
@@ -112,7 +119,8 @@ jobs:
             out.push(`| ${label} | [\`${m[2].slice(0, 8)}…\`](${X}/tx/${m[2]}) |`);
           }
           const last = (text, re) => text.split("\n").filter((l) => re.test(l)).pop()?.replace(/^[\s·]+/, "") ?? "not run";
-          out.push("", `**Paid answer:** ${last(log("agent.log"), /tokens,.*vouchers/)}`, "", `**Attacks:** ${last(log("attacks.log"), /attacks blocked/)}`);
+          out.push("", `**Merchants:** ${(dep.merchants ?? []).map((g) => `[\`${g.slice(0, 8)}…\`](${X}/account/${g})`).join(", ") || "none"}, max_payment ${dep.maxPayment ?? "0"} base units`);
+          out.push("", `**Paid answer:** ${last(log("agent.log"), /tokens,.*vouchers/)}`, "", `**Attacks:** ${last(log("attacks.log"), /attacks blocked/)}`, "", `**Control:** ${last(log("attacks.log"), /control payments allowed/)}`);
           console.log(out.join("\n"));
           EOF
       - name: Stop the demo

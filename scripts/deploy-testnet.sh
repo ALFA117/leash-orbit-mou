@@ -27,12 +27,17 @@ USDC_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
 USDC_ASSET="USDC:$USDC_ISSUER"
 USDC=$(stellar contract id asset --asset "$USDC_ASSET" --network $NET)
 DAILY_LIMIT=${DAILY_LIMIT:-50000000}     # 5 USDC (7 decimals)
-MAX_WAIT=${MAX_WAIT:-120}
+MAX_WAIT=${MAX_WAIT:-120}                # ledgers (~10 min)
 # Direct payments (channel-guard v6): addresses the agent may pay with a plain token transfer, comma-separated,
-# and the largest single payment. MAX_PAYMENT=0 keeps direct payments off; it must not exceed DAILY_LIMIT.
-MERCHANTS=${MERCHANTS:-}
-MAX_PAYMENT=${MAX_PAYMENT:-0}
-MERCHANTS_JSON=$(node -e 'const l=(process.argv[1]||"").split(",").map(s=>s.trim()).filter(Boolean);console.log(JSON.stringify(l))' "$MERCHANTS")                # ledgers (~10 min)
+# and the largest single payment. Unset or empty: a new lom-merchant identity (friendbot, USDC trustline) is the
+# one approved merchant, with MAX_PAYMENT 1000000 (0.1 USDC), so a fresh deploy runs all 11 attacks and the control
+# payment. MERCHANTS=none (any case), or MAX_PAYMENT=0 with MERCHANTS unset, turns direct payments off. An explicit
+# list wins: each G account must exist on testnet with a USDC trustline, or the script stops before deploying.
+# MAX_PAYMENT defaults to 1000000 (or DAILY_LIMIT, if smaller) with merchants and 0 without; at most DAILY_LIMIT.
+# scripts/merchant-plan.ts checks all of this before the first transaction.
+read -r NEW_MERCHANT MAX_PAYMENT MERCHANTS < <(MERCHANTS="${MERCHANTS:-}" MAX_PAYMENT="${MAX_PAYMENT:-}" DAILY_LIMIT="$DAILY_LIMIT" node --import tsx scripts/merchant-plan.ts || echo FAIL)
+[ "$NEW_MERCHANT" != FAIL ] || { echo "Fix MERCHANTS / MAX_PAYMENT / DAILY_LIMIT and run it again: nothing was deployed." >&2; exit 1; }
+[ "$MERCHANTS" != - ] || MERCHANTS=""
 FUND_USDC=${FUND_USDC:-100000000}        # 10 USDC into Pepe's smart account
 
 # A failed step says which one, and shows the CLI's own error instead of hiding it.
@@ -119,15 +124,39 @@ usdc_stroops() {
     });' "$USDC_ISSUER"
 }
 
+# An explicit merchant Pepe cannot pay would make the control payment fail: check them before anything is sent.
+if [ "$NEW_MERCHANT" = no ] && [ -n "$MERCHANTS" ]; then
+  say "Merchants from MERCHANTS (each needs a testnet account with a USDC trustline)"
+  for m in ${MERCHANTS//,/ }; do
+    case "$m" in
+      C*) echo "  $m is a contract: no trustline to check" ;;
+      *)
+        st=$(horizon_status "$m")
+        [ "$st" = 200 ] || { echo "Merchant $m has no testnet account (Horizon answers $st). Fund it (friendbot), add a USDC trustline ($USDC_ASSET), or use MERCHANTS=none. Nothing was deployed." >&2; exit 1; }
+        usdc_line "$m" || { echo "Merchant $m has no USDC trustline, so Pepe could not pay it. Add one: stellar tx new change-trust --line $USDC_ASSET --source <its identity> --network testnet. Nothing was deployed." >&2; exit 1; }
+        echo "  $m: account and USDC trustline found"
+        ;;
+    esac
+  done
+fi
+
 say "Identities (testnet, funded by friendbot)"
 # The submitter pays Pepe's fees and lives on Pepe's machine, so it is not the factory's admin.
 DEPLOYER=$(identity lom-deployer); SUBMITTER=$(identity lom-submitter); PROVIDER=$(identity lom-provider); FUNDER=$(identity lom-funder)
 # The owner's own fee payer: owner commands (pnpm run owner, freeze, approve-provider) never read Pepe's files.
 OWNER_FEES=$(identity lom-owner-fees)
 echo "deployer $DEPLOYER"; echo "submitter $SUBMITTER"; echo "provider $PROVIDER"; echo "funder   $FUNDER"; echo "owner fees $OWNER_FEES"
+# The merchant Pepe may pay directly (attack 7, attack 8 and the control payment need one).
+TRUSTERS="lom-provider lom-funder"
+if [ "$NEW_MERCHANT" = yes ]; then
+  MERCHANTS=$(identity lom-merchant)
+  TRUSTERS="$TRUSTERS lom-merchant"
+fi
+MERCHANTS_JSON=$(node -e 'const l=(process.argv[1]||"").split(",").map(s=>s.trim()).filter(Boolean);console.log(JSON.stringify(l))' "$MERCHANTS")
+echo "merchants $MERCHANTS_JSON (max_payment $MAX_PAYMENT base units)"
 
 say "USDC: trustlines and testnet DEX swap XLM -> USDC for the funder"
-for k in lom-provider lom-funder; do trustline $k; done
+for k in $TRUSTERS; do trustline "$k"; done
 send "swap 300 testnet XLM for USDC on the testnet DEX" stellar tx new path-payment-strict-send --source lom-funder --send-asset native \
   --send-amount 3000000000 --destination "$FUNDER" --dest-asset "$USDC_ASSET" --dest-min 1 \
   --network $NET >/dev/null

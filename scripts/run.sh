@@ -5,6 +5,8 @@
 # command that installs it. Node 22.12+ and pnpm are always needed (without pnpm, the
 # version package.json pins runs through npx). Only the first run deploys contracts, so
 # only it needs the Stellar CLI 30+, Rust with the wasm32v1-none target, and curl.
+# The first deploy approves a new merchant (lom-merchant, 0.1 USDC per payment at most), so all 11
+# attacks and the control payment run; MERCHANTS=none ./scripts/run.sh deploys without one.
 # It does not start a model: for real answers, run `pnpm llm` in another terminal first;
 # without one the provider uses a mock LLM and labels it in every answer, and switches to a
 # local model that starts later on the next question. VERBOSE=1 shows the full contract build output.

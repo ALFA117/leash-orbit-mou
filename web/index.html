@@ -796,6 +796,8 @@ let attacks = [], results = {}, runningAll = false;
 // "Not run" (the attack could not be tried, e.g. the channel was busy) proves nothing: it is neither blocked nor through.
 const ranResults = () => Object.values(results).filter((r) => !r.notRun);
 // "Other refusal": refused, but not by the rule the attack targets, so it is not counted as blocked either.
+// An attack or control this deployment cannot run (no approved merchant): retrying cannot help.
+const NEEDS_MERCHANT = "needs an approved merchant (deploy with MERCHANTS)";
 const stampFor = (r) => (r.otherRefusal ? "Other refusal" : r.notRun ? "Not run" : r.blocked ? `${icon("check")}Blocked` : `${icon("x")}Got through`);
 const stateClass = (r) => (r.notRun ? "" : r.blocked ? "blocked" : "leaked");
 // An answer streaming on Pepe's channel would make the provider refuse the attacks, so they wait for it.
@@ -832,7 +834,7 @@ async function runAttack(a) {
   } else {
     const cls = stateClass(r); if (cls) el.classList.add(cls);
     stamp.innerHTML = stampFor(r);
-    res.innerHTML = "<span></span>"; res.querySelector("span").textContent = r.notRun ? (r.otherRefusal || r.by.startsWith("Not run") ? r.by : `Not run: ${r.detail} (tap to retry)`) : r.by;
+    res.innerHTML = "<span></span>"; res.querySelector("span").textContent = r.notRun ? (r.otherRefusal || r.by.startsWith("Not run") ? r.by : r.notApplicable ? `Not run: ${NEEDS_MERCHANT}` : `Not run: ${r.detail} (tap to retry)`) : r.by;
     el.title = r.detail; results[a.id] = r;
   }
   go(stamp, { scale: [1.3, 1], opacity: [0, 1] }, { duration: 0.25, ease: "easeOut" });
@@ -843,7 +845,7 @@ function atkCard(a, tag) {
   const ran = a.blocked !== undefined, cls = ran ? stateClass(a) : "";
   return `<li><${tag} class="atk${cls ? " " + cls : ""}" id="atk-${a.id}" ${tag === "button" ? 'type="button"' : ""}>
     <b>${a.title}</b><span class="stamp">${ran ? stampFor(a) : "Try it"}</span>
-    <span class="res"><span>${a.by ?? (a.who === "agent" ? "Signed by a rogue agent" : "Signed by a rogue provider")}</span></span></${tag}></li>`;
+    <span class="res"><span>${a.notApplicable ? `Not run: ${NEEDS_MERCHANT}` : (a.by ?? (a.who === "agent" ? "Signed by a rogue agent" : "Signed by a rogue provider"))}</span></span></${tag}></li>`;
 }
 
 /* ---------- controls: payments the leash must allow (not attacks, not in the score) ---------- */
@@ -853,7 +855,7 @@ function ctlCard(c, tag) {
   const ran = c.allowed !== undefined, refused = ran && !c.notRun && !c.allowed;
   return `<li><${tag} class="atk ctl${refused ? " leaked" : ""}" id="ctl-${c.id}" ${tag === "button" ? 'type="button"' : ""}>
     <b>${c.title}</b><span class="stamp">${ran ? ctlStamp(c) : "Try it"}</span>
-    <span class="res"><span>${ran ? c.by : "Signed with Pepe's key, simulated only"}</span></span></${tag}></li>`;
+    <span class="res"><span>${ran ? (c.notApplicable ? `Not run: ${NEEDS_MERCHANT}` : c.by) : "Signed with Pepe's key, simulated only"}</span></span></${tag}></li>`;
 }
 async function runControl(c) {
   const el = $("ctl-" + c.id); el.disabled = true;
@@ -872,7 +874,7 @@ async function runControl(c) {
     el.classList.add("leaked"); stamp.textContent = "Error"; res.querySelector("span").textContent = r.error + " (tap to retry)";
   } else {
     if (!r.allowed && !r.notRun) el.classList.add("leaked");
-    stamp.innerHTML = ctlStamp(r); res.querySelector("span").textContent = r.by; el.title = r.detail;
+    stamp.innerHTML = ctlStamp(r); res.querySelector("span").textContent = r.notApplicable ? `Not run: ${NEEDS_MERCHANT}` : r.by; el.title = r.detail;
   }
   el.disabled = streaming();
   return r;
@@ -962,9 +964,12 @@ $("run-all").addEventListener("click", async () => {
   runningAll = false;
   const ran = attacks.map((a) => results[a.id]).filter((r) => r && !r.notRun);
   const held = ran.filter((r) => r.blocked).length, through = ran.length - held, notRun = attacks.length - ran.length, all = held === attacks.length;
-  const msg = all ? "All blocked" : through ? "Some got through" : `${notRun} not run: try them again`;
+  // Not run for want of a merchant: trying again cannot help. Any other "not run" (busy, unreachable) can.
+  const needMerchant = attacks.filter((a) => results[a.id]?.notApplicable).length, retry = notRun - needMerchant;
+  const skipped = [retry ? `${retry} not run: try them again` : "", needMerchant ? `${needMerchant} not run: ${NEEDS_MERCHANT}` : ""].filter(Boolean).join(" · ");
+  const msg = all ? "All blocked" : through ? "Some got through" : skipped;
   setStatus($("atk-summary"), `${icon(all ? "check" : "alert")}<span>${msg}</span>`, through > 0);
-  toast(all ? `All ${attacks.length} attacks blocked on testnet.` : through ? `${through} attack(s) got through.` : `${held} blocked, ${notRun} not run.`, through > 0);
+  toast(all ? `All ${attacks.length} attacks blocked on testnet.` : through ? `${through} attack(s) got through.` : `${held} blocked, ${skipped}.`, through > 0);
   b.disabled = streaming(); b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-play");
 });
 
