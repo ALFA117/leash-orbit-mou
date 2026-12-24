@@ -4,7 +4,7 @@ Thanks for looking. Issues and pull requests are welcome.
 
 ## Run it
 
-You need Node 22.12 or newer and pnpm. The first run deploys your own contracts to testnet, so it also needs the Stellar CLI 30+, Rust through rustup (`rust-toolchain.toml` pins the version and the `wasm32v1-none` target) and curl. `./scripts/run.sh` checks all of this first and lists whatever is missing, with the command that installs it.
+You need Node 22.12 or newer and pnpm. The first run deploys your own contracts to testnet from the code already installed there, so it also needs the Stellar CLI 30+ and curl, but no Rust. `LEASH_BUILD=1 ./scripts/run.sh` builds the contracts from source first and needs Rust through rustup (`rust-toolchain.toml` pins the version and the `wasm32v1-none` target). `./scripts/run.sh` checks all of this first and lists whatever is missing, with the command that installs it.
 
 ```bash
 ./scripts/run.sh        # installs packages, creates testnet accounts, deploys, starts the provider and the demo
