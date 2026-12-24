@@ -37,7 +37,7 @@ An AI agent that pays for every word (token) of an AI answer through Stellar pay
 
 - **The hidden-call hole, found and closed.** Smart account policies also see calls that are signed but never made. This is a known class of Soroban policy bug (the Perch recovery docs describe it for their own policy). We exploited it on our own v3 to move 0.3 USDC on testnet while Pepe was frozen (tx 87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15), and v4 refuses the same attack with #4110 (14 Dec).
 - **assert_settled in pepe-account v6.** After the OpenZeppelin checks, Pepe's account asks the guard whether an approval is still unused, so a signed call tree that hides a deposit approval fails whole (19 Dec).
-- **Direct payments to approved merchants**, up to max_payment each and inside the same daily budget, with no guard event and no storage writes, so the public x402.org facilitator verified and settled one (19 to 21 Dec).
+- **Direct payments to approved merchants**, up to max_payment each and inside the same daily budget, with no guard event, no new storage entry and no storage extension, so the public x402.org facilitator verified and settled one (19 to 21 Dec).
 - **A real freeze and a pinned voucher key** (v5, #4114 and #4115): a thief with only Pepe's agent key cannot spend the budget on answers for itself (18 Dec).
 - **The owner CLI** (`pnpm run owner`), which loads only the owner's file, run on testnet (22 Dec).
 - **The Stellar Registry, Smart Account Kit and the MPP SDK** (below, 19 to 22 Dec).
