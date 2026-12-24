@@ -99,17 +99,18 @@ test("a model started after the provider replaces the mock on a later look, with
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
   try {
     const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/v1`;
-    const llm = new LateLocalLlm([url], undefined, 30, 60);
+    // Waits long enough that a slow test runner does not make a look happen early.
+    const llm = new LateLocalLlm([url], undefined, 300, 600);
     assert.match(llm.name, /^mock/);
     await llm.refresh();
     assert.equal(looks, 0, "no new look before the first wait is over");
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 350));
     await Promise.all([llm.refresh(), llm.refresh()]);
     assert.equal(looks, 1, "questions that arrive together share one look");
     assert.match(llm.name, /^mock/);
     up = true;
-    // The wait doubled to 60 ms after a look that found nothing.
-    await new Promise((r) => setTimeout(r, 70));
+    // The wait doubled to 600 ms after a look that found nothing.
+    await new Promise((r) => setTimeout(r, 650));
     const { text, r } = await collect(llm, "hi");
     assert.equal(text, "real answer");
     assert.equal(r.model, "late-model");
@@ -119,5 +120,28 @@ test("a model started after the provider replaces the mock on a later look, with
   } finally {
     http.close();
     http.closeAllConnections();
+  }
+});
+
+test("local servers are asked at the same time: two that hang cost one timeout, and the first in the list wins", async () => {
+  const hang = createServer(() => {});
+  await new Promise<void>((r) => hang.listen(0, "127.0.0.1", r));
+  const hangUrl = `http://127.0.0.1:${(hang.address() as AddressInfo).port}/v1`;
+  try {
+    const start = Date.now();
+    assert.match((await pickLlm({}, [hangUrl, hangUrl.replace("127.0.0.1", "localhost")])).name, /^mock/);
+    const took = Date.now() - start;
+    assert.ok(took < 3_500, `one look took ${took} ms; asked one after the other it takes 4 s`);
+    await modelServer([], async (first, seenFirst) => {
+      await modelServer([], async (second, seenSecond) => {
+        const llm = await pickLlm({}, [first, second]);
+        await llm.stream("hi", 5, async () => {}, new AbortController().signal);
+        assert.ok(seenFirst.body, "the first server in the list answers");
+        assert.equal(seenSecond.body, undefined);
+      });
+    });
+  } finally {
+    hang.close();
+    hang.closeAllConnections();
   }
 });

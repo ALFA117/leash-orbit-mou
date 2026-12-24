@@ -10,7 +10,7 @@
  *   LEASH_LLM=mock forces the mock
  *
  * With no model running at start, the mock keeps looking for a local server
- * (every few seconds, at most) and switches to it once one answers.
+ * (when asked, with at most 10 seconds between looks) and switches to it once one answers.
  */
 import type { Finish, Prompt } from "./protocol.ts";
 
@@ -176,13 +176,14 @@ async function firstModel(baseUrl: string, apiKey?: string): Promise<string | un
   }
 }
 
-/** The first local server that lists a model, as a client for it. */
+/**
+ * The first local server in the list that lists a model, as a client for it.
+ * All servers are asked at the same time, so one look takes at most one timeout (2 s).
+ */
 async function findLocal(local: string[], model?: string): Promise<Llm | undefined> {
-  for (const url of local) {
-    const found = await firstModel(url);
-    if (found) return new OpenModelLlm(url, model ?? found);
-  }
-  return undefined;
+  const found = await Promise.all(local.map(async (url) => ({ url, id: await firstModel(url) })));
+  const first = found.find((f) => f.id);
+  return first?.id ? new OpenModelLlm(first.url, model ?? first.id) : undefined;
 }
 
 /**
