@@ -61,8 +61,12 @@ export interface AttackCtx {
   providerUrl?: string;
 }
 
-/** No merchant approved: direct payments are off, so the v6 payment attacks do not apply. */
-const NO_MERCHANT = "this deployment approves no merchant for direct payments (MERCHANTS is empty)";
+/**
+ * No merchant approved: direct payments are off, so the v6 payment attacks do not apply. Running them
+ * again cannot help; only a deployment with a merchant can (deploy-testnet.sh approves one by default).
+ */
+export const NEEDS_MERCHANT = "needs an approved merchant (deploy with MERCHANTS)";
+const NO_MERCHANT = `${NEEDS_MERCHANT}: this deployment approves none for direct payments`;
 
 /** An attack that was not tried. */
 const notRun = (def: Omit<AttackDef, "run">, detail: string): AttackResult => ({ id: def.id, title: def.title, who: def.who, blocked: false, by: "not run", detail, notRun: true });
