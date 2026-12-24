@@ -287,15 +287,15 @@ The tests add attacks that need no chain: a provider that claims more than it de
 
 1. **Install the tools.** Node 22.12+ and pnpm (without pnpm, `run.sh` uses `npx -y pnpm@12.23.0`). The first run deploys your own copy of every contract to testnet, so it also needs Stellar CLI 30+, Rust through rustup and curl. `rust-toolchain.toml` pins Rust 1.100.1 with the `wasm32v1-none` target, and rustup installs it on first use. `run.sh` checks all of this first and lists everything missing at once, each with the command that installs it.
 2. **Optional: start a model.** In another terminal, `pnpm llm` runs Qwen2.5-1.5B with llama.cpp (`brew install llama.cpp`; the first run downloads 1.1 GB). It is free and needs no account. A running Ollama is found too, and `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` point to any other server with an OpenAI-style API. With no model running, the provider uses mock text and labels it in every answer.
-3. **Optional: settings.** Nothing is required. Every variable the code reads is listed, with its default and without secrets, in [.env.example](.env.example) and in [AGENTS.md](AGENTS.md#environment). The deploy writes the keys itself, one gitignored `.env.testnet*` file per role. A fresh deploy turns direct payments off (`MERCHANTS` empty, `MAX_PAYMENT=0`); set both before the first run to approve a merchant.
+3. **Optional: settings.** Nothing is required. Every variable the code reads is listed, with its default and without secrets, in [.env.example](.env.example) and in [AGENTS.md](AGENTS.md#environment). The deploy writes the keys itself, one gitignored `.env.testnet*` file per role. A fresh deploy approves one merchant for direct payments: a new `lom-merchant` identity, funded by friendbot with a USDC trustline, with `MAX_PAYMENT` 0.1 USDC. `MERCHANTS=G...,G...` approves your own merchants instead, and `MERCHANTS=none` turns direct payments off.
 4. **Run one command.**
 
    ```bash
    ./scripts/run.sh
    ```
 
-   The first run deploys: friendbot funds new identities, USDC comes from a swap on the testnet DEX, Pepe's account gets 10 USDC, and the owner approves a second provider. Later runs only start the demo. Then open http://localhost:8787.
-5. **Check it.** `pnpm attacks` in another terminal runs the 11 attacks against your deployment and exits 1 unless all 11 are blocked and the control payment is allowed. On a fresh deploy no merchant is approved: attack 7 and the control then report *not run* (they prove nothing either way, and do not fail the run), and attack 8 hides its open under `close_start` on Pepe's channel instead. Set `MERCHANTS` and `MAX_PAYMENT` before deploying to run them all.
+   The first run deploys: friendbot funds new identities, USDC comes from a swap on the testnet DEX, Pepe's account gets 10 USDC and starts with one approved merchant (0.1 USDC per payment at most), and the owner approves a second provider. Later runs only start the demo. Then open http://localhost:8787.
+5. **Check it.** `pnpm attacks` in another terminal runs the 11 attacks against your deployment and exits 1 unless all 11 are blocked and the control payment is allowed. The fresh deploy's merchant lets every one of them run: attack 7 pays it 0.2 USDC, over the 0.1 USDC cap, and the control pays it 0.01 USDC (both simulated only). If you deployed with `MERCHANTS=none`, attack 7 and the control report *not run: needs an approved merchant (deploy with MERCHANTS)*. They prove nothing either way and do not fail the run, and attack 8 hides its open under `close_start` on Pepe's channel instead.
 
 We tested v4 from a clean clone on 2026-12-14. One command deployed a new account ([`CCXG67RO…`](https://stellar.expert/explorer/testnet/contract/CCXG67RO35WXYRK2VL42SKP52QTYBBU4BNBTRNZTYZEPNPVNCUHBMIUS)), had the owner approve the second provider ([`db7ad405…`](https://stellar.expert/explorer/testnet/tx/db7ad405ed4cbf301b9d00245c6bdc719078d3b0458e163a3074c556ab5ec309)), paid Provider B 40 tokens with 26 vouchers, and blocked attack 01 with `#4104`.
 
@@ -440,7 +440,7 @@ Redesigned on 2026-12-16 and again on 2026-12-17. The first version was hard to 
 **Two-minute phone check.** Start the demo with `HOST=0.0.0.0 pnpm demo` on a network you trust, because it signs with the testnet keys. Then open `http://<your-mac-ip>:8787` on the phone.
 1. There is no sideways scroll.
 2. *Ask and pay* fills the screen width and the answer appears highlighted as it is paid.
-3. *Run all 11 attacks* marks all eleven as *Blocked*, and the control payment under them as *Allowed*.
+3. *Run all 11 attacks* marks all eleven as *Blocked*, and the control payment under them as *Allowed*. This needs a deployment with a merchant, which `./scripts/run.sh` approves by default; with `MERCHANTS=none`, attack 7 and the control say *needs an approved merchant (deploy with MERCHANTS)*.
 4. *Provider cashes out* shows a transaction link that opens stellar.expert.
 5. Every button is easy to hit with a thumb.
 6. The sun and moon button switches light and dark, and the choice stays after a reload.
