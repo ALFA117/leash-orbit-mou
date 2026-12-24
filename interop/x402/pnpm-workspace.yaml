@@ -2,3 +2,7 @@
 # pnpm 12 stops on dependencies with install scripts unless they are approved here.
 allowBuilds:
   esbuild: true
+# @stellar/stellar-sdk 17.4.0 pins axios 1.20.0, which has two advisories
+# (GHSA-6746-99mh-37fc, GHSA-26pv-57r2-4g6r). Both are fixed in 1.22.0.
+overrides:
+  axios: ^1.22.0

@@ -5,3 +5,9 @@
 allowBuilds:
   esbuild: true
   "@stellar/mpp@https://codeload.github.com/stellar/stellar-mpp-sdk/tar.gz/59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1": true
+# @stellar/stellar-sdk 17.4.0 pins axios 1.20.0, which has two advisories
+# (GHSA-6746-99mh-37fc, GHSA-26pv-57r2-4g6r), both fixed in 1.22.0. viem 2.57.3 pins ws 8.18.x,
+# which has one (GHSA-37g9-w4hg-h9qr), fixed in 8.23.0.
+overrides:
+  axios: ^1.22.0
+  ws: ^8.23.0
