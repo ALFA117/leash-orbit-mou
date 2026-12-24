@@ -46,6 +46,11 @@ pnpm pay-leashed                  # public Pepe (v5) tries to pay: refused by ch
 Without step 1, `pnpm check` stops with `TS2307: Cannot find module '@stellar/stellar-sdk'`
 in `../../src/lib/soroban.ts`.
 
+CI (`.github/workflows/ci.yml`) runs this package twice. The `interop` job runs `pnpm typecheck` and
+`pnpm test` with `X402_OFFLINE=1`, and it can fail the run. The `x402-live` job runs `pnpm test` with the
+4 live tests, which only simulate on testnet. It needs the network, so its result is shown but does not
+fail the run.
+
 **Run records.** `pnpm pay-g` and `pnpm pay-leashed` write what happened to
 `data/result-testnet.json` (gitignored), so a run in a fresh clone never rewrites the
 committed evidence. `X402_RECORD=1` updates the committed `result-testnet.json`

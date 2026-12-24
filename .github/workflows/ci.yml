@@ -43,6 +43,8 @@ jobs:
       # testnet (deployments/testnet.json) and the SHA-256 in README.md and contracts/testdata/README.md.
       # Every hash is printed. Only channel-guard fails the job (on main; a pull request gets a warning):
       # it is the one whose Linux build CI has already shown equal to the macOS build. The other four warn.
+      # A docs hash the script cannot find is reported like a mismatch, and the channel and factory test
+      # fixtures must match the hashes in contracts/testdata/README.md (an error on any event).
       - name: Rebuilt wasm against testnet and the docs
         run: |
           stellar contract build --locked >/dev/null
@@ -96,3 +98,28 @@ jobs:
         working-directory: interop/${{ matrix.package }}
         env:
           X402_OFFLINE: "1"
+
+  # x402's 4 live tests: read-only simulations against Soroban RPC testnet (no keys, nothing sent). They check
+  # the README claim that public Pepe v5's x402 payment is refused by channel-guard. They need the network and a
+  # public test service, so a failure here is shown but does not fail the run.
+  x402-live:
+    name: Interop x402 live simulations (testnet, does not block)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            interop/x402/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+        working-directory: interop/x402
+      - run: pnpm test
+        working-directory: interop/x402
