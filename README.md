@@ -19,13 +19,13 @@ Give an AI agent a wallet, and one prompt injection can spend all of it. Paying 
 | 3 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): pick a receiver and an amount | channel-guard answering on testnet, with a key that is public on purpose |
-| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 213 TypeScript tests (212 pass, 1 is skipped because its fixture comes from the v5 account), including hostile agents and hostile providers |
+| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 219 TypeScript tests (218 pass, 1 is skipped because its fixture comes from the v5 account), including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
 
 To run everything yourself, with your own contracts on testnet:
 
 ```bash
-pnpm llm           # optional, in another terminal: a free local model for real answers
+pnpm llm           # optional, in another terminal: a free local model (needs brew install llama.cpp, see How to run, step 2)
 ./scripts/run.sh   # then open http://localhost:8787
 ```
 
@@ -98,7 +98,7 @@ The first version was written on 13 December, the day before the period opened. 
 | pepe-account v6: settles every guard approval inside the signed tree that wrote it, and refuses an agent key that is also an owner. 6 contract tests | `contracts/pepe-account` |
 | Pepe gets its money back alone, and the provider cashes in time | `src/agent/pepe.ts`, `src/provider/provider.ts` |
 | The owner's controls: daily limit, provider limits, second provider, freeze, merchants, terms and `pnpm run owner` with the owner's key only | `src/owner`, demo page |
-| Provider and Pepe rewritten to survive a hostile peer. There were 11 TypeScript tests on 13 December and there are 213 now | `src/provider`, `src/agent`, `test/` |
+| Provider and Pepe rewritten to survive a hostile peer. There were 11 TypeScript tests on 13 December and there are 219 now | `src/provider`, `src/agent`, `test/` |
 | An OpenAI-style API, so existing apps can pay per token by changing one line | `src/gateway`, `examples/` |
 | Runs with the MPP SDK, x402 and Smart Account Kit on testnet | `interop/`, `docs/MPP-INTEROP.md` |
 | CI, a guide to reuse the policy, the video and the recorded proof | `.github`, `docs/` |
@@ -287,7 +287,7 @@ The tests add attacks that need no chain: a provider that claims more than it de
 ## How to run
 
 1. **Install the tools.** Node 22.12+ and pnpm (without pnpm, `run.sh` uses `npx -y pnpm@12.23.0`). The first run deploys your own copy of every contract to testnet, so it also needs Stellar CLI 30+, Rust through rustup and curl. `rust-toolchain.toml` pins Rust 1.100.1 with the `wasm32v1-none` target, and rustup installs it on first use. `run.sh` checks all of this first and lists everything missing at once, each with the command that installs it.
-2. **Optional: start a model.** In another terminal, `pnpm llm` runs Qwen2.5-1.5B with llama.cpp (`brew install llama.cpp`; the first run downloads 1.1 GB). It is free and needs no account. A running Ollama is found too, and `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` point to any other server with an OpenAI-style API. With no model running, the provider uses mock text and labels it in every answer. Start `pnpm llm` before `./scripts/run.sh` for real answers. If the model comes up later, the provider looks for it again on the next question (at most every 10 seconds) and switches from the mock without a restart.
+2. **Optional: start a model.** In another terminal, `pnpm llm` runs Qwen2.5-1.5B with llama.cpp (`brew install llama.cpp`; the first run downloads 1.1 GB). It is free and needs no account. A running Ollama is found too, and `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` point to any other server with an OpenAI-style API. With no model running, the provider uses mock text and labels it in every answer. Start `pnpm llm` before `./scripts/run.sh` for real answers. If the model comes up later, the provider looks for it again when you ask or the page refreshes, with at most 10 seconds between looks, and switches from the mock without a restart. A question asked right after the model starts may still get the mock once.
 3. **Optional: settings.** Nothing is required. Every variable the code reads is listed, with its default and without secrets, in [.env.example](.env.example) and in [AGENTS.md](AGENTS.md#environment). The deploy writes the keys itself, one gitignored `.env.testnet*` file per role. A fresh deploy turns direct payments off (`MERCHANTS` empty, `MAX_PAYMENT=0`); set both before the first run to approve a merchant.
 4. **Run one command.**
 
@@ -331,7 +331,7 @@ On testnet (2026-12-23 UTC), with only the owner's file: `pnpm run owner freeze`
 
 More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push.
 
-**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 121 contract tests (channel 26, channel-factory 2, channel-guard 87, pepe-account 6). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 213 TypeScript tests (212 pass, 1 is skipped because its fixture comes from the v5 account). `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
+**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 121 contract tests (channel 26, channel-factory 2, channel-guard 87, pepe-account 6). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 219 TypeScript tests (218 pass, 1 is skipped because its fixture comes from the v5 account). `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
 
 ## Honest notes
 
