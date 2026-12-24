@@ -3,11 +3,24 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Keypair, nativeToScVal, StrKey, type Transaction } from "@stellar/stellar-sdk";
-import { type Attempt, feePayer, parseTry, type PublicPepe, REAL_DAY_CAP, REAL_MAX, realRefusal, tryPay, tryReal } from "../src/live/try.ts";
-import { tryHandler } from "../src/live/api.ts";
+import { Address, Keypair, nativeToScVal, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
+import {
+  type Attempt,
+  FEE_MIN,
+  feeAccountProblem,
+  feePayer,
+  parseTry,
+  type PublicPepe,
+  REAL_DAY_CAP,
+  REAL_MAX,
+  realRefusal,
+  tryPay,
+  tryReal,
+  UnclearSend,
+} from "../src/live/try.ts";
+import { REAL_HEADER, REAL_SENDS_PER_MINUTE, tryHandler } from "../src/live/api.ts";
 import { ROOT } from "../src/lib/config.ts";
-import { fakeRpc } from "./fake-rpc.ts";
+import { fakeRpc, type Get, type Send } from "./fake-rpc.ts";
 
 const contract = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
 const GUARD = contract(1);
@@ -44,12 +57,21 @@ const fnName = (tx: Transaction) => {
   return op.func.invokeContract.functionName.toString();
 };
 
+/** What the fee account looks like on the network: 10,000 XLM, the master key alone, thresholds 0. */
+interface FeeAccount {
+  balance: bigint;
+  seqNum: bigint;
+  numSubEntries: number;
+  thresholds: number[];
+}
+const healthy: FeeAccount = { balance: 100_000_000_000n, seqNum: 100n, numSubEntries: 0, thresholds: [1, 0, 0, 0] };
+
 /**
  * The scripted RPC of fake-rpc.ts, plus what a real send reads first: channel-guard's spent_today,
- * and whether the fee account exists. `refuse` makes the transfer's simulation fail like a contract refusal.
+ * and the fee account. `refuse` makes the transfer's simulation fail like a contract refusal.
  */
-function chain(spent: bigint, opts: { funded?: boolean; refuse?: boolean } = {}) {
-  const f = fakeRpc();
+function chain(spent: bigint, opts: { funded?: boolean; refuse?: boolean; fee?: Partial<FeeAccount>; send?: Send[]; get?: Get[] } = {}) {
+  const f = fakeRpc({ send: opts.send, get: opts.get });
   const base = f.server as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
   const calls: string[] = [];
   const server = {
@@ -58,7 +80,13 @@ function chain(spent: bigint, opts: { funded?: boolean; refuse?: boolean } = {})
     getTransaction: base.getTransaction,
     async getLedgerEntries(...args: unknown[]) {
       calls.push("account");
-      return opts.funded === false ? { entries: [], latestLedger: 0 } : base.getLedgerEntries!(...args);
+      if (opts.funded === false) return { entries: [], latestLedger: 0 };
+      const res = (await base.getLedgerEntries!(...args)) as { entries: { val: { type: string; value: { seqNum: bigint } } }[] };
+      const fee = { ...healthy, ...opts.fee };
+      const entry = res.entries[0]!;
+      // The fake's own sequence number moves after each send; a test may pin another one.
+      const value = { ...entry.val.value, ...fee, seqNum: opts.fee?.seqNum ?? entry.val.value.seqNum, thresholds: { value: Uint8Array.from(fee.thresholds) } };
+      return { ...res, entries: [{ ...entry, val: { ...entry.val, value } }] };
     },
     async simulateTransaction(tx: Transaction) {
       const name = fnName(tx);
@@ -168,7 +196,31 @@ test("no fee account on the network: real sends are off and the box says so", as
   const r = await tryReal(pub, merchantPay("0.01"), { server: c.server, simulate: sim.attempt });
   assert.equal(c.sent.length, 0);
   assert.equal(r.real?.sent, false);
-  assert.match(String(r.real?.note), new RegExp(`fee account ${feePayer(pub).publicKey()} has no testnet XLM`));
+  assert.match(String(r.real?.note), new RegExp(`^Real sends are off: the fee account ${feePayer(pub).publicKey()} has no testnet XLM\\. Simulated instead\\.$`));
+});
+
+test("a fee account someone emptied or changed: real sends are off and the box says so, before sending anything", async () => {
+  const reserve = 2n * 5_000_000n;
+  const cases: [Partial<FeeAccount>, RegExp][] = [
+    [{ balance: reserve + FEE_MIN - 1n }, /has less than 5 testnet XLM it can spend/],
+    [{ balance: reserve + 3n * 5_000_000n + FEE_MIN - 1n, numSubEntries: 3 }, /has less than 5 testnet XLM it can spend/],
+    [{ thresholds: [0, 0, 0, 0] }, /no longer accepts the public key's signature/],
+    [{ thresholds: [1, 0, 2, 2] }, /no longer accepts the public key's signature/],
+    [{ seqNum: 2n ** 63n - 2n }, /has run out of sequence numbers/],
+  ];
+  for (const [fee, why] of cases) {
+    const c = chain(0n, { fee });
+    const sim = simulated();
+    const r = await tryReal(pub, merchantPay("0.01"), { server: c.server, simulate: sim.attempt });
+    assert.equal(c.sent.length, 0, `nothing sent for ${JSON.stringify(fee, (_k, v) => (typeof v === "bigint" ? String(v) : v))}`);
+    assert.deepEqual(c.calls, ["account"], "spent_today is not even read");
+    assert.equal(sim.seen.length, 1, "it simulates instead");
+    assert.equal(r.real?.sent, false);
+    assert.match(String(r.real?.note), /^Real sends are off: /);
+    assert.match(String(r.real?.note), why);
+  }
+  // Exactly enough is enough.
+  assert.equal(feeAccountProblem("G", { val: { type: "account", value: { balance: reserve + FEE_MIN, seqNum: 1n, numSubEntries: 0, thresholds: { value: Uint8Array.from([1, 0, 1, 1]) } } } }), null);
 });
 
 test("refused in the send's own simulation: nothing is sent, and the verdict is shown", async () => {
@@ -181,7 +233,7 @@ test("refused in the send's own simulation: nothing is sent, and the verdict is 
 });
 
 /** A fake Vercel request and response. */
-async function call(handler: ReturnType<typeof tryHandler>, method: string, query: Record<string, string>) {
+async function call(handler: ReturnType<typeof tryHandler>, method: string, query: Record<string, string>, headers: Record<string, string> = { [REAL_HEADER]: "real" }, ip = "203.0.113.8") {
   let status = 0;
   let body = "";
   const res = {
@@ -192,7 +244,7 @@ async function call(handler: ReturnType<typeof tryHandler>, method: string, quer
       body = b;
     },
   };
-  await handler({ method, query, headers: { "x-forwarded-for": "203.0.113.8" }, url: "/api/try" } as never, res as never);
+  await handler({ method, query, headers: { "x-forwarded-for": ip, ...headers }, url: "/api/try" } as never, res as never);
   return { status, body: JSON.parse(body) as Record<string, unknown> };
 }
 
@@ -217,6 +269,87 @@ test("the API sends for real only on POST with send=real: a GET with the flag st
   assert.equal(c.sent.length, 1);
 });
 
+const result = (r: xdr.TransactionResultResult) => new xdr.TransactionResult({ feeCharged: 100n, result: r, ext: xdr.TransactionResultExt.v0() });
+const trapped = () => result(xdr.TransactionResultResult.txFailed([xdr.OperationResult.opInner(xdr.OperationResultTr.invokeHostFunction(xdr.InvokeHostFunctionResult.invokeHostFunctionTrapped()))]));
+
+/** A diagnostic event for a contract error, as the RPC reports one for a transaction that failed in its ledger. */
+function errorEvent(contractId: string, code: number): xdr.DiagnosticEvent {
+  return new xdr.DiagnosticEvent({
+    inSuccessfulContractCall: false,
+    event: new xdr.ContractEvent({
+      ext: xdr.ExtensionPoint.v0(),
+      contractId: (Address.fromString(contractId).toScAddress() as unknown as { contractId: xdr.ContractId }).contractId,
+      type: xdr.ContractEventType.diagnostic,
+      body: xdr.ContractEventBody.v0(new xdr.ContractEventV0({ topics: [xdr.ScVal.scvSymbol("error"), xdr.ScVal.scvError(xdr.ScError.sceContract(code))], data: xdr.ScVal.scvVoid() })),
+    }),
+  });
+}
+
+test("testnet refuses the transaction itself at the door: a clear answer that nothing was sent, not an unclear 502", async () => {
+  const c = chain(0n, { send: [{ status: "ERROR", errorResult: result(xdr.TransactionResultResult.txInsufficientBalance()) }] });
+  const handler = tryHandler(pub, simulated().attempt, { server: c.server, pollMs: 1 });
+  const r = await call(handler, "POST", { action: "transfer", to: MERCHANT, usdc: "0.01", send: "real" });
+  assert.equal(r.status, 200);
+  assert.equal(c.sent.length, 1, "it was handed over once, and refused");
+  const real = r.body.real as { sent: boolean; hash?: string; note: string };
+  assert.equal(real.sent, false);
+  assert.equal(real.hash, undefined);
+  assert.match(real.note, /Testnet refused the transaction itself \(txInsufficientBalance\), so nothing was sent and no USDC moved\./);
+  assert.equal(r.body.allowed, true, "the leash allowed it; the network refused the transaction");
+});
+
+test("a refusal after a send that got no answer is not called certain: that copy may be out there", async () => {
+  const c = chain(0n, { send: [new Error("ECONNRESET"), { status: "ERROR", errorResult: result(xdr.TransactionResultResult.txBadSeq()) }], get: ["NOT_FOUND"] });
+  const e = await tryReal(pub, merchantPay("0.01"), { server: c.server, pollMs: 1, simulate: simulated().attempt }).catch((x: unknown) => x);
+  assert.ok(e instanceof UnclearSend, String(e));
+  assert.equal(e.hash, undefined);
+});
+
+test("a real send that failed in its ledger on a contract error: its hash, and no claim that it was refused before sending", async () => {
+  const c = chain(0n, { get: [{ status: "FAILED", resultXdr: trapped(), diagnosticEventsXdr: [errorEvent(GUARD, 4105)] } as never] });
+  const r = await tryReal(pub, merchantPay("0.01"), { server: c.server, pollMs: 1, simulate: simulated().attempt });
+  assert.equal(c.sent.length, 1);
+  const hash = Buffer.from(c.sent[0]!.hash()).toString("hex");
+  assert.equal(r.allowed, false);
+  assert.equal(r.real?.sent, false);
+  assert.equal(r.real?.hash, hash);
+  assert.equal(r.real?.link, `https://stellar.expert/explorer/testnet/tx/${hash}`);
+  assert.equal(r.real?.note, "Sent, but it failed in its ledger, so no USDC moved.");
+  assert.match(r.detail, /failed in its ledger, so no USDC moved\.$/);
+  assert.doesNotMatch(r.detail, /\.\./);
+});
+
+test("a real send that failed in its ledger for another reason: its hash and the code, never an unclear 502", async () => {
+  const c = chain(0n, { get: [{ status: "FAILED", resultXdr: trapped() }] });
+  const handler = tryHandler(pub, simulated().attempt, { server: c.server, pollMs: 1 });
+  const r = await call(handler, "POST", { action: "transfer", to: MERCHANT, usdc: "0.01", send: "real" });
+  assert.equal(r.status, 200);
+  const hash = Buffer.from(c.sent[0]!.hash()).toString("hex");
+  const real = r.body.real as { sent: boolean; hash?: string; link?: string; note: string };
+  assert.equal(real.sent, false);
+  assert.equal(real.hash, hash);
+  assert.equal(real.link, `https://stellar.expert/explorer/testnet/tx/${hash}`);
+  assert.match(real.note, /failed in its ledger \(txFailed \(invokeHostFunctionTrapped\)\), so no USDC moved/);
+});
+
+test("a real send whose result never came: a 502 that carries its hash and link", async () => {
+  const now = Date.now;
+  const c = chain(0n, { get: ["NOT_FOUND"] });
+  // Past the transaction's time bound as soon as it is sent, so the test does not wait two minutes.
+  const server = { ...(c.server as object), sendTransaction: async (tx: Transaction) => { const sent = await (c.server as unknown as { sendTransaction(t: Transaction): Promise<unknown> }).sendTransaction(tx); Date.now = () => now() + 200_000; return sent; } };
+  try {
+    const handler = tryHandler(pub, simulated().attempt, { server: server as never, pollMs: 1 });
+    const r = await call(handler, "POST", { action: "transfer", to: MERCHANT, usdc: "0.01", send: "real" });
+    assert.equal(r.status, 502);
+    const hash = Buffer.from(c.sent[0]!.hash()).toString("hex");
+    assert.equal(r.body.real, true);
+    assert.equal(r.body.hash, hash);
+    assert.equal(r.body.link, `https://stellar.expert/explorer/testnet/tx/${hash}`);
+  } finally {
+    Date.now = now;
+  }
+});
+
 test("a real send with no clear answer from testnet is a 502 that says it was a real send", async () => {
   const c = chain(0n);
   const server = { ...(c.server as object), getLatestLedger: async () => Promise.reject(new Error("socket hang up")) };
@@ -228,3 +361,35 @@ test("a real send with no clear answer from testnet is a 502 that says it was a 
   assert.equal(c.sent.length, 0);
 });
 
+
+test("a real send needs the header, and a browser request marked cross-site is refused", async () => {
+  const q = { action: "transfer", to: MERCHANT, usdc: "0.01", send: "real" };
+  const c = chain(0n);
+  const handler = tryHandler(pub, simulated().attempt, { server: c.server, pollMs: 1 });
+  // What another website can send without a preflight: a POST with no custom header.
+  const plain = await call(handler, "POST", q, {});
+  assert.equal(plain.status, 403);
+  assert.match(String(plain.body.error), /x-leash-send: real/);
+  assert.equal((await call(handler, "POST", q, { [REAL_HEADER]: "yes" })).status, 403);
+  assert.equal((await call(handler, "POST", q, { [REAL_HEADER]: "real", "sec-fetch-site": "cross-site" })).status, 403);
+  assert.equal(c.sent.length, 0);
+  assert.deepEqual(c.calls, [], "a refused request never reaches testnet");
+  const same = await call(handler, "POST", q, { [REAL_HEADER]: "real", "sec-fetch-site": "same-origin" });
+  assert.equal(same.status, 200);
+  assert.equal(c.sent.length, 1);
+});
+
+test("real sends have their own limit: a few a minute per visitor, so one visitor cannot use up the day's real sends", async () => {
+  assert.equal(REAL_SENDS_PER_MINUTE, 2);
+  const q = { action: "transfer", to: MERCHANT, usdc: "0.01", send: "real" };
+  const c = chain(0n);
+  const handler = tryHandler(pub, simulated().attempt, { server: c.server, pollMs: 1 });
+  for (let i = 0; i < REAL_SENDS_PER_MINUTE; i++) assert.equal((await call(handler, "POST", q)).status, 200);
+  const limited = await call(handler, "POST", q);
+  assert.equal(limited.status, 429);
+  assert.match(String(limited.body.error), /real sends a minute/);
+  assert.equal(c.sent.length, REAL_SENDS_PER_MINUTE);
+  // Simulations from the same visitor still run, and another visitor can still send.
+  assert.equal((await call(handler, "GET", { action: "transfer", to: MERCHANT, usdc: "0.01" })).status, 200);
+  assert.equal((await call(handler, "POST", q, undefined, "198.51.100.9")).status, 200);
+});

@@ -234,7 +234,8 @@ export class Soroban {
           // A copy that got through earlier makes the resend fail with txBadSeq: that copy is the answer.
           if (maybeSent && (await this.landed(txHash))) return;
           const code = txResultCode(sent.errorResult);
-          throw new SorobanError(`send failed: ${code}`, undefined, contractErrors(sent.diagnosticEvents), errorNotes(sent.diagnosticEvents), code);
+          // Refused at the door, and no earlier copy may be out there: this transaction was certainly not sent.
+          throw new SorobanError(`send failed: ${code}`, undefined, contractErrors(sent.diagnosticEvents), errorNotes(sent.diagnosticEvents), code, !maybeSent);
         }
         // TRY_AGAIN_LATER: the network is full, or this account already has a transaction waiting.
         why = "the network kept answering TRY_AGAIN_LATER";
@@ -245,7 +246,7 @@ export class Soroban {
       }
       if (Date.now() + wait >= validUntil) {
         if (maybeSent) return; // confirm() looks for it until the time bound and says what it found
-        throw new SorobanError(`tx ${txHash} was not taken before its time bound: ${why}`, undefined, [], [], "TRY_AGAIN_LATER");
+        throw new SorobanError(`tx ${txHash} was not taken before its time bound: ${why}`, undefined, [], [], "TRY_AGAIN_LATER", true);
       }
       await sleep(wait);
       wait = Math.min(wait * 2, this.pollMs * 8);
@@ -343,6 +344,8 @@ export class SorobanError extends Error {
     readonly notes: string[] = [],
     /** Why the network refused or dropped the transaction, such as txBadSeq or TRY_AGAIN_LATER. */
     readonly resultCode?: string,
+    /** True when the network refused the transaction before taking it, and no earlier copy could have been taken: it was never sent. */
+    readonly notSent = false,
   ) {
     super(message);
   }

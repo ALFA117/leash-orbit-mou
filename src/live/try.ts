@@ -253,11 +253,56 @@ export function realRefusal(pub: PublicPepe, req: TryRequest, amount: bigint): s
 
 /**
  * Who pays the XLM fee of a real send: the agent key used as a classic Stellar account (G…).
- * Its secret is agentSecretHex, already public, so anyone can use or empty it. If it is gone,
- * real sends stop and the box simulates instead.
+ * Its secret is agentSecretHex, already public, so anyone can use, empty or change it. If it can
+ * no longer pay (see feeAccountProblem), real sends stop and the box simulates instead.
  */
 export function feePayer(pub: PublicPepe): Keypair {
   return Keypair.fromRawEd25519Seed(Buffer.from(pub.agentSecretHex, "hex"));
+}
+
+/** The fee account must keep at least this much XLM above its reserve: 5 XLM (7 decimals). One real send costs well under 1 XLM. */
+export const FEE_MIN = 50_000_000n;
+const BASE_RESERVE = 5_000_000n; // 0.5 XLM per reserve entry on testnet
+const SEQ_MAX = 2n ** 63n - 1n;
+
+/** The parts of a classic account entry this file reads. stellar-sdk 17 decodes XDR into plain objects. */
+interface AccountView {
+  balance?: bigint | number | string;
+  seqNum?: bigint | number | string;
+  numSubEntries?: number;
+  thresholds?: Uint8Array | { value?: Uint8Array };
+  ext?: { type?: string; v1?: { liabilities?: { selling?: bigint | number }; ext?: { type?: string; v2?: { numSponsored?: number; numSponsoring?: number } } } };
+}
+
+/**
+ * Why the fee account cannot pay for a real send, or null when it can. Anyone holding the public key
+ * can empty it, raise its thresholds, drop its master key or use up its sequence numbers, so each is checked.
+ */
+export function feeAccountProblem(pk: string, entry: { val?: unknown } | undefined): string | null {
+  const val = entry?.val as { type?: string; value?: AccountView } | undefined;
+  if (val?.type !== "account" || !val.value) return `the fee account ${pk} has no testnet XLM`;
+  const acc = val.value;
+  const v2 = acc.ext?.type === "v1" && acc.ext.v1?.ext?.type === "v2" ? acc.ext.v1.ext.v2 : undefined;
+  const entries = 2n + BigInt(acc.numSubEntries ?? 0) + BigInt(v2?.numSponsoring ?? 0) - BigInt(v2?.numSponsored ?? 0);
+  const selling = BigInt(acc.ext?.type === "v1" ? (acc.ext.v1?.liabilities?.selling ?? 0) : 0);
+  const spendable = BigInt(acc.balance ?? 0) - entries * BASE_RESERVE - selling;
+  if (spendable < FEE_MIN) return `the fee account ${pk} has less than ${Number(FEE_MIN) / 1e7} testnet XLM it can spend`;
+  const th = acc.thresholds instanceof Uint8Array ? acc.thresholds : acc.thresholds?.value;
+  const [master = 1, , medium = 0] = th ?? [];
+  if (master < Math.max(1, medium)) return `the fee account ${pk} no longer accepts the public key's signature`;
+  if (BigInt(acc.seqNum ?? 0) >= SEQ_MAX - 1000n) return `the fee account ${pk} has run out of sequence numbers`;
+  return null;
+}
+
+/** A real send that reached the network with no clear answer. `hash` is set when the transaction is known, so the visitor can look it up. */
+export class UnclearSend extends Error {
+  constructor(
+    message: string,
+    readonly hash?: string,
+    readonly link?: string,
+  ) {
+    super(message);
+  }
 }
 
 export interface RealOptions {
@@ -275,7 +320,8 @@ const txLink = (pub: PublicPepe, hash: string) => `https://stellar.expert/explor
  * Like tryPay, but sends the payment for real when every cap allows it. Holds no state, so it works the
  * same on every serverless instance: (1) only an approved-merchant payment of REAL_MAX or less,
  * (2) only while spent_today + amount stays at or under REAL_DAY_CAP, read from channel-guard first,
- * (3) only when the fee account exists. Otherwise it simulates and says why in `real.note`.
+ * (3) only when the fee account can pay. Otherwise it simulates and says why in `real.note`.
+ * Rejects with UnclearSend when the transaction may or may not have happened.
  */
 export async function tryReal(pub: PublicPepe, req: TryRequest, opts: RealOptions = {}): Promise<TryResult> {
   const sim = opts.simulate ?? simulate;
@@ -290,9 +336,8 @@ export async function tryReal(pub: PublicPepe, req: TryRequest, opts: RealOption
   const a = publicActors(pub, opts.server);
   const fee = feePayer(pub);
   const feeKey = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: fee.xdrAccountId() }));
-  if ((await a.sb.server.getLedgerEntries(feeKey)).entries.length === 0) {
-    return instead(`Real sends are off: the fee account ${fee.publicKey()} has no testnet XLM.`);
-  }
+  const problem = feeAccountProblem(fee.publicKey(), (await a.sb.server.getLedgerEntries(feeKey)).entries[0]);
+  if (problem) return instead(`Real sends are off: ${problem}.`);
   const spent = BigInt((await a.sb.read(a.dep.channelGuard, "spent_today", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as bigint | number);
   if (spent + amount > REAL_DAY_CAP) {
     return instead(
@@ -300,24 +345,55 @@ export async function tryReal(pub: PublicPepe, req: TryRequest, opts: RealOption
     );
   }
 
+  const t0 = Date.now();
   const sender = new Soroban(a.dep, fee, false, { server: opts.server, pollMs: opts.pollMs });
   let tx: { hash: string; ledger: number } | undefined;
-  let failed: string | undefined;
+  /** What went wrong after the send's own simulation passed. */
+  let after: SorobanError | undefined;
   const send: Attempt = async (actors, request, amt) => {
     try {
       tx = await directTransfer(sender, actors.agent, request.to, amt);
     } catch (e) {
-      // A transaction that reached a ledger and failed there has a hash: show it, it is on the record.
-      if (e instanceof SorobanError && e.txHash) failed = e.txHash;
+      if (e instanceof SorobanError) after = e;
       throw e;
     }
   };
-  const r = await run(pub, req, send, sim, opts.server);
+  let r: TryResult;
+  try {
+    r = await run(pub, req, send, sim, opts.server);
+  } catch (e) {
+    // No verdict from a contract. Say what is known, never more.
+    const request = { ...req, to: req.to };
+    const ms = Date.now() - t0;
+    if (after?.txHash && after.resultCode) {
+      // In a ledger and failed there, for a reason that is not a contract error (a resource limit, say).
+      const note = `Sent, but it failed in its ledger (${after.resultCode}), so no USDC moved.`;
+      return { allowed: false, by: `testnet: ${after.resultCode}`, detail: `channel-guard approved it in simulation. ${note}`, request, ms, real: { sent: false, hash: after.txHash, link: txLink(pub, after.txHash), note } };
+    }
+    if (after?.notSent) {
+      // Refused before the network took it: the fee account was changed, say, or another send used its sequence number first.
+      const note = `Testnet refused the transaction itself (${after.resultCode}), so nothing was sent and no USDC moved.`;
+      return {
+        allowed: true,
+        by: "channel-guard approved it, but testnet refused the transaction",
+        detail: `Within the leash. ${note} The fee account is public, so anyone can change it.`,
+        request,
+        ms,
+        real: { sent: false, note },
+      };
+    }
+    const why = String((e as { message?: unknown } | undefined)?.message ?? e).split("\n")[0] ?? "";
+    if (after?.txHash) throw new UnclearSend(why, after.txHash, txLink(pub, after.txHash));
+    throw new UnclearSend(why);
+  }
   if (!r.allowed || !tx) {
-    const real: RealSend = failed
-      ? { sent: false, hash: failed, link: txLink(pub, failed), note: "Sent, but it failed in its ledger, so no USDC moved." }
-      : { sent: false, note: "Refused before sending, so nothing was sent." };
-    return { ...r, realOk: undefined, real };
+    const failed = after?.txHash;
+    // A transaction that reached a ledger and failed there has a hash: show it, it is on the record.
+    if (failed) {
+      const note = "Sent, but it failed in its ledger, so no USDC moved.";
+      return { ...r, realOk: undefined, detail: `${r.detail.replace(/\.$/, "")}. ${note}`, real: { sent: false, hash: failed, link: txLink(pub, failed), note } };
+    }
+    return { ...r, realOk: undefined, real: { sent: false, note: "Refused before sending, so nothing was sent." } };
   }
   return {
     ...r,
