@@ -14,10 +14,13 @@
 <meta property="og:image" content="/og.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Leash Orbit Mou logo and the headline: Your agent pays. You set the limit. Below it: AI agents that pay per token on Stellar, within limits they cannot break." />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="Leash Orbit Mou" />
 <meta name="twitter:description" content="Pay-per-token AI agents on an on-chain leash. Stellar testnet demo." />
 <meta name="twitter:image" content="/og.png" />
+<meta name="twitter:image:alt" content="Leash Orbit Mou logo and the headline: Your agent pays. You set the limit. Below it: AI agents that pay per token on Stellar, within limits they cannot break." />
+<link rel="icon" href="/favicon.ico" sizes="48x48" />
 <link rel="icon" type="image/svg+xml" href="/icon.svg" />
 <link rel="apple-touch-icon" href="/apple-icon.png" />
 <link rel="manifest" href="/manifest.webmanifest" />
@@ -269,7 +272,50 @@
 
   .sub a { padding: 12px 0; } /* bigger tap area for links inside a line, no layout change */
   #video .small a { padding: 14px 0; }
+  /* footer links */
+  .foot-links { display: flex; flex-wrap: wrap; gap: 0 20px; width: 100%; }
+  .foot-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; font-weight: 500; color: var(--ink); text-underline-offset: 3px; }
+
+  /* copy button on code blocks (added by the script in <head>) */
+  .code-box { position: relative; background: var(--code-bg); border-radius: var(--r); min-width: 0; }
+  .code-box > .code { background: transparent; margin: 0; max-width: none; padding-top: 0; }
+  .code-box > .code.scrolls { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+  .code-bar { display: flex; justify-content: flex-end; padding: 8px 8px 0; }
+  .code-copy { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 76px; padding: 0 14px; border: 1.5px solid rgba(238, 238, 241, .35); border-radius: var(--r);
+    background: transparent; color: var(--code-ink); font: 500 15px/1 var(--sans); cursor: pointer; }
+  .code-copy:hover { border-color: var(--code-ink); }
+  .code-copy:focus-visible { outline-color: var(--code-hl); }
+  .end .code-box { margin-top: 32px; max-width: 760px; }
 </style>
+<script>
+  // A Copy button on every code block. It wraps each <pre class="code"> in a box, so the section markup stays as written.
+  document.addEventListener("DOMContentLoaded", function () {
+    var say = document.createElement("p");
+    say.className = "sr-only"; say.setAttribute("role", "status"); say.setAttribute("aria-live", "polite");
+    document.body.appendChild(say);
+    document.querySelectorAll("pre.code").forEach(function (pre) {
+      var box = document.createElement("div"), bar = document.createElement("div"), btn = document.createElement("button");
+      box.className = "code-box"; bar.className = "code-bar"; btn.className = "code-copy"; btn.type = "button"; btn.textContent = "Copy";
+      var what = (pre.getAttribute("aria-label") || "code").toLowerCase();
+      btn.setAttribute("aria-label", "Copy " + what);
+      pre.parentNode.insertBefore(box, pre); bar.appendChild(btn); box.appendChild(bar); box.appendChild(pre);
+      // A fade on the right edge says the line goes on; it goes away at the end of the scroll.
+      var edge = function () { pre.classList.toggle("scrolls", pre.scrollLeft + pre.clientWidth < pre.scrollWidth - 1); };
+      pre.addEventListener("scroll", edge, { passive: true }); addEventListener("resize", edge); edge();
+      btn.addEventListener("click", function () {
+        var text = pre.textContent.replace(/\s+$/, "") + "\n";
+        var done = function (ok) {
+          if (!ok) { getSelection().selectAllChildren(pre); try { ok = document.execCommand("copy"); } catch (e) { ok = false; } }
+          btn.textContent = ok ? "Copied" : "Select it";
+          say.textContent = ok ? "Copied to the clipboard." : "Could not copy. The code is selected, copy it by hand.";
+          setTimeout(function () { btn.textContent = "Copy"; }, 2000);
+        };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+        else done(false);
+      });
+    });
+  });
+</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -685,7 +731,16 @@ cd leash-orbit-mou
       </div>
     </section>
   </main>
-  <footer><span class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Leash Orbit Mou</span><span class="small">Built for Stellar Hacks: Full Orbit. Testnet only, no real money.</span></footer>
+  <footer>
+    <span class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Leash Orbit Mou</span><span class="small">Built for Stellar Hacks: Full Orbit. Testnet only, no real money.</span>
+    <nav class="foot-links" aria-label="Project links">
+      <a href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/SUBMISSION.md" target="_blank" rel="noopener">Submission</a>
+      <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/AI-USE.md" target="_blank" rel="noopener">How we used AI</a>
+      <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a>
+    </nav>
+  </footer>
 </div>
 <div class="toasts" id="toasts"></div>
 

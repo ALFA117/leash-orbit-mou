@@ -130,6 +130,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
   const STATIC: Record<string, [string, string]> = {
     "/vendor/motion.js": ["node_modules/motion/dist/motion.js", "text/javascript; charset=utf-8"],
     "/icon.svg": ["web/icon.svg", "image/svg+xml"],
+    "/favicon.ico": ["web/favicon.ico", "image/x-icon"],
     "/apple-icon.png": ["web/apple-icon.png", "image/png"],
     "/og.png": ["web/og.png", "image/png"],
     "/manifest.webmanifest": ["web/manifest.webmanifest", "application/manifest+json"],
