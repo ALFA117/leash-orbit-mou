@@ -1,15 +1,20 @@
 # How AI was used to build Leash Orbit Mou
 
-Leash Orbit Mou was built by one person with heavy help from an AI coding assistant. We say it plainly because anyone can see it in the history: every non-merge commit carries the line `Co-Authored-By: Claude`, the assistant from Anthropic, used through Claude Code. Up to commit `fdc6da7` (22 December 2026) that is 193 of 202 commits; the other 9 are merge commits, which carry no trailer. New commits keep that line.
+Leash Orbit Mou was built by one person with heavy help from an AI coding assistant. We say it plainly because anyone can see it in the history: every non-merge commit carries the line `Co-Authored-By: Claude`, the assistant from Anthropic, used through Claude Code. Up to commit `fbada33` (24 December 2026) that is 260 of 277 commits; the other 17 are merge commits, which carry no trailer. New commits keep that line. Every commit is authored by Edgar's GitHub account (ALFA117).
 
 Two different things use AI here, and they are not the same:
 
 - **Building the project** used Claude (Anthropic) as a coding assistant.
-- **The product itself** runs an open model on your own machine: Qwen2.5-1.5B-Instruct through llama.cpp. Pepe pays a provider for the tokens of that model. No hosted AI service is called at run time.
+- **The product itself** runs an open model on your own machine: Qwen2.5-1.5B-Instruct (the Q4_K_M GGUF build, started with `pnpm llm`) through llama.cpp. Pepe pays a provider for the tokens of that model. No hosted AI service is called at run time, and Claude is not part of the product.
+
+## In short
+
+- **The AI (Claude) did:** drafted most of the Rust and TypeScript code and their tests, ran adversarial reviews, drafted the docs, built the chosen design, and scripted the demo video and its synthetic narration.
+- **Edgar did:** set the scope and the rules channel-guard enforces, chose what to reuse, ran every flow on testnet, decided each security fix, picked the design, approved or threw away each video take, and decides what is published.
 
 ## What the AI did, by area
 
-| Area | What the AI produced | What the author did |
+| Area | What the AI produced | What Edgar (the author) did |
 |---|---|---|
 | Soroban contracts (`contracts/channel-guard`, the account constructor) | Most of the Rust code and its tests | Defined the rules, chose to reuse the OpenZeppelin smart account and the one-way channel, reviewed each rule against the attacks |
 | TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 259 TypeScript tests | Set the scope, ran every flow on testnet, decided what ships |
