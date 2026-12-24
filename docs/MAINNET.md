@@ -1,0 +1,51 @@
+# Path to mainnet and adoption
+
+**Today:** testnet only, with Circle's testnet USDC. Not audited. No paying customers: every run in this repo was ours. We will not put real money in it before an audit. No dates: a step is done when it is done. The summary is the 2-minute read; detail follows.
+
+## Summary
+
+| # | Step | Status today |
+|---|---|---|
+| 1 | Audit of channel-guard and pepe-account | not started |
+| 2 | Close the known v6 gap in a new guard | two fixes designed, none built |
+| 3 | Mainnet USDC | asset and contract identified; deploy scripts are testnet only |
+| 4 | Channel factory behind a multisig, or code pinned in the guard | not started |
+| 5 | A keeper that calls `keep_alive` | the command exists; nothing runs it on a schedule |
+| 6 | A rolling budget window instead of the UTC day | not started |
+| 7 | A verified Stellar Registry name | unverified name published on testnet |
+| 8 | A proposal upstream to OpenZeppelin | not opened |
+| 9 | Pilots through the OpenAI-style gateway | gateway tested on testnet with the OpenAI SDK; no pilot partner |
+| 10 | More providers | [provider guide](SELL-PER-TOKEN.md) written; price fixed in code |
+
+## The steps
+
+**1. An audit.** Scope, smallest first:
+
+- **channel-guard's auth paths** (`contracts/channel-guard/src/guard.rs`): `enforce` and the calls it admits (`factory.open`, `channel.__constructor`, `channel.top_up`, `close_start`, `refund`, the deposit transfer, a direct payment to a merchant), the owner-only setters, `install` and `uninstall`.
+- **`assert_settled`** and the call to it at the end of pepe-account's `__check_auth` (`contracts/pepe-account/src/contract.rs`).
+- **Address prediction**: `channel_address` must give the address the factory really deploys, and a salt can be used only once (`#4113`).
+- **The known v6 gap**: a hidden `open` or `top_up` that carries its own deposit transfer is accepted. It moves no money, but it charges the daily budget. A hidden `open` publishes `channel_approved` for a channel that is never created; a hidden `top_up` publishes `top_up_approved`. Three tests pin it (`known_gap_*` in `contracts/channel-guard/src/test.rs`).
+- **pepe-account**: the agent key can never sit in an owner rule (`#4200`), and the agent's rule can never authorize `upgrade`.
+- **Storage lifetimes**: what happens when an entry is archived and later restored.
+
+**2. Close the v6 gap.** Two candidate fixes, neither built: charge the budget only when the deposit transfer really runs, or have pepe-account refuse a guarded signature whose root call is not `factory.open` or `channel.top_up`. channel-guard cannot be upgraded, so a fix is a new contract the owner attaches, with the same tests and attacks as v6.
+
+**3. Mainnet USDC.** Circle's USDC on mainnet is `USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN` (home domain `circle.com`), Stellar Asset Contract `CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75`. Read from Horizon mainnet on 2026-12-24: `curl "https://horizon.stellar.org/assets?asset_code=USDC&asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"`. The guard takes the token at install or through `set_terms`. Both USDCs have 7 decimals, so limits keep their meaning. The TypeScript side reads `deployments/<network>.json` (`LEASH_NETWORK`), but `scripts/deploy-testnet.sh` and `src/owner/approve-provider.ts` are testnet only (friendbot, the testnet DEX swap and the testnet USDC issuer are written into them).
+
+**4. Factory admin.** Today the channel factory's admin is the deployer's key, and it can change the code of future channels. On mainnet the admin should be a multisig, or a new guard should pin the channel code (a `channel_wasm_hash` checked at `open`). Our provider already refuses any channel whose code it does not know (`refusal` in `src/provider/provider.ts`).
+
+**5. A keeper for `keep_alive`.** In `guard.rs`, owner settings live 90 days and are renewed below 30 (`SETTINGS_TTL_*`); channel records and day counters live 30 days and are renewed below 7 (`RECORD_TTL_*`). `open` and `top_up` renew records and day counters; channel operations and owner setters renew settings. Direct payments renew nothing, so they add no rent to an x402 payment. An agent that only pays merchants needs someone to call `keep_alive`; it needs only a fee payer, no owner signature: `stellar contract invoke --id <guard> --source <any funded key> --network testnet -- keep_alive --smart_account <account> --context_rule_id <rule>` (here: `pnpm run owner keep-alive`). A weekly job with a throwaway fee payer is enough; none runs yet. Contract instances and wasm code expire too: `pnpm verify-live` fails below 10 days left; `stellar contract extend` renews them.
+
+**6. A rolling budget window.** The budget is a UTC calendar day (`today()` is `timestamp / 86400`), so up to twice the daily limit can leave around midnight UTC. A rolling 24-hour window (for example 24 hourly buckets) closes this, at more storage per charge, in a new guard version.
+
+**7. A verified Registry name.** channel-guard v6 is published on testnet as `unverified/channel-guard` 0.6.0 ([publish tx `9afbbf6f…`](https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392)); `stellar-registry fetch-hash unverified/channel-guard --network testnet` returns the deployed hash `34140a6b…`. A verified name needs approval from the registry's governance. We have not asked; we would ask for the audited version.
+
+**8. Upstream to OpenZeppelin.** OpenZeppelin's `spending_limit` caps the amount, and `recipient_guard` (#1008, pre-release v0.9.0-rc.1) allows known addresses. Neither covers a recipient that does not exist yet, such as a payment channel. We plan a discussion in OpenZeppelin/stellar-contracts on guarding a predicted contract address, and a settle check (`assert_settled`) run after the policies. Not opened yet.
+
+**9. Pilots through the gateway.** `pnpm gateway` lets an app that uses the OpenAI SDK pay per token by changing its base URL. It was tested with the official OpenAI SDK on testnet on 2026-12-16 (README, "Use it in your own app"). First pilots: apps and agent frameworks that already accept an OpenAI-compatible base URL. No framework beyond the OpenAI SDK has been tested, and there is no pilot partner yet.
+
+**10. More providers.** [SELL-PER-TOKEN.md](SELL-PER-TOKEN.md) shows how to run the provider in front of any OpenAI-style model server. Open gaps: the price per token is a constant, not a setting, and our provider does not accept MPP credentials.
+
+## Note for indexers: confirm `channel_approved`
+
+Because of the known v6 gap (step 1), channel-guard can publish `channel_approved` for a channel that is never created: a hidden `open` with its own deposit charges the budget and publishes the event inside `__check_auth`, but the transaction never makes those calls. So `channel_approved` alone does not prove that a channel exists or that money moved. Before trusting it, check that a contract instance exists at the event's `channel` address with the expected channel code, and that the same transaction has the channel's own `open` event and the token's `transfer` to that address. For `top_up_approved`, check the token's `transfer` to the channel in the same transaction.

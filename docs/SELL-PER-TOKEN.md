@@ -1,0 +1,60 @@
+# Sell an AI model per token
+
+A guide for providers: put our provider in front of any model server that speaks the OpenAI-style `/chat/completions` API, and get paid in USDC for every output token, while it streams. Testnet only, not audited.
+
+## Summary
+
+- **You gain:** payment per output token as you stream, no accounts or invoices, and you cash the channel when you want.
+- **Price:** 0.0001 USDC per output token (`LIST_PRICE`), fixed in code. Prompts are not paid.
+- **Unpaid output:** at most about 32 tokens per channel (`CREDIT_TOKENS`).
+- **Main risk:** input tokens are free, so front a local or cheap model, not a paid API billed per input token.
+- **Cash out:** `POST /close` from your own machine at any time; the watcher also cashes for you when the agent starts a close.
+
+## What you get
+
+- **Paid while you stream.** The agent signs an off-chain voucher for every batch of tokens. Your provider checks it locally (ed25519, no blockchain call) and keeps the best one.
+- **No accounts.** The agent first locks USDC in a payment channel to your address. Your provider checks it on-chain before serving: known channel code, pays you, in USDC, not closing, refund wait of at least 6 ledgers (`refusal`, `MIN_REFUND_WAIT` in `src/provider/provider.ts`).
+- **One transaction to cash.** The best voucher pays you everything it covers, and the rest of the deposit goes back to the agent. Recorded closes by the provider cost 28,752 to 87,312 stroops (0.003 to 0.009 XLM, [COSTS.md](COSTS.md)). On testnet our provider cashed 0.0031 USDC for 31 tokens this way, for 63,618 stroops ([`1ef18c39…`](https://stellar.expert/explorer/testnet/tx/1ef18c39c38ffb09a3f2c736e5f56444952d49c4f0feef8c7edcf5d64f8cdf32)).
+
+## What you risk
+
+- **Input tokens are not paid.** Any agent may send up to 20,000 characters of prompt on every request (`MAX_PROMPT_CHARS` in `src/lib/protocol.ts`, for every connection), about 4,000 tokens by the 5-characters rule, and ask for one paid output token (0.0001 USDC). The only limits are the rate limits: 120 new connections a minute and 8 open at once per address (`src/provider/listen.ts`). In front of a model that bills you per input token, your loss is not bounded. Use a local or cheap model, or lower the prompt limit in your copy.
+- **About 32 unpaid output tokens per channel.** The provider streams at most `CREDIT_TOKENS = 32` tokens ahead of payment (`src/provider/provider.ts`), then waits up to 5 seconds for a voucher and ends the answer if none arrives. The window belongs to the channel, so reconnecting does not refill it. That is 0.0032 USDC. Exception: one model batch bigger than the window is still sent, once everything before it is paid.
+- **Tokens are estimated.** Both sides count 5 characters of delivered text as one token, so they agree. Your upstream's count can differ.
+- **The price is fixed in code.** `PRICE_PER_TOKEN = LIST_PRICE`. Pepe refuses a provider that asks more than its maximum, which is also `LIST_PRICE` by default.
+- **Stay online during a close.** If the agent starts a close alone, you have its refund wait (Pepe uses 12 ledgers, about a minute) to cash your best voucher. After that the agent can take the whole balance back.
+
+## How to cash, and when
+
+- **Any time:** from the provider's own machine, `curl -s http://127.0.0.1:8787/channels` lists each channel with `paid` and `deposited` in base units (10,000,000 = 1 USDC). `curl -s -X POST "http://127.0.0.1:8787/close?channel=C..."` cashes the best voucher on-chain and prints the transaction. It closes the channel; the agent opens a new one next time. Only this machine may call these two routes (`src/provider/listen.ts`).
+- **Automatically:** every 5 seconds the watcher reads each channel it holds a voucher for. When it sees the agent's `close_start`, it cashes the best voucher before the wait ends (`watch` and `shouldCash` in `src/provider/provider.ts`).
+- **Keep the voucher file.** The best vouchers are saved in `data/provider-vouchers*.json` (or `$LEASH_DATA_DIR`). If it is lost, Pepe sends its best voucher again at the start of its next request on that channel. If the agent never comes back, that voucher is gone.
+
+You pay the close fee in XLM from the provider's account, which also needs a USDC trustline.
+
+## Configuration
+
+| Variable | Default | What it does |
+|---|---|---|
+| `LLM_BASE_URL` | a model server on this machine (`http://127.0.0.1:8080/v1` for llama.cpp, then `http://127.0.0.1:11434/v1` for Ollama), else a labeled mock | the OpenAI-style server to stream from. When `LLM_MODEL` is not set and nothing answers here, the provider stops at start. With `LLM_MODEL` set, a wrong URL only shows at the first request |
+| `LLM_MODEL` | the first model the server lists | the model name sent upstream |
+| `LLM_API_KEY` | none | sent as a bearer token, only to `LLM_BASE_URL` |
+| `LEASH_LLM=mock` | off | always use the labeled mock |
+| `PROVIDER_SECRET` | from `.env.testnet.provider` | the provider's Stellar secret key. The file wins over the environment |
+| `PORT`, `HOST` | `8787`, `127.0.0.1` | where agents connect. `HOST=0.0.0.0` lets agents on other machines reach it |
+
+Read in `pickLlm` (`src/lib/llm.ts`) and `src/provider/server.ts`. The provider also reads `deployments/testnet.json` for the channel code it accepts, the USDC contract and the RPC.
+
+## Quick start (testnet, your own copy)
+
+An agent pays you only if its owner approved your address in its channel-guard. The quickest way to see it all is your own copy, where you are both owner and provider.
+
+1. **Deploy your copy.** `git clone https://github.com/ALFA117/leash-orbit-mou && cd leash-orbit-mou && ./scripts/run.sh`. The first run deploys the contracts and writes `.env.testnet.provider` with your provider's key (funded, with a USDC trustline), then starts the demo on port 8787: stop it with Ctrl-C. It needs the Stellar CLI and Rust; `run.sh` lists anything missing with the command that installs it.
+2. **Choose the model.** `export LLM_BASE_URL=https://your-upstream.example/v1 LLM_MODEL=your-model LLM_API_KEY=...` and check it answers: `curl -s -H "Authorization: Bearer $LLM_API_KEY" $LLM_BASE_URL/models`. Or `export LEASH_LLM=mock` to try without a model.
+3. **Start the provider.** `pnpm provider`. It prints `provider G... on ws://127.0.0.1:8787  model: ...`.
+4. **Let Pepe pay you.** In a second terminal: `pnpm agent "What is a payment channel?"`. Pepe opens a channel to your provider through channel-guard and signs a voucher per batch; the provider prints `voucher +N tok  total ... USDC`.
+5. **Cash out.** `curl -s http://127.0.0.1:8787/channels`, then `curl -s -X POST "http://127.0.0.1:8787/close?channel=C..."` with the channel it lists.
+
+To be paid by someone else's agent: create a testnet key with XLM and a USDC trustline, and ask that agent's owner to approve your address (`set_providers`; in this repo `pnpm approve-provider G...` or `pnpm run owner approve G...`). Today Pepe's CLI and gateway pay the provider named `provider` in `deployments/testnet.json`, and the demo page also pays `provider2`.
+
+**How these steps were checked.** Steps 1 and 4 run in CI: [`fresh-deploy.yml`](../.github/workflows/fresh-deploy.yml) runs `./scripts/run.sh` on a clean runner with `LEASH_LLM=mock`, then `pnpm agent` against the provider inside the demo; its run on 2026-12-24 passed ([run 51651404115](https://github.com/ALFA117/leash-orbit-mou/actions/runs/51651404115)). Steps 3 (`pnpm provider` on its own) and 5 (`/close` by curl) were not run for this page. They were read from the code and are covered by tests: `test/llm.test.ts` (a local model found alone, the labeled mock, a wrong `LLM_BASE_URL` without `LLM_MODEL` is an error), `test/provider.test.ts` (the credit window, cashing with the last voucher, the watcher during a refund wait, channels refused) and `test/provider-server.test.ts` (only this machine may list or close channels).

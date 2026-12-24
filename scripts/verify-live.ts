@@ -26,6 +26,8 @@ const DOCS = [
   "docs/OPERATIONS.md",
   "docs/DESIGN.md",
   "docs/FIXES.md",
+  "docs/MAINNET.md",
+  "docs/SELL-PER-TOKEN.md",
   "web/proof.json",
 ];
 
