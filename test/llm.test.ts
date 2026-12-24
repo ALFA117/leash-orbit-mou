@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { pickLlm } from "../src/lib/llm.ts";
+import { askedText, MockLlm, pickLlm } from "../src/lib/llm.ts";
+import type { ChatMessage } from "../src/lib/protocol.ts";
 
 async function modelServer(events: unknown[], run: (url: string, seen: { auth?: string; body?: Record<string, unknown> }) => Promise<void>) {
   const seen: { auth?: string; body?: Record<string, unknown> } = {};
@@ -57,4 +58,27 @@ test("a local model is found alone; with none, the labeled mock answers; a wrong
   const dead = "http://127.0.0.1:9/v1";
   assert.match((await pickLlm({}, [dead])).name, /^mock/);
   await assert.rejects(pickLlm({ LLM_BASE_URL: dead }), /no model at/);
+});
+
+const collect = async (llm: { stream: MockLlm["stream"] }, prompt: Parameters<MockLlm["stream"]>[0]) => {
+  let text = "";
+  const r = await llm.stream(prompt, 30, async (c) => void (text += c.text), new AbortController().signal);
+  return { text, r };
+};
+
+test("the mock quotes the last user message of a conversation, never '[object Object]'", async () => {
+  const chat: ChatMessage[] = [
+    { role: "system", content: "Be brief." },
+    { role: "user", content: "first question" },
+    { role: "assistant", content: "first answer" },
+    { role: "user", content: "What is a payment channel?" },
+  ];
+  const { text } = await collect(new MockLlm(), chat);
+  assert.doesNotMatch(text, /object Object/);
+  assert.match(text, /You asked: "What is a payment channel\?"/);
+  assert.match((await collect(new MockLlm(), "plain question")).text, /You asked: "plain question"/);
+  // OpenAI-style content parts, if one ever gets this far, give their text.
+  const parts = [{ role: "user", content: [{ type: "text", text: "part one" }, { type: "text", text: "part two" }] }] as unknown as ChatMessage[];
+  assert.equal(askedText(parts), "part one\npart two");
+  assert.equal(askedText([{ role: "system", content: "no question" }]), "");
 });

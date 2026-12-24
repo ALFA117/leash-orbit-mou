@@ -107,7 +107,7 @@ export class MockLlm implements Llm {
   async stream(prompt: Prompt, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult> {
     const text =
       `[MOCK LLM: run \`pnpm llm\` for real model output] ` +
-      `You asked: "${prompt.slice(0, 120)}". ` +
+      `You asked: "${askedText(prompt).slice(0, 120)}". ` +
       "Leash Orbit Mou lets an AI agent pay for every token it receives through a one-way payment channel on Stellar. " +
       "Each token is matched by an off-chain voucher signed with the channel's commitment key, so a thousand tokens cost " +
       "two on-chain transactions instead of a thousand. The agent's smart account can only open channels with approved " +
@@ -122,6 +122,21 @@ export class MockLlm implements Llm {
     }
     return { outputTokens: estimateTokens(sent), model: "mock" };
   }
+}
+
+/**
+ * The question in a prompt: the text itself, or the last user message of a conversation.
+ * Content may also come as OpenAI-style parts ({type:"text", text}); their text is joined.
+ */
+export function askedText(prompt: Prompt): string {
+  if (typeof prompt === "string") return prompt;
+  const content: unknown = prompt.filter((m) => m.role === "user").at(-1)?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((p: unknown) => (p && typeof p === "object" && typeof (p as { text?: unknown }).text === "string" ? (p as { text: string }).text : ""))
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Measured with Qwen2.5 on English and Spanish answers: 4.8 characters per token on average. */
