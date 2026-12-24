@@ -1,6 +1,6 @@
 > **Original plan, written in Spanish on 13 December 2026 before the submission period, kept as a record.** The [README](../README.md) is the current description in English; some details below changed during the build.
 >
-> **About 13 December.** The day plan below says no project code would be written that day. In fact, 13 commits were written that night, from `e122043` (22:39) to `3de1e6c` (23:43, UTC-6): channel-guard v1, the vendored channel and smart account, the TypeScript client, the attack suite and the first landing. They are pre-period work, listed in [CHANGELOG.md](../CHANGELOG.md#before-the-submission-period). The work done in the period is [everything after `3de1e6c`](https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main).
+> **About 13 December.** The day plan below says no project code would be written that day. In fact, project code was written on 13 December and committed that night in 13 commits, between 22:39 (`e122043`) and 23:43 (`3de1e6c`, UTC-6). Git records only when a commit was made, not how long the code took. Those commits hold channel-guard v1, the vendored channel and smart account, the TypeScript client, the attack suite and the first landing. They are pre-period work, listed in [CHANGELOG.md](../CHANGELOG.md#before-the-submission-period). The work done in the period is [everything after `3de1e6c`](https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main).
 
 # Leash Orbit Mou — plan del proyecto
 

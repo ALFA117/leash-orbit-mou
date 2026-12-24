@@ -19,7 +19,7 @@ The most valuable reports break one of the rules channel-guard enforces:
 - Pepe spends more than the daily budget, in total or for one provider.
 - Pepe moves money outside a payment channel, other than a direct payment to an approved merchant up to `max_payment`.
 - Pepe locks money for longer than the refund window.
-- Pepe opens or funds a channel while frozen, or with a voucher key the owner did not pin.
+- Pepe opens or funds a channel, or pays anyone, while frozen; or opens or funds a channel with a voucher key the owner did not pin.
 - The owner loses control (freeze, limits, providers, merchants).
 
 Also in scope: a provider cashing more than Pepe signed, Pepe losing money when a provider vanishes, and the gateway or demo server accepting requests from other sites.
