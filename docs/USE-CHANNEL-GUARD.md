@@ -133,6 +133,8 @@ Every event has the topics `[name, smart_account, context_rule_id]`.
 
 `channel_approved` and `top_up_approved` mean the budget was charged. The money moves in the same transaction, as the token's `transfer` event and the channel's own `open` event. A direct payment publishes no guard event at all: the token's `transfer` event is the only one, which is what x402 facilitators expect.
 
+**Indexers: confirm `channel_approved` before trusting it.** On v6 a hidden `open` that carries its own deposit publishes `channel_approved` for a channel that is never created (a known gap, see [MAINNET.md](MAINNET.md#note-for-indexers-confirm-channel_approved)). Check that the channel contract exists at that address and that the same transaction has the channel's `open` event and the token's `transfer`.
+
 ## 7. Recover money parked at a channel address
 
 Only possible on a wallet that does not call `assert_settled`, or for a rule it does not make the call for (section 2). If an approved channel was never deployed but received a transfer, its address holds money that nobody can move yet. The owner gets it back with the channel's salt, from `channel_info` or the `channel_approved` event:
