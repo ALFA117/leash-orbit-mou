@@ -1,9 +1,9 @@
 /** Offline tests: no network. Config, records, guard codes, the leash file and the smart-account signature. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { Address, Asset, Keypair, Networks, StrKey, hash, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
 import {
   COMMITTED_RESULT_FILE,
@@ -12,6 +12,7 @@ import {
   MAX_FEE_STROOPS,
   PKG_DIR,
   PUBLIC_FACILITATOR,
+  REPO_ROOT,
   USDC_CODE,
   USDC_ISSUER,
   USDC_SAC,
@@ -112,6 +113,23 @@ test("leash file: agent key from JSON or KEY=value, validated fields, v5 default
   assert.equal(v5.account, ACCOUNT);
   assert.equal(v5.guard, GUARD);
   assert.deepEqual(v5.expect, { outcome: "refused", code: 4110, name: "UnexpectedTransfer" });
+});
+
+// A committed leash that reads a committed key file (deployments/*.json) must sign for the
+// account it names. A redeploy that rewrites the key file would otherwise break the live tests only.
+test("leash files: a committed key file names the same account and agent key as the leash", () => {
+  const dir = join(PKG_DIR, "leash");
+  let checked = 0;
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+    const cfg = JSON.parse(readFileSync(join(dir, name), "utf8")) as { account: string; agentKeyFile: string };
+    const keyFile = resolve(dir, cfg.agentKeyFile);
+    if (!keyFile.startsWith(join(REPO_ROOT, "deployments") + sep)) continue;
+    const dep = JSON.parse(readFileSync(keyFile, "utf8")) as { pepeAccount: string; agentPublicKey: string };
+    assert.equal(dep.pepeAccount, cfg.account, `${name}: ${cfg.agentKeyFile} is for ${dep.pepeAccount}`);
+    assert.equal(loadLeash(join(dir, name)).agentPublicHex, dep.agentPublicKey, `${name}: agent key`);
+    checked++;
+  }
+  assert.ok(checked >= 1, "the v5 leash reads deployments/public-pepe.v5.json");
 });
 
 function field(name: string, val: xdr.ScVal) {

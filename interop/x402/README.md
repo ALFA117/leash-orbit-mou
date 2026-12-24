@@ -89,7 +89,7 @@ setting. A G-account transfer stays at about a quarter of that ceiling.
 ## The leashed payer: refused today by channel-guard v5
 
 `pnpm pay-leashed` makes public Pepe pay this seller. Public Pepe
-(`CAUV3XJB…SJX4`, rule 1, `deployments/public-pepe.json`) is a smart account
+(`CAUV3XJB…SJX4`, rule 1, `deployments/public-pepe.v5.json`) is a smart account
 whose agent key is published on purpose. Result of the 2026-12-22 04:24 UTC run:
 
 1. **x402 flow** (`@x402/fetch` with the leashed signer). The client stops before

@@ -4,7 +4,7 @@
   "ruleId": 1,
   "guard": "CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG",
   "verifier": "CAXSOQDWO3QIIFZQP5PO5MAPAG2UMIP3XZAGC664JRRLV5BSV6MHJA5W",
-  "agentKeyFile": "../../../deployments/public-pepe.json",
+  "agentKeyFile": "../../../deployments/public-pepe.v5.json",
   "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
   "expect": { "outcome": "refused", "code": 4110, "name": "UnexpectedTransfer" }
 }
