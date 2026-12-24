@@ -4,7 +4,9 @@
 # It checks every prerequisite first and lists everything missing at once, each with the
 # command that installs it. Node 22.12+ and pnpm are always needed (without pnpm, the
 # version package.json pins runs through npx). Only the first run deploys contracts, so
-# only it needs the Stellar CLI 30+, Rust with the wasm32v1-none target, and curl.
+# only it needs the Stellar CLI 30+ and curl. It deploys the contract code already on testnet
+# (by wasm hash), so it needs no Rust. LEASH_BUILD=1 builds the contracts from source first,
+# which also needs Rust with the wasm32v1-none target.
 # The first deploy approves a new merchant (lom-merchant, 0.1 USDC per payment at most), so all 11
 # attacks and the control payment run; MERCHANTS=none ./scripts/run.sh deploys without one.
 # It does not start a model: for real answers, run `pnpm llm` in another terminal first;
@@ -42,7 +44,7 @@ else
   missing "pnpm: npm install -g $PNPM_PIN (or see https://pnpm.io/installation)"
 fi
 
-# Only a first run deploys contracts, so only it needs the Stellar CLI, Rust and curl.
+# Only a first run deploys contracts, so only it needs the Stellar CLI and curl (and Rust with LEASH_BUILD=1).
 DEPLOY=no
 [ -f .env.testnet ] || DEPLOY=yes
 if [ "$DEPLOY" = yes ]; then
@@ -59,7 +61,9 @@ if [ "$DEPLOY" = yes ]; then
     STELLAR_V=$(stellar --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
     at_least "${STELLAR_V:-0}" 30.0.0 || missing "Stellar CLI 30 or newer (found ${STELLAR_V:-an unknown version}): $GET_STELLAR"
   fi
-  if ! has cargo; then
+  if [ "${LEASH_BUILD:-}" != 1 ]; then
+    : # the contract code is already on testnet: no Rust needed
+  elif ! has cargo; then
     missing "Rust: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   (then open a new terminal)"
   elif ! has rustup; then
     missing "rustup, to add the wasm32v1-none target to your Rust: https://rustup.rs"
@@ -74,7 +78,7 @@ fi
 
 if [ -n "$MISSING" ]; then
   printf 'Missing, so nothing was installed or deployed:\n%s' "$MISSING" >&2
-  [ "$DEPLOY" = yes ] && echo "(The Stellar CLI, Rust and curl are needed once, for the first run, which deploys your own contracts to testnet.)" >&2
+  [ "$DEPLOY" = yes ] && echo "(The Stellar CLI and curl are needed once, for the first run, which deploys your own contracts to testnet. Rust only with LEASH_BUILD=1.)" >&2
   exit 1
 fi
 export PNPM
@@ -90,7 +94,11 @@ fi
 
 if [ "$DEPLOY" = yes ]; then
   echo "No local keys yet: deploying your own contracts to testnet."
-  echo "Takes a few minutes; the first Rust build of the contracts adds a few more."
+  if [ "${LEASH_BUILD:-}" = 1 ]; then
+    echo "LEASH_BUILD=1: builds the contracts from source first; the first Rust build takes a few minutes."
+  else
+    echo "Uses the contract code already on testnet (LEASH_BUILD=1 builds it from source instead). Takes a few minutes."
+  fi
   echo "This replaces deployments/testnet.json with your deployment; git restore it to see ours."
   ./scripts/deploy-testnet.sh
 fi

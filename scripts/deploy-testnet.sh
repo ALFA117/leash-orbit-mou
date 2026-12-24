@@ -2,8 +2,10 @@
 # Deploys Leash Orbit Mou to Stellar testnet and writes deployments/testnet.json
 # (public IDs) and one local secrets file per role (.env.testnet, .vouchers, .owner, .provider; gitignored).
 #
-# Needs: stellar CLI >= 30, Rust with wasm32v1-none, node >= 22.12, curl, and the npm packages
-# (`pnpm install`; ./scripts/run.sh checks all of this and installs the packages first).
+# Needs: stellar CLI >= 30, node >= 22.12, curl, and the npm packages (`pnpm install`; ./scripts/run.sh checks
+# all of this and installs the packages first). By default it deploys the contract code already installed on
+# testnet, by wasm hash: no Rust and no build. LEASH_BUILD=1 builds the 5 contracts from source first
+# (`stellar contract build --locked`, needs Rust with wasm32v1-none) and deploys what it built.
 # Identities are reused if they exist; any whose testnet account does not exist yet is funded by
 # friendbot. Contracts and signer keys are new every run. Each transaction is printed with its link.
 set -euo pipefail
@@ -21,6 +23,62 @@ fi
 [ -x node_modules/.bin/tsx ] || { echo "npm packages missing: run  $PNPM install --frozen-lockfile  first (./scripts/run.sh does it)"; exit 1; }
 RPC_OK=$(stellar network ls | grep -c "^testnet$" || true)
 [ "$RPC_OK" = "1" ] || { echo "stellar CLI has no 'testnet' network"; exit 1; }
+
+# The 5 contracts as installed on testnet. They are the bytes `stellar contract build --locked` gives at this
+# commit (README.md "Same bytes as the source", contracts/testdata/README.md); channel is channelWasmHash in
+# deployments/testnet.json. `stellar contract fetch --wasm-hash <hash> --network testnet` returns each one.
+WASM_NAMES="channel channel_factory ed25519_verifier channel_guard pepe_account"
+pinned_hash() {
+  case $1 in
+    channel) echo 0fe19fcaa38ceeab17be98e61a676dfe62b71edfdec09fb2aa628b4fc8124f45 ;;
+    channel_factory) echo 2d2e7c4a662f3fb561c9c4e0a5a95b52ca6b659355aa985155ec793baad0007c ;;
+    ed25519_verifier) echo e52f9ec4ab5ba4960a6a22f9e3506e1f0e08dc8e289fba54ce43c5812e1b5d29 ;;
+    channel_guard) echo 34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f ;;
+    pepe_account) echo bab30437422313381f710233d6f901a24f8c54a82a8e3552613164ba450098ef ;;
+  esac
+}
+# code_ledgers_left <hash>: ledgers until that installed code expires (its TTL), or "none" if testnet does not
+# have it live (never uploaded, or archived). Fails if Soroban RPC does not answer.
+code_ledgers_left() {
+  stellar ledger entry fetch contract-code --wasm-hash "$1" --network $NET 2>/dev/null | node -e '
+    let s = "";
+    process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      try {
+        const r = JSON.parse(s);
+        const e = r.entries?.[0];
+        const left = e ? e.liveUntilLedgerSeq - r.latestLedger : -1;
+        console.log(left > 0 ? String(left) : "none");
+      } catch { process.exit(1); }
+    });'
+}
+
+# Build or not. Without LEASH_BUILD=1, every code entry must be live on testnet for at least another hour
+# (720 ledgers), or the deploy builds from source instead. The deploy extends each one to 60 days at the end.
+if [ "${LEASH_BUILD:-}" = 1 ]; then
+  BUILD=yes
+else
+  BUILD=no
+  echo "contract code already on testnet (ledgers left before it expires; about 17280 a day):"
+  for w in $WASM_NAMES; do
+    h=$(pinned_hash "$w")
+    left=""
+    for try in 1 2 3; do left=$(code_ledgers_left "$h") && break; left=""; sleep $((try * 2)); done
+    [ -n "$left" ] || { echo "Soroban RPC testnet did not answer for $w ($h). Try again in a minute. Nothing was deployed." >&2; exit 1; }
+    echo "  $w ${h:0:8}… $left"
+    if [ "$left" = none ] || [ "$left" -lt 720 ]; then
+      echo "  $w ${h:0:8}… is not live on testnet (or expires within an hour): building from source instead" >&2
+      BUILD=yes
+    fi
+  done
+fi
+if [ "$BUILD" = yes ]; then
+  # Check the toolchain now, before any transaction is sent.
+  command -v cargo >/dev/null || { echo "Building the contracts needs Rust: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh (then open a new terminal). Nothing was deployed." >&2; exit 1; }
+  if command -v rustup >/dev/null && ! rustup target list --installed 2>/dev/null | grep -qx wasm32v1-none; then
+    echo "Building the contracts needs the wasm32v1-none target: rustup target add wasm32v1-none. Nothing was deployed." >&2
+    exit 1
+  fi
+fi
 
 # Circle's testnet USDC
 USDC_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
@@ -172,23 +230,40 @@ echo "funder USDC balance: $FUNDER_USDC (base units, 7 decimals)"
   exit 1
 }
 
-say "Build"
 W=target/wasm32v1-none/release
-# cargo prints about 200 lines (one per exported function): shown only with VERBOSE=1 or on failure.
-if [ "${VERBOSE:-}" = 1 ]; then
-  stellar contract build --locked
-else
-  echo "building the contracts (the first build takes a few minutes; VERBOSE=1 shows cargo's output)"
-  quiet stellar contract build --locked >/dev/null
+sha256() { node -e 'const c=require("crypto");console.log(c.createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$1"; }
+if [ "$BUILD" = yes ]; then
+  say "Build"
+  # cargo prints about 200 lines (one per exported function): shown only with VERBOSE=1 or on failure.
+  if [ "${VERBOSE:-}" = 1 ]; then
+    stellar contract build --locked
+  else
+    echo "building the contracts (the first build takes a few minutes; VERBOSE=1 shows cargo's output)"
+    quiet stellar contract build --locked >/dev/null
+  fi
+  echo "built $(ls $W/*.wasm | wc -l | tr -d ' ') contracts; each next to the code already on testnet:"
+  for w in $WASM_NAMES; do
+    b=$(sha256 "$W/$w.wasm")
+    if [ "$b" = "$(pinned_hash "$w")" ]; then echo "  $w ${b:0:8}… same bytes"; else echo "  $w ${b:0:8}… differs from testnet's $(pinned_hash "$w" | cut -c1-8)…: this deploy uses what you built"; fi
+  done
 fi
-echo "built $(ls $W/*.wasm | wc -l | tr -d ' ') contracts; channel-guard wasm $(node -e 'const c=require("crypto");console.log(c.createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex").slice(0,8))' $W/channel_guard.wasm)…"
+# code_args <name>: the deploy arguments for a contract, the built file or the hash already on testnet, in CODE.
+code_args() { if [ "$BUILD" = yes ]; then CODE=(--wasm "$W/$1.wasm"); else CODE=(--wasm-hash "$(pinned_hash "$1")"); fi; }
 
-say "Upload channel wasm, deploy factory, verifier, channel-guard"
-CHANNEL_HASH=$(send "upload channel wasm" stellar contract upload --wasm $W/channel.wasm --source lom-deployer --network $NET)
-FACTORY=$(send "deploy channel factory" stellar contract deploy --wasm $W/channel_factory.wasm --source lom-deployer --network $NET -- \
+say "Channel wasm, then deploy factory, verifier, channel-guard"
+if [ "$BUILD" = yes ]; then
+  CHANNEL_HASH=$(send "upload channel wasm" stellar contract upload --wasm $W/channel.wasm --source lom-deployer --network $NET)
+else
+  CHANNEL_HASH=$(pinned_hash channel)
+  echo "channel wasm already on testnet: nothing to upload"
+fi
+code_args channel_factory
+FACTORY=$(send "deploy channel factory" stellar contract deploy "${CODE[@]}" --source lom-deployer --network $NET -- \
   --admin "$DEPLOYER" --wasm_hash "$CHANNEL_HASH")
-VERIFIER=$(send "deploy ed25519 verifier" stellar contract deploy --wasm $W/ed25519_verifier.wasm --source lom-deployer --network $NET)
-GUARD=$(send "deploy channel-guard" stellar contract deploy --wasm $W/channel_guard.wasm --source lom-deployer --network $NET)
+code_args ed25519_verifier
+VERIFIER=$(send "deploy ed25519 verifier" stellar contract deploy "${CODE[@]}" --source lom-deployer --network $NET)
+code_args channel_guard
+GUARD=$(send "deploy channel-guard" stellar contract deploy "${CODE[@]}" --source lom-deployer --network $NET)
 echo "channel wasm $CHANNEL_HASH"; echo "factory $FACTORY"; echo "verifier $VERIFIER"; echo "guard $GUARD"
 
 say "Owner and agent ed25519 keys (External signers)"
@@ -197,7 +272,8 @@ read -r OWNER_SK OWNER_PK AGENT_SK AGENT_PK < <(node scripts/gen-keys.mjs)
 read -r VOUCHER_SK VOUCHER_PK _ _ < <(node scripts/gen-keys.mjs)
 
 say "Deploy Pepe's smart account, born with the owner rule and the leashed agent rule"
-ACCOUNT=$(send "deploy Pepe's smart account" stellar contract deploy --wasm $W/pepe_account.wasm --source lom-deployer --network $NET -- \
+code_args pepe_account
+ACCOUNT=$(send "deploy Pepe's smart account" stellar contract deploy "${CODE[@]}" --source lom-deployer --network $NET -- \
   --owners "[{\"External\":[\"$VERIFIER\",\"$OWNER_PK\"]}]" \
   --agent "{\"External\":[\"$VERIFIER\",\"$AGENT_PK\"]}" \
   --guard "$GUARD" \
@@ -218,9 +294,10 @@ for c in "$FACTORY" "$VERIFIER" "$GUARD" "$ACCOUNT"; do
   send "extend contract ${c:0:8}…" stellar contract extend --id "$c" --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
     echo "  not extended; later run  stellar contract extend --id $c --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
 done
-for w in channel channel_factory ed25519_verifier channel_guard pepe_account; do
-  send "extend $w.wasm code" stellar contract extend --wasm $W/$w.wasm --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
-    echo "  not extended; later run  stellar contract extend --wasm $W/$w.wasm --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
+for w in $WASM_NAMES; do
+  code_args "$w"
+  send "extend $w.wasm code" stellar contract extend "${CODE[@]}" --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
+    echo "  not extended; later run  stellar contract extend ${CODE[*]} --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
 done
 
 mkdir -p deployments
