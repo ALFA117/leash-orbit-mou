@@ -509,7 +509,8 @@
     <!-- ============ both ============ -->
     <section id="attacks-s" aria-labelledby="t-atk">
       <h2 id="t-atk"><span data-static><span id="total-s">11</span> attacks. <span id="score-s">11</span> blocked.</span><span data-live>Try to break it</span></h2>
-      <p class="sub">Each one is signed with real keys.<span data-static> channel-guard refuses seven, the channel contract two (forged and replayed vouchers), and Stellar itself one (Pepe's key cannot rewrite its own rulebook). The provider cuts off the last: a reader who stops paying.</span> <a data-static href="#try">Try your own below.</a></p>
+      <p class="sub">Each one is signed with real keys.<span data-static> Grouped below by what stops it: not all of them are channel-guard.</span> <a data-static href="#try">Try your own below.</a></p>
+      <p class="note" data-static>Recorded on <b id="atk-date">23 Dec 2026</b> (UTC) against v6 (<a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">web/proof.json</a>). Blocked attacks leave no transaction: they fail in simulation, before reaching the ledger. Reproduce: <code>./scripts/run.sh &amp;&amp; pnpm attacks</code></p>
       <div class="row" data-live><button class="btn big" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all <span id="n-atk">11</span> attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
       <ul class="attacks" id="attacks"></ul>
       <div id="controls-box" hidden>
@@ -1083,7 +1084,7 @@ async function renderStatic() {
     return;
   }
   const d = p.dep, r = p.run;
-  const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   $("r-date").textContent = day(r.date + "T12:00:00Z");
   const txList = (id, txs) => ($(id).innerHTML = txs.map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join(""));
   if (p.fairClose) {
@@ -1123,7 +1124,15 @@ async function renderStatic() {
   $("s-limit").textContent = fmt(d.dailyLimit);
   const held = p.attacks.filter((a) => a.blocked).length;
   $("score-s").textContent = held; $("total-s").textContent = p.attacks.length;
-  $("attacks").innerHTML = p.attacks.map((a) => atkCard(a, "div")).join("");
+  if (p.recordedAt) $("atk-date").textContent = day(p.recordedAt);
+  // Grouped by what stops each attack, read from its recorded "by".
+  const GROUPS = [["channel-guard", "Stopped by channel-guard", "Our policy, in Pepe's smart account. The hidden open is caught through the account's assert_settled call."], ["Soroban host", "Stopped by Stellar itself", "The Soroban host refuses the call."],
+    ["channel contract", "Stopped by the channel contract", "The jar checks every voucher's signature."], ["provider", "Stopped by the provider", "Off-chain, at the 32-token credit window."]];
+  const groupOf = (a) => GROUPS.findIndex(([k]) => String(a.by ?? "").startsWith(k));
+  $("attacks").innerHTML = GROUPS.map(([, h, say], i) => {
+    const list = p.attacks.filter((a) => groupOf(a) === i);
+    return list.length ? `<li class="grp"><h3>${h}: ${list.length}</h3><p>${say}</p></li>` + list.map((a) => atkCard(a, "div")).join("") : "";
+  }).join("") + p.attacks.filter((a) => groupOf(a) < 0).map((a) => atkCard(a, "div")).join("");
   p.attacks.forEach((a) => ($("atk-" + a.id).title = a.detail));
   if (p.controls) { showControls(p.controls, "div"); p.controls.forEach((c) => ($("ctl-" + c.id).title = c.detail)); }
   $("txs").innerHTML = [...r.txs, ...r.more].map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
