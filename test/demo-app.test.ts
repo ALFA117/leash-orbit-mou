@@ -99,6 +99,17 @@ test("reclaim lists the close and refund of every channel it reclaimed", { timeo
   });
 });
 
+/** A provider that refuses an open at once with the given error, before `ready`. */
+async function refusingAtOnce(reason: string, run: (url: string) => Promise<void>) {
+  const wss = new WebSocketServer({ port: 0 });
+  wss.on("connection", (ws) => ws.on("message", () => ws.send(JSON.stringify({ type: "error", reason } satisfies ProviderMsg))));
+  try {
+    await run(`ws://localhost:${(wss.address() as AddressInfo).port}`);
+  } finally {
+    wss.close();
+  }
+}
+
 /** A provider that answers an open with `ready` and then the given error. */
 async function refusing(reason: string, run: (url: string) => Promise<void>) {
   const wss = new WebSocketServer({ port: 0 });
@@ -130,6 +141,14 @@ test("stop-paying: a provider that refuses for another reason (channel in use) m
     const r = await atk.run(a, { channel: "CCHAN", providerUrl });
     assert.equal(r.blocked, true);
     assert.equal(r.notRun, undefined);
+  });
+  // A second run on the same channel: the credit window is still used, so nothing streams.
+  await refusingAtOnce("32 tokens are still unpaid on this channel", async (providerUrl) => {
+    const r = await atk.run(a, { channel: "CCHAN", providerUrl });
+    assert.equal(r.blocked, true);
+    assert.equal(r.unpaid, "0");
+    assert.match(r.detail, /already had 32 unpaid tokens from an earlier stream .*, so the provider refused at once/);
+    assert.doesNotMatch(r.detail, /Pepe got 0 unpaid tokens/);
   });
   const skipped = await atk.run(a, {});
   assert.equal(skipped.notRun, true);

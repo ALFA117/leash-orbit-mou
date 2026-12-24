@@ -274,7 +274,11 @@ export const ATTACKS: AttackDef[] = [
           // Any other error (busy, channel closing) proves nothing about the cut-off.
           const cut = /payment stopped|still unpaid/.test(m.reason);
           const unpaid = (BigInt(tokens) * price).toString();
-          const detail = `${m.reason}; Pepe got ${tokens} unpaid tokens`;
+          // Refused before any token: an earlier stream (often a previous run of this attack) used the credit window.
+          const before = tokens === 0 ? m.reason.match(/^(\d+) tokens are still unpaid/)?.[1] : undefined;
+          const detail = before
+            ? `the channel already had ${before} unpaid tokens from an earlier stream (such as a previous run of this attack), so the provider refused at once and sent nothing; Pepe's next paid answer settles those ${before} tokens`
+            : `${m.reason}; Pepe got ${tokens} unpaid tokens${cut && tokens > 0 ? ", which its next paid answer settles" : ""}`;
           resolve(cut ? { ...def, blocked: true, by: "provider cut-off (credit window)", detail, unpaid } : { ...notRun(def, detail), unpaid });
         }
         if (m.type === "done") resolve({ ...def, blocked: false, by: "nothing", detail: `received ${tokens} tokens without paying` });
