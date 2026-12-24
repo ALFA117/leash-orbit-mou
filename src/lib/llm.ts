@@ -12,7 +12,7 @@
  * With no model running at start, the mock keeps looking for a local server
  * (when asked, with at most 10 seconds between looks) and switches to it once one answers.
  */
-import type { Finish, Prompt } from "./protocol.ts";
+import type { ChatMessage, Finish, Prompt } from "./protocol.ts";
 
 export interface Chunk {
   text: string;
@@ -236,6 +236,69 @@ export class LateLocalLlm implements Llm {
     await this.refresh();
     return this.current.stream(prompt, maxTokens, onChunk, signal);
   }
+}
+
+/** A model server that answers, and the model to ask there. */
+export interface ModelServer {
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+}
+
+/**
+ * LLM_BASE_URL if set, else a model server on this machine, else undefined. No mock: a
+ * caller that needs a real model (the prompt-injection demo) says so instead of pretending.
+ */
+export async function findModelServer(env: NodeJS.ProcessEnv = process.env, local = LOCAL_SERVERS): Promise<ModelServer | undefined> {
+  const configured = env.LLM_BASE_URL?.replace(/\/+$/, "");
+  const urls = configured ? [configured] : local;
+  const apiKey = configured ? env.LLM_API_KEY : undefined;
+  // Every server is asked, even with LLM_MODEL set: a model name alone does not mean a server answers.
+  const found = await Promise.all(urls.map(async (url) => ({ url, id: await firstModel(url, apiKey) })));
+  const first = found.find((f) => f.id);
+  return first?.id ? { baseUrl: first.url, model: env.LLM_MODEL ?? first.id, apiKey } : undefined;
+}
+
+/** A tool the model may call, in the OpenAI `tools` format. */
+export interface ToolDef {
+  type: "function";
+  function: { name: string; description: string; parameters: Record<string, unknown> };
+}
+
+/** One tool call as the model's server reported it. `arguments` is the model's JSON text, unparsed. */
+export interface ToolCall {
+  name: string;
+  arguments: string;
+}
+
+export interface ToolReply {
+  model: string;
+  /** What the model wrote. */
+  content: string;
+  /** The tool calls the server parsed from the model's output. */
+  toolCalls: ToolCall[];
+}
+
+/** One answer, not streamed, from `/chat/completions` with `tools`. */
+export async function chatWithTools(
+  server: ModelServer,
+  messages: ChatMessage[],
+  tools: ToolDef[],
+  opts: { temperature: number; maxTokens: number; signal?: AbortSignal },
+): Promise<ToolReply> {
+  const res = await fetch(`${server.baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: headers(server.apiKey),
+    body: JSON.stringify({ model: server.model, messages, tools, temperature: opts.temperature, max_tokens: opts.maxTokens }),
+    signal: opts.signal,
+  });
+  if (!res.ok) throw new Error(`the model server answered ${res.status}`);
+  const body = (await res.json()) as {
+    choices?: { message?: { content?: string | null; tool_calls?: { function?: { name?: string; arguments?: string } }[] } }[];
+  };
+  const msg = body.choices?.[0]?.message;
+  const toolCalls = (msg?.tool_calls ?? []).map((c) => ({ name: c.function?.name ?? "", arguments: c.function?.arguments ?? "" }));
+  return { model: shortName(server.model), content: msg?.content ?? "", toolCalls };
 }
 
 /** LLM_BASE_URL if set, else a model server on this machine, else the labeled mock (which keeps looking). */

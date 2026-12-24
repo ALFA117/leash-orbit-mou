@@ -21,6 +21,7 @@
     "demo": "tsx src/demo/server.ts",
     "llm": "llama-server -hf Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M --host 127.0.0.1 --port 8080 --ctx-size 4096",
     "attacks": "tsx src/demo/attacks-cli.ts",
+    "injection": "tsx src/demo/injection-cli.ts",
     "reclaim": "tsx src/agent/reclaim-cli.ts",
     "owner": "tsx src/owner/owner-cli.ts",
     "approve-provider": "tsx src/owner/approve-provider.ts",
