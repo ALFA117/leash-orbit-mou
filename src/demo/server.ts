@@ -6,6 +6,7 @@
 import type { IncomingMessage } from "node:http";
 import { WebSocketServer } from "ws";
 import { pickLlm } from "../lib/llm.ts";
+import { describePrice, priceFromEnv } from "../lib/price.ts";
 import { loadActors } from "../lib/actors.ts";
 import { Provider } from "../provider/provider.ts";
 import { Pepe } from "../agent/pepe.ts";
@@ -15,17 +16,20 @@ const PORT = Number(process.env.PORT ?? 8787);
 // The demo signs with Pepe's keys, so it only listens on this machine unless HOST says otherwise.
 const HOST = process.env.HOST ?? "127.0.0.1";
 const a = loadActors();
-const pepe = new Pepe(a);
+// PRICE_PER_TOKEN is what the providers ask; MAX_PRICE_PER_TOKEN is the most Pepe pays. Both default to 1000 base units.
+const pricePerToken = priceFromEnv("PRICE_PER_TOKEN");
+const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"));
+console.log(`· providers ask ${describePrice(pricePerToken)}; Pepe pays at most ${describePrice(pepe.maxPricePerToken)}`);
 // Set below; the providers only call these after the server is up.
 let demo: Demo;
 const cashed = (label: string) => (_channel: string, amount: bigint, tx: { hash: string }) =>
   demo.recordTx(`${label} saw Pepe's close and cashed its last voucher (${Number(amount) / 1e7} USDC)`, tx.hash);
 const verified = () => void demo.stats.vouchersVerified++;
-const provider = new Provider(a.dep, a.provider, { onVoucher: verified, onCashed: cashed("Provider A") }, await pickLlm());
+const provider = new Provider(a.dep, a.provider, { onVoucher: verified, onCashed: cashed("Provider A") }, await pickLlm(), undefined, { pricePerToken });
 // Every provider the owner approved gets its own WebSocket path. One daily budget covers them all.
 const providers: DemoProvider[] = [
   { id: "a", label: "Provider A", path: "/", p: provider },
-  ...(a.provider2 ? [{ id: "b", label: "Provider B", path: "/b", p: new Provider(a.dep, a.provider2, { onVoucher: verified, onCashed: cashed("Provider B") }, provider.llm) }] : []),
+  ...(a.provider2 ? [{ id: "b", label: "Provider B", path: "/b", p: new Provider(a.dep, a.provider2, { onVoucher: verified, onCashed: cashed("Provider B") }, provider.llm, undefined, { pricePerToken }) }] : []),
 ];
 demo = createDemo({ a, pepe, providers, port: PORT, host: HOST });
 // Each provider watches its channels and cashes its last voucher if Pepe starts a close.

@@ -7,10 +7,11 @@
  */
 import { loadActors } from "../lib/actors.ts";
 import { Pepe } from "../agent/pepe.ts";
+import { priceFromEnv } from "../lib/price.ts";
 import { ATTACKS, CONTROLS, NEEDS_MERCHANT } from "./attacks.ts";
 
 const a = loadActors();
-const pepe = new Pepe(a);
+const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"));
 await pepe.reconcile(undefined, (s) => console.log(`· ${s}`));
 const c = await pepe.ensureChannel(5_000_000n, undefined, (s) => console.log(`· ${s}`));
 const ctx = { channel: c.channel, providerUrl: process.env.PROVIDER_URL ?? "ws://localhost:8787" };

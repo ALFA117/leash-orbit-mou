@@ -18,8 +18,7 @@ import { dataDir, type Deployment } from "../lib/config.ts";
 import { Soroban, SorobanError, type SorobanOptions, type TxResult } from "../lib/soroban.ts";
 import { readChannel, settleWith, verifyVoucher, type ChannelState, type Voucher } from "../lib/channel.ts";
 import { estimateTokens, type Llm } from "../lib/llm.ts";
-import { parseAgentMsg, send, type AgentMsg, type Finish } from "../lib/protocol.ts";
-import { priceFromEnv } from "../lib/price.ts";
+import { LIST_PRICE, parseAgentMsg, send, type AgentMsg, type Finish } from "../lib/protocol.ts";
 import { readJson, writeJson } from "../lib/json-file.ts";
 
 /** Tokens the provider will stream ahead of payment. Bounds its risk to 32 tokens. */
@@ -72,7 +71,7 @@ export interface ProviderOptions {
   afterDoneMs?: number;
   /** For the provider's own transactions (cashing vouchers). Tests pass a fake RPC. */
   soroban?: SorobanOptions;
-  /** USDC base units asked per output token. Default: PRICE_PER_TOKEN from the environment, else LIST_PRICE (0.0001 USDC). */
+  /** USDC base units asked per output token. Default: LIST_PRICE (0.0001 USDC). The servers pass PRICE_PER_TOKEN from the environment. */
   pricePerToken?: bigint;
 }
 
@@ -150,7 +149,7 @@ export class Provider {
     this.closing = options.closing ?? (read ? async (c) => isClosing(await read(c)) : (c) => closeStarted(this.sb, c));
     this.recheckMs = options.recheckMs ?? 1_000;
     this.afterDoneMs = options.afterDoneMs ?? VOUCHER_TIMEOUT_MS;
-    this.pricePerToken = options.pricePerToken ?? priceFromEnv("PRICE_PER_TOKEN");
+    this.pricePerToken = options.pricePerToken ?? LIST_PRICE;
     if (this.pricePerToken <= 0n) throw new Error("the price per token must be above zero");
     // One voucher book per provider; the first keeps its original file name.
     this.file = join(dataDir(), keypair.publicKey() === dep.provider ? "provider-vouchers.json" : `provider-vouchers-${keypair.publicKey().slice(0, 8)}.json`);
