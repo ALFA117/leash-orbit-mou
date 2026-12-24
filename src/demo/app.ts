@@ -136,6 +136,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
     "/robots.txt": ["web/robots.txt", "text/plain; charset=utf-8"],
     "/demo-poster.jpg": ["docs/demo-poster.jpg", "image/jpeg"],
     "/demo.mp4": ["docs/demo.mp4", "video/mp4"],
+    "/demo.vtt": ["docs/demo.vtt", "text/vtt; charset=utf-8"],
   };
 
   const http = createServer(async (req, res) => {

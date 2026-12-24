@@ -135,6 +135,18 @@ test("stop-paying: a provider that refuses for another reason (channel in use) m
   assert.equal(skipped.notRun, true);
 });
 
+test("every local file the page links to is served, subtitles included", { timeout: 5000 }, async () => {
+  const html = readFileSync(join(import.meta.dirname, "..", "web", "index.html"), "utf8");
+  const paths = [...new Set([...html.matchAll(/(?:src|href|poster)="(\/[^"#?]+)"/g)].map((m) => m[1]!))];
+  assert.ok(paths.includes("/demo.vtt"), "the page asks for /demo.vtt");
+  await demo({}, [], async (base) => {
+    for (const p of paths) assert.equal((await fetch(base + p)).status, 200, p);
+    const vtt = await fetch(`${base}/demo.vtt`);
+    assert.match(vtt.headers.get("content-type") ?? "", /^text\/vtt/);
+    assert.match(await vtt.text(), /^WEBVTT/);
+  });
+});
+
 test("the page shows a not-run attack as a neutral 'Not run', never as 'Got through'", () => {
   const html = readFileSync(join(import.meta.dirname, "..", "web", "index.html"), "utf8");
   const pick = (name: string) => html.match(new RegExp(`const ${name} = \\(r\\) => [^\\n]+`))?.[0];
