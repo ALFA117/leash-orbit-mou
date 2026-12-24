@@ -90,6 +90,12 @@ channel-guard v1 (address prediction, approved providers, daily budget, money on
 - security hardening of the demo server: localhost only, plus Host and Origin checks;
 - the flow diagram, the recorded proof on the landing page, and the demo video.
 
+## Path to mainnet and adoption
+
+- Not on mainnet, and not before an audit. [docs/MAINNET.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/MAINNET.md) lists the steps: audit scope, a new guard for the known v6 gap, Circle's mainnet USDC, a factory behind a multisig, a `keep_alive` keeper, a rolling budget window, a verified Registry name, a proposal to OpenZeppelin and pilots through the gateway. No dates, no partners yet.
+- Providers: [docs/SELL-PER-TOKEN.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/SELL-PER-TOKEN.md) runs our provider in front of any OpenAI-style model server (`LLM_BASE_URL`), paid per output token, at most about 32 unpaid tokens per channel.
+- Indexers: `channel_approved` alone does not prove a channel exists on v6; confirm the channel contract and its `open` event.
+
 ## Honest notes
 
 - Testnet only, with Circle's testnet USDC. Not audited.

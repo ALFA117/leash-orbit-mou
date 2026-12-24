@@ -15,7 +15,7 @@ import { Address, rpc, xdr } from "@stellar/stellar-sdk";
 const SITE = (process.argv[2] ?? "https://leash-orbit-mou.vercel.app").replace(/\/$/, "");
 const HORIZON = "https://horizon-testnet.stellar.org";
 const RPC = "https://soroban-testnet.stellar.org";
-const DOCS = ["README.md", "SUBMISSION.md", "CHANGELOG.md", "docs/USE-CHANNEL-GUARD.md", "docs/COSTS.md", "docs/MPP-INTEROP.md", "web/proof.json"];
+const DOCS = ["README.md", "SUBMISSION.md", "CHANGELOG.md", "docs/USE-CHANNEL-GUARD.md", "docs/COSTS.md", "docs/MPP-INTEROP.md", "docs/MAINNET.md", "docs/SELL-PER-TOKEN.md", "web/proof.json"];
 
 const problems: string[] = [];
 let checks = 0;
