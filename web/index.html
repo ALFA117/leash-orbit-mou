@@ -198,7 +198,9 @@
     .list li { align-items: flex-start; gap: 16px; padding: 6px 0; } .list li > span:first-child { padding-top: 10px; } .stats { gap: 24px; }
     .atk { padding: 18px; gap: 6px 12px; }
   }
-  @media (max-width: 350px) { .nav a:not(.nav-try) { display: none; } .stats b { font-size: 26px; } }
+  /* Brand, "Try it", GitHub and the theme button do not fit in one row under about 376 px. The hero has its own GitHub button. */
+  @media (max-width: 390px) { .nav a:not(.nav-try) { display: none; } }
+  @media (max-width: 350px) { .stats b { font-size: 26px; } }
 
   .sub a { padding: 12px 0; } /* bigger tap area for links inside a line, no layout change */
 </style>
@@ -392,7 +394,7 @@
       <form class="try" id="try-f" novalidate>
         <div class="field try-pre"><span class="f" id="l-pre">One tap: each case runs on testnet now</span>
           <div class="chips presets" role="group" aria-labelledby="l-pre">
-            <button class="chip" type="button" data-preset="open random 0.1 pinned">Pay a stranger</button>
+            <button class="chip" type="button" data-preset="open random 0.1 pinned">Channel to a stranger</button>
             <button class="chip" type="button" data-preset="open GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ 0.6 pinned">Blow the budget (0.6 USDC)</button>
             <button class="chip" type="button" data-preset="open GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ 0.1 thief">Thief's own payment key</button>
             <button class="chip" type="button" data-preset="transfer GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK 0.01 pinned">Approved merchant, 0.01 USDC</button>
@@ -537,10 +539,13 @@ cd leash-orbit-mou
   // After a 429: wait out the server's Retry-After, with the seconds left on screen.
   const cooldown = (secs) => {
     coolUntil = Date.now() + secs * 1000; clearInterval(tick); go.disabled = true;
+    // The alert is written once. The seconds left go to the note and the button, which are not live regions,
+    // so a screen reader does not announce the countdown every second.
+    err.textContent = "Many tries from your network: the testnet RPC is shared. Wait " + secs + " s, then try again.";
     const show = () => {
       const left = Math.ceil((coolUntil - Date.now()) / 1000);
       if (left <= 0) { clearInterval(tick); err.textContent = ""; idle(); return; }
-      err.textContent = preNote.textContent = "Many tries from your network: the testnet RPC is shared. Try again in " + left + " s."; go.querySelector("span").textContent = "Wait " + left + " s";
+      preNote.textContent = "Try again in " + left + " s."; go.querySelector("span").textContent = "Wait " + left + " s";
     };
     show(); tick = setInterval(show, 1000);
   };
@@ -551,8 +556,6 @@ cd leash-orbit-mou
     const dest = toIn.value.trim() || to;
     if (dest !== "random" && !/^G[A-Z2-7]{55}$/.test(dest)) { err.textContent = "That is not a Stellar address: it starts with G and has 56 characters."; toIn.setAttribute("aria-invalid", "true"); toIn.focus(); return; }
     const q = new URLSearchParams({ action: act, to: dest, usdc: usdcIn.value, wait: waitIn.value, key });
-    // Older answers fade, so a new case is never read next to the last verdict.
-    out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old"));
     busy = true; go.setAttribute("aria-busy", "true"); go.disabled = true; go.querySelector("span").textContent = "Asking testnet…";
     let cooling = false;
     try {
@@ -565,6 +568,8 @@ cd leash-orbit-mou
       const why = r.allowed || r.budgetUsedUp ? r.detail : "Refused on testnet in " + r.ms + " ms, before anything could be sent.";
       const li = document.createElement("div"); li.className = "try-r " + (r.allowed ? "ok" : "no");
       li.innerHTML = '<b class="stamp">' + (r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p></div>";
+      // Older answers fade, so the new verdict is never read next to the last one.
+      out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old"));
       out.prepend(li); while (out.children.length > 4) out.lastChild.remove();
       reveal(li);
     } catch { err.textContent = "Could not reach the try box. Check your connection and try again."; }

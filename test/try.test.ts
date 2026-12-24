@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { runInNewContext } from "node:vm";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { build } from "esbuild";
 import { ROOT } from "../src/lib/config.ts";
@@ -306,11 +307,119 @@ test("the hero's main button and a nav link shown on phones go to the try box", 
   const nav = page.match(/<a class="([^"]*)" data-static href="#try">/);
   assert.ok(nav, "nav links to #try");
   assert.doesNotMatch(nav[1] ?? "", /\bsec\b/, "the try link is not hidden on phones");
-  assert.match(page, /\.nav a:not\(\.nav-try\) \{ display: none; \}/);
+  // Brand, "Try it", GitHub and the theme button overflow a 360 or 375 px phone, so GitHub hides up to 390 px.
+  assert.match(page, /@media \(max-width: 390px\) \{ \.nav a:not\(\.nav-try\) \{ display: none; \} \}/);
 });
 
-test("the page waits out a 429 with a countdown from Retry-After", () => {
-  assert.match(page, /res\.status === 429/);
-  assert.match(page, /headers\.get\("retry-after"\)/);
-  assert.match(page, /Try again in " \+ left \+ " s\./);
+/** A tiny stand-in for the DOM, enough to run the try box's own script from web/index.html. */
+class FakeEl {
+  textContent = "";
+  value = "";
+  hidden = false;
+  disabled = false;
+  className = "";
+  innerHTML = "";
+  dataset: Record<string, string> = {};
+  children: FakeEl[] = [];
+  parent: FakeEl | null = null;
+  attrs = new Map<string, string>();
+  listeners: Record<string, (e: unknown) => unknown> = {};
+  span: FakeEl | null = null;
+  classList = { add: (c: string) => { if (!this.className.split(" ").includes(c)) this.className = `${this.className} ${c}`.trim(); } };
+  setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+  removeAttribute(k: string) { this.attrs.delete(k); }
+  addEventListener(t: string, fn: (e: unknown) => unknown) { this.listeners[t] = fn; }
+  querySelector(sel: string) { if (sel === "span") { this.span ??= new FakeEl(); return this.span; } return new FakeEl(); }
+  querySelectorAll(sel: string) { return sel === ".try-r" ? this.children.filter((c) => c.className.split(" ").includes("try-r")) : []; }
+  prepend(c: FakeEl) { c.parent = this; this.children.unshift(c); }
+  get lastChild() { return this.children[this.children.length - 1]; }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); }
+  getBoundingClientRect() { return { top: 0, bottom: 10 }; }
+  scrollIntoView() {}
+  focus() {}
+}
+
+/** Runs the try box script with a fake clock, timer and fetch. Each fetch answers with the next reply in the queue. */
+function tryBoxPage() {
+  const script = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "").find((js) => js.includes('getElementById("try-f")'));
+  assert.ok(script, "the try box script is in web/index.html");
+  const els = new Map<string, FakeEl>();
+  const el = (id: string) => { let e = els.get(id); if (!e) { e = new FakeEl(); els.set(id, e); } return e; };
+  const clock = { now: 1_000_000 };
+  let interval: (() => void) | null = null;
+  const replies: { status: number; headers?: Record<string, string>; body?: unknown }[] = [];
+  let fetches = 0;
+  runInNewContext(script, {
+    document: { documentElement: { dataset: { mode: "static" } }, getElementById: el, createElement: () => new FakeEl() },
+    matchMedia: () => ({ matches: true }),
+    innerHeight: 800,
+    URLSearchParams,
+    Date: { now: () => clock.now },
+    setInterval: (fn: () => void) => { interval = fn; return 1; },
+    clearInterval: () => { interval = null; },
+    fetch: async () => {
+      fetches++;
+      const r = replies.shift();
+      assert.ok(r, "a reply was queued");
+      return { status: r.status, ok: r.status < 300, headers: { get: (k: string) => r.headers?.[k] ?? null }, json: async () => r.body ?? {} };
+    },
+  });
+  const submit = () => el("try-f").listeners.submit?.({ preventDefault() {} }) as Promise<void>;
+  const tick = (ms: number) => { clock.now += ms; interval?.(); };
+  return { el, replies, submit, tick, fetches: () => fetches };
+}
+
+const verdict = (by: string) => ({
+  allowed: false,
+  budgetUsedUp: false,
+  ms: 5,
+  by,
+  detail: "",
+  request: { action: "open", to: Keypair.random().publicKey(), usdc: "0.1", wait: "12", key: "pinned" },
+});
+
+test("the page waits out a 429 with a countdown from Retry-After, and announces it once", async () => {
+  const p = tryBoxPage();
+  const err = p.el("try-err"), note = p.el("try-pre-note"), go = p.el("try-go");
+  p.replies.push({ status: 429, headers: { "retry-after": "3" }, body: { error: "slow down", retryAfter: 3 } });
+  await p.submit();
+  const alert = err.textContent;
+  assert.match(alert, /Wait 3 s, then try again/);
+  assert.equal(note.textContent, "Try again in 3 s.");
+  assert.equal(go.span?.textContent, "Wait 3 s");
+  assert.equal(go.disabled, true);
+
+  p.tick(1000);
+  assert.equal(note.textContent, "Try again in 2 s.");
+  assert.equal(go.span?.textContent, "Wait 2 s");
+  assert.equal(err.textContent, alert, "the alert (role=alert) is not rewritten every second");
+
+  await p.submit(); // still waiting: no request goes out
+  assert.equal(p.fetches(), 1);
+
+  p.tick(2000);
+  assert.equal(go.disabled, false);
+  assert.equal(err.textContent, "");
+  assert.equal(go.span?.textContent, "Try it on testnet");
+});
+
+test("older answers fade only when a new verdict arrives", async () => {
+  const p = tryBoxPage();
+  const out = p.el("try-out");
+  p.replies.push({ status: 200, body: verdict("channel-guard #4104") });
+  await p.submit();
+  assert.equal(out.children.length, 1);
+  assert.doesNotMatch(out.children[0]?.className ?? "", /\bold\b/);
+
+  p.replies.push({ status: 502 });
+  await p.submit();
+  assert.match(p.el("try-err").textContent, /no verdict/);
+  assert.equal(out.children.length, 1);
+  assert.doesNotMatch(out.children[0]?.className ?? "", /\bold\b/, "no new answer, so the last one stays current");
+
+  p.replies.push({ status: 200, body: verdict("channel-guard #4105") });
+  await p.submit();
+  assert.equal(out.children.length, 2);
+  assert.doesNotMatch(out.children[0]?.className ?? "", /\bold\b/);
+  assert.match(out.children[1]?.className ?? "", /\bold\b/);
 });
