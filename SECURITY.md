@@ -13,12 +13,14 @@ Please include the contract or file, the commit you tested, the steps, and what 
 
 ## What counts
 
-The most valuable reports break one of the four rules channel-guard enforces:
+The most valuable reports break one of the rules channel-guard enforces:
 
 - Pepe pays a provider the owner did not approve.
 - Pepe spends more than the daily budget, in total or for one provider.
-- Pepe moves money outside a payment channel.
-- Pepe locks money for longer than the refund window, or the owner loses control (freeze, limits, providers).
+- Pepe moves money outside a payment channel, other than a direct payment to an approved merchant up to `max_payment`.
+- Pepe locks money for longer than the refund window.
+- Pepe opens or funds a channel while frozen, or with a voucher key the owner did not pin.
+- The owner loses control (freeze, limits, providers, merchants).
 
 Also in scope: a provider cashing more than Pepe signed, Pepe losing money when a provider vanishes, and the gateway or demo server accepting requests from other sites.
 

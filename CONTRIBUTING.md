@@ -33,7 +33,7 @@ pnpm smoke              # the live try-it box's verdicts, then pnpm verify-live
 
 ## Rules for changes
 
-- **Keep the leash honest.** A change that loosens one of the four rules needs a test that shows why it is still safe.
+- **Keep the leash honest.** A change that loosens one of channel-guard's rules needs a test that shows why it is still safe.
 - **Testnet only.** No mainnet addresses, no real secrets, no `.env` files in commits (`.env.example` lists every variable, with empty placeholders for the secrets).
 - **Say what is recorded and what is live.** Numbers in the docs come from a run on testnet, with its date and transaction links.
 - **Say when AI helped.** Add a `Co-Authored-By` line to commits drafted with an AI assistant, as the history already does. See [docs/AI-USE.md](docs/AI-USE.md).
