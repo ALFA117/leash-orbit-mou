@@ -31,6 +31,7 @@
     "prove-revoke": "tsx src/owner/prove-revoke.ts",
     "verify-live": "tsx scripts/verify-live.ts",
     "costs": "tsx scripts/costs.ts",
+    "predict-channel": "tsx scripts/predict-channel.ts",
     "smoke": "tsx scripts/smoke.ts",
     "try-public": "tsx scripts/try-public.ts",
     "deploy-public-pepe": "./scripts/deploy-public-pepe.sh"
