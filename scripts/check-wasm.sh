@@ -2,12 +2,17 @@
 # Read-only (no keys, nothing sent). Compares the 5 wasm this commit builds with:
 #   - the contracts deployed on testnet, as named in deployments/testnet.json (stellar contract fetch),
 #   - the SHA-256 the docs give: README.md for channel_guard and pepe_account, contracts/testdata/README.md
-#     for channel and channel_factory (ed25519_verifier has no hash in the docs; it is compared on chain only).
+#     for channel and channel_factory (ed25519_verifier has no hash in the docs; it is compared on chain only),
+#   - for channel and channel_factory, also the test fixtures in contracts/testdata/ against that table.
+#
+# A missing docs hash is a problem too (for example, the README sentence was reworded and the pattern below
+# no longer finds it), so the docs check cannot turn itself off without a message.
 #
 # Run it after `stellar contract build --locked`. It prints every hash. A difference fails the run only for the
 # contracts in WASM_STRICT (default: channel_guard); for the others it prints a warning. channel_guard is strict
 # because CI on Linux has rebuilt it to the same bytes as the macOS build (34140a6b…). Add a name to WASM_STRICT
 # once a CI log shows that contract equal on Linux too. WASM_STRICT=all makes every contract strict.
+# The fixture check does not depend on the build machine (it hashes committed files), so it always fails.
 #
 # Needs: stellar-cli 30 and jq. The fetches go to Soroban RPC testnet.
 set -euo pipefail
@@ -60,9 +65,23 @@ for row in "${rows[@]}"; do
   problems=()
   if [ "$deployed" = "(fetch failed)" ]; then problems+=("could not be compared: ${source#--* } was not fetched from testnet")
   elif [ "$built" != "$deployed" ]; then problems+=("differs from the deployed code (${source#--* })"); fi
-  [ -z "$docs" ] || [ "$built" = "$docs" ] || problems+=("differs from the hash in the docs")
+  if [ -z "$docs" ]; then
+    [ "$name" = ed25519_verifier ] || problems+=("has no SHA-256 found in the docs (was the sentence or table reworded?)")
+  elif [ "$built" != "$docs" ]; then problems+=("differs from the hash in the docs"); fi
+  fixture=contracts/testdata/$name.wasm
+  if [ "$name" = channel ] || [ "$name" = channel_factory ]; then
+    fixed=$(sha256 "$fixture")
+    echo "  fixture  $fixed  $fixture"
+    if [ "$fixed" != "$docs" ]; then
+      echo "::error::$fixture does not match the SHA-256 in contracts/testdata/README.md"
+      status=1
+    fi
+  fi
   if [ ${#problems[@]} = 0 ]; then echo "  same bytes"; continue; fi
-  msg="$name built from this commit ${problems[0]}${problems[1]:+, and ${problems[1]}}"
+  msg="$name built from this commit"
+  for i in "${!problems[@]}"; do
+    if [ "$i" = 0 ]; then msg+=" ${problems[$i]}"; else msg+=", and ${problems[$i]}"; fi
+  done
   # A pull request may change a contract before its redeploy lands: warn there, fail on main.
   if strict "$name" && [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
     echo "::error::$msg"
