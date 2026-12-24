@@ -2,18 +2,22 @@
 
 Leash Orbit Mou runs on **Stellar testnet only**. It holds no real money and has not been audited. We still want to hear about every problem, because the point of the project is that the leash holds even when the agent's key is stolen.
 
+## Supported version
+
+Only **v6** is supported: channel-guard v6 and pepe-account v6, with the contract IDs in [`deployments/testnet.json`](deployments/testnet.json) and [`deployments/public-pepe.json`](deployments/public-pepe.json). The v1 to v5 deployments (`deployments/*.v1.json` to `*.v5.json`) are kept as history and get no fixes. `scripts/check-wasm.sh` checks that the wasm built from `main` is the code deployed on testnet.
+
 ## Reporting a problem
 
 Please do not describe a vulnerability in a public issue.
 
-1. Use **"Report a vulnerability"** in this repository's *Security* tab, when it is enabled.
-2. If it is not, open an issue titled "Security contact" with no details, and we will reply with a private channel.
+1. If this repository's *Security* tab shows **"Report a vulnerability"**, use it: it opens a private GitHub security advisory. On 2026-12-24 private vulnerability reporting was not enabled, so the button may not be there.
+2. If it is not there, open an issue titled "Security contact" with no details, and we will reply with a private channel.
 
 Please include the contract or file, the commit you tested, the steps, and what you could make Pepe or the provider do. On testnet, a working proof is welcome: a transaction hash says more than a description.
 
 ## What counts
 
-The most valuable reports break one of the rules channel-guard enforces:
+The most valuable reports break one of the rules channel-guard v6 enforces:
 
 - Pepe pays a provider the owner did not approve.
 - Pepe spends more than the daily budget, in total or for one provider.
@@ -26,7 +30,13 @@ Also in scope: a provider cashing more than Pepe signed, Pepe losing money when 
 
 ## Known limits, not vulnerabilities on their own
 
-These are documented in the README under *Honest notes*: the demo loads every key on one machine, the channel factory has an admin, and blocked attacks leave no transaction hash because they fail in simulation.
+These are documented in the README under [*Honest notes*](README.md#honest-notes):
+
+- The demo loads every key on one machine.
+- The channel factory has an admin, who can change the code of future channels.
+- Blocked attacks leave no transaction hash, because they fail in simulation.
+- A thief with Pepe's agent key and its voucher key can spend up to the daily budget, only with approved providers and merchants. They cannot pay anyone else or keep the money.
+- **Known gap in v6: a hidden open that carries its own deposit.** Pepe's key can hide a complete `factory.open` (the constructor and the deposit transfer) under another call it signs. The guard accepts it. No money moves and no channel is created, but the deposit is charged to today's budget, the salt is recorded, and `ChannelApproved` is published for a channel that does not exist. A hidden `top_up` with its transfer is charged the same way. The `known_gap_*` tests in `contracts/channel-guard/src/test.rs` pin this behaviour. A fix needs a new guard. A report that turns this gap into lost money, or into a payment to someone the owner did not approve, is in scope.
 
 ## Rules
 
