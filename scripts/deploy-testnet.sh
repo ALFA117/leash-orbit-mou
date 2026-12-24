@@ -25,8 +25,10 @@ RPC_OK=$(stellar network ls | grep -c "^testnet$" || true)
 [ "$RPC_OK" = "1" ] || { echo "stellar CLI has no 'testnet' network"; exit 1; }
 
 # The 5 contracts as installed on testnet. They are the bytes `stellar contract build --locked` gives at this
-# commit (README.md "Same bytes as the source", contracts/testdata/README.md); channel is channelWasmHash in
-# deployments/testnet.json. `stellar contract fetch --wasm-hash <hash> --network testnet` returns each one.
+# commit. README.md "Same bytes as the source" lists all 5; contracts/testdata/README.md also has channel and
+# channel_factory, and channel is channelWasmHash in deployments/testnet.json.
+# `stellar contract fetch --wasm-hash <hash> --network testnet` returns each one. scripts/check-wasm.sh (CI, on
+# every push) reads these lines and compares each hash with the wasm built from this commit.
 WASM_NAMES="channel channel_factory ed25519_verifier channel_guard pepe_account"
 pinned_hash() {
   case $1 in
@@ -53,7 +55,13 @@ code_ledgers_left() {
 }
 
 # Build or not. Without LEASH_BUILD=1, every code entry must be live on testnet for at least another hour
-# (720 ledgers), or the deploy builds from source instead. The deploy extends each one to 60 days at the end.
+# (720 ledgers), or the deploy builds from source instead. The deploy extends each one to 60 days at the end
+# if it has less than 30 days left. Not tested: a code entry that has already expired. Then the build path
+# uploads the same bytes again; there is no `stellar contract restore` step.
+case "${LEASH_BUILD:-}" in
+  "" | 1) ;;
+  *) echo "LEASH_BUILD must be 1 (build from source) or unset (use the code on testnet), not '$LEASH_BUILD'. Nothing was deployed." >&2; exit 1 ;;
+esac
 if [ "${LEASH_BUILD:-}" = 1 ]; then
   BUILD=yes
 else
@@ -294,8 +302,21 @@ for c in "$FACTORY" "$VERIFIER" "$GUARD" "$ACCOUNT"; do
   send "extend contract ${c:0:8}…" stellar contract extend --id "$c" --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
     echo "  not extended; later run  stellar contract extend --id $c --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
 done
+# Code entries are shared by every deployment: one with more than 30 days left is not extended again.
+KEEP_LEDGERS=518400 # 30 days
 for w in $WASM_NAMES; do
   code_args "$w"
+  if [ "$BUILD" = yes ]; then h=$(sha256 "$W/$w.wasm"); else h=$(pinned_hash "$w"); fi
+  left=$(code_ledgers_left "$h" || echo unknown)
+  case "$left" in
+    none | unknown | *[!0-9]*) ;;
+    *)
+      if [ "$left" -gt $KEEP_LEDGERS ]; then
+        echo "  $w.wasm code ${h:0:8}… already live for $((left / 17280)) more days: not extended"
+        continue
+      fi
+      ;;
+  esac
   send "extend $w.wasm code" stellar contract extend "${CODE[@]}" --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
     echo "  not extended; later run  stellar contract extend ${CODE[*]} --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
 done

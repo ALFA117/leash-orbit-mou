@@ -44,6 +44,12 @@ else
   missing "pnpm: npm install -g $PNPM_PIN (or see https://pnpm.io/installation)"
 fi
 
+# LEASH_BUILD=1 builds from source; any other value is a typo, not a quiet switch back to the testnet code.
+case "${LEASH_BUILD:-}" in
+  "" | 1) ;;
+  *) missing "LEASH_BUILD must be 1 (build the contracts from source) or unset, not '$LEASH_BUILD'" ;;
+esac
+
 # Only a first run deploys contracts, so only it needs the Stellar CLI and curl (and Rust with LEASH_BUILD=1).
 DEPLOY=no
 [ -f .env.testnet ] || DEPLOY=yes
