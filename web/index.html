@@ -72,6 +72,7 @@
   .wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
   svg.i { width: 20px; height: 20px; flex: none; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
   [hidden] { display: none !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   [data-mode="static"] [data-live], html:not([data-mode="static"]) [data-static] { display: none !important; }
 
   /* header */
@@ -294,7 +295,8 @@
     <nav class="nav" aria-label="Main">
       <a class="sec" data-static href="#how">How it works</a>
       <a class="sec" data-static href="#attacks-s">Attacks</a>
-      <a class="sec" data-static href="#use">Use it</a>
+      <a class="sec" data-static href="#who">Who it is for</a>
+      <a class="sec" data-static href="#proof">Proof</a>
       <a class="nav-try" data-static href="#try">Try it</a>
       <a data-static href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">GitHub</a>
       <span class="env" id="model-pill" data-live>Stellar testnet, model: <span id="model"><span class="sk"></span></span></span>
@@ -658,10 +660,22 @@ cd leash-orbit-mou
 ./scripts/run.sh</pre>
     </section>
 
-    <section aria-labelledby="t-tx">
-      <h2 id="t-tx" style="font-size:30px">On the public record</h2>
+    <section id="proof" aria-labelledby="t-tx">
+      <h2 id="t-tx"><span data-static>On-chain proof (v6)</span><span data-live>On the public record</span></h2>
+      <div data-static>
+        <p class="sub">The contracts live now on Stellar testnet, deployed on 22 Dec 2026 UTC. Copy an ID, or open it on stellar.expert.</p>
+        <dl class="ids">
+          <div><dt>channel-guard v6<span>our rulebook contract</span></dt><dd class="id">CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X</dd><dd class="act"><button class="btn copy" type="button" data-copy="CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X" aria-label="Copy the channel-guard v6 ID">Copy</button><a href="https://stellar.expert/explorer/testnet/contract/CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X" target="_blank" rel="noopener">Open</a></dd></div>
+          <div><dt>Pepe's account<span>pepe-account v6, the main demo</span></dt><dd class="id">CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU</dd><dd class="act"><button class="btn copy" type="button" data-copy="CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU" aria-label="Copy the ID of Pepe's account">Copy</button><a href="https://stellar.expert/explorer/testnet/contract/CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU" target="_blank" rel="noopener">Open</a></dd></div>
+          <div><dt>Public Pepe<span>the try box above, key public on purpose</span></dt><dd class="id">CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP</dd><dd class="act"><button class="btn copy" type="button" data-copy="CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP" aria-label="Copy the ID of public Pepe">Copy</button><a href="https://stellar.expert/explorer/testnet/contract/CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP" target="_blank" rel="noopener">Open</a></dd></div>
+          <div><dt>Stellar Registry<span>unverified/channel-guard 0.6.0, wasm SHA-256</span></dt><dd class="id">34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f</dd><dd class="act"><button class="btn copy" type="button" data-copy="34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f" aria-label="Copy the channel-guard wasm hash">Copy</button><a href="https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392" target="_blank" rel="noopener">Publish tx</a></dd></div>
+        </dl>
+        <p class="sr-only" id="copy-say" role="status" aria-live="polite"></p>
+        <p class="note"><b>Honest limits:</b> testnet only, with Circle's testnet USDC. Not audited, so no real money yet. One known gap in v6 uses up budget but moves no money. <a href="https://github.com/ALFA117/leash-orbit-mou#honest-notes" target="_blank" rel="noopener">Honest notes</a> · <a href="https://github.com/ALFA117/leash-orbit-mou#proof-on-testnet" target="_blank" rel="noopener">every v6 transaction</a></p>
+        <h3 style="margin-top:40px">Earlier versions and recorded runs</h3>
+      </div>
       <div class="cases" style="margin-top:20px">
-        <details><summary><h3>Contracts</h3><span>Deployed on Stellar testnet</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="contracts" style="margin-top:0"><li><span class="sk"></span></li></ul></div></details>
+        <details><summary><h3>Contracts</h3><span><span data-live>Deployed on Stellar testnet</span><span data-static>v6 and every earlier version</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="contracts" style="margin-top:0"><li><span class="sk"></span></li></ul></div></details>
         <details id="tx-d"><summary><h3>Transactions</h3><span><span data-live>Made in this session</span><span data-static>From the recorded runs</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="txs" style="margin-top:0"><li><span>None yet. Your first question opens a channel.</span></li></ul><ul class="list" id="s-gw-txs" style="margin-top:0" data-static></ul><ul class="list" id="s-mp-txs" style="margin-top:0" data-static></ul></div></details>
       </div>
     </section>
@@ -799,6 +813,16 @@ $("theme").addEventListener("click", () => {
   paintThemeBtn();
 });
 paintThemeBtn();
+
+/* ---------- copy an ID ---------- */
+document.querySelectorAll("button[data-copy]").forEach((b) => b.addEventListener("click", async () => {
+  let ok = true;
+  try { await navigator.clipboard.writeText(b.dataset.copy); } catch { ok = false; }
+  b.textContent = ok ? "Copied" : "Select it";
+  $("copy-say").textContent = ok ? "Copied to the clipboard." : "Could not copy. Select the ID by hand.";
+  if (!ok) getSelection()?.selectAllChildren(b.closest("div").querySelector(".id"));
+  setTimeout(() => { b.textContent = "Copy"; }, 2000);
+}));
 
 /* ---------- example questions ---------- */
 const PROMPTS = [
@@ -1186,9 +1210,10 @@ async function renderStatic() {
   p.attacks.forEach((a) => ($("atk-" + a.id).title = a.detail));
   if (p.controls) { showControls(p.controls, "div"); p.controls.forEach((c) => ($("ctl-" + c.id).title = c.detail)); }
   $("txs").innerHTML = [...r.txs, ...r.more].map((t) => `<li><span>${t.label}</span>${link("tx", t.hash)}</li>`).join("");
-  const rows = [["channel-guard (ours)", d.channelGuard], ["Pepe's account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]];
+  const rows = [["channel-guard v6 (ours)", d.channelGuard], ["Pepe's v6 account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]];
   // The first runs (payment, reclaim, fair close, Provider B, owner limit) used the v1 deployment.
   if (p.depV5) rows.push(["channel-guard v5 (runs until 2026-12-21)", p.depV5.channelGuard], ["Pepe's v5 account", p.depV5.pepeAccount]);
+  if (p.depV4) rows.push(["channel-guard v4 (the 143-payment run, 14 Dec)", p.depV4.channelGuard], ["Pepe's v4 account (the 143-payment run)", p.depV4.pepeAccount]);
   if (p.depV2) rows.push(["channel-guard v2 (provider limit run)", p.depV2.channelGuard], ["Pepe's v2 account (provider limit run)", p.depV2.pepeAccount]);
   if (p.depV1) rows.push(["channel-guard v1 (first runs)", p.depV1.channelGuard], ["Pepe's v1 account (first runs)", p.depV1.pepeAccount]);
   $("contracts").innerHTML = rows.map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
