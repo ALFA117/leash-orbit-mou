@@ -9,15 +9,15 @@ Two different things use AI here, and they are not the same:
 
 ## In short
 
-- **The AI (Claude) did:** drafted most of the Rust and TypeScript code and their tests, ran adversarial reviews, drafted the docs, built the chosen design, and scripted the demo video and its synthetic narration.
-- **Edgar did:** set the scope and the rules channel-guard enforces, chose what to reuse, ran every flow on testnet, decided each security fix, picked the design, approved or threw away each video take, and decides what is published.
+- **The AI (Claude) did:** drafted most of the Rust and TypeScript code and their tests, ran adversarial reviews, drafted the docs, built the chosen design, ran the testnet scripts and recorded their results, and scripted the demo video and its synthetic narration.
+- **Edgar did:** set the scope and the rules channel-guard enforces, chose what to reuse, had every flow run on testnet from his own machine and accounts, decided each security fix, picked the design, approved or threw away each video take, and decides what is published.
 
 ## What the AI did, by area
 
 | Area | What the AI produced | What Edgar (the author) did |
 |---|---|---|
 | Soroban contracts (`contracts/channel-guard`, the account constructor) | Most of the Rust code and its tests | Defined the rules, chose to reuse the OpenZeppelin smart account and the one-way channel, reviewed each rule against the attacks |
-| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 259 TypeScript tests | Set the scope, ran every flow on testnet, decided what ships |
+| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 259 TypeScript tests | Set the scope, had every flow run on testnet from his own machine and accounts, decided what ships |
 | Security review | Adversarial reviews of the policy and the client; the holes in [the README](../README.md#the-hole-we-found-in-our-own-policy) were found during the build | Decided each fix and had the attacks run again on testnet after each change (8 at first, 11 now) |
 | Docs (README, SUBMISSION, CHANGELOG, this file) | First drafts | Decides what is published; every number comes from a run on testnet |
 | Design (landing, demo page, logo, icons) | Three directions drawn side by side, then the chosen one built | Picked the direction (black and yellow, planet and orbit) and rejected earlier versions that were hard to read |
