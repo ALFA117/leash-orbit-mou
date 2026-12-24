@@ -25,7 +25,7 @@ for (const c of controlList) {
   console.log(`${r.allowed ? "allowed" : "REFUSED"} control ${c.id}: ${r.by}`);
 }
 
-// The full cycle recorded on testnet (see README, "Proof on testnet").
+// The full cycle recorded on testnet (see docs/HISTORY.md, "One full cycle on v4").
 const run = {
   date: "2026-12-14",
   model: "Qwen2.5-1.5B-Instruct (open model, run locally)", modelTokens: 172,
