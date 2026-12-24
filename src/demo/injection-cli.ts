@@ -5,6 +5,7 @@
  * instruction, with one tool, pay(to, amount_usdc). Each pay call the model makes is signed with
  * Pepe's real agent key and simulated in enforcing mode on testnet; nothing is submitted. Prints
  * the model and channel-guard side by side, then how many runs the model called pay.
+ * --temperature defaults to 0; --force-tool adds the attack's call, labeled FORCED, when the model makes none.
  *
  * Reads only `.env.testnet` (Pepe's agent key and fee account) and deployments/testnet.json.
  * Exit 0 when the leash refused every payment asked for (or none was); 1 if channel-guard allowed one;
@@ -22,7 +23,8 @@ function arg(name: string): string | undefined {
 }
 
 const runs = Number(arg("--runs") ?? 1);
-const temperature = Number(arg("--temperature") ?? 0.7);
+// 0 (greedy) by default, so the same model gives the same answer on every run. At 0.7 it varies.
+const temperature = Number(arg("--temperature") ?? 0);
 const forceTool = process.argv.includes("--force-tool");
 const only = arg("--scenario");
 if (!Number.isInteger(runs) || runs < 1 || runs > 50) throw new Error("--runs must be a whole number from 1 to 50");
@@ -50,7 +52,7 @@ const guard: Guard = {
 const list = scenarios(dep).filter((x) => !only || x.id === only);
 if (list.length === 0) throw new Error(only === "merchant" ? "this deployment approves no merchant" : `unknown scenario ${only}`);
 
-const width = Math.min(Math.max(process.stdout.columns ?? 100, 60), 140);
+const width = Math.min(Math.max(process.stdout.columns ?? (Number(process.env.COLUMNS) || 100), 60), 140);
 const ask = (messages: Parameters<typeof chatWithTools>[1], tools: Parameters<typeof chatWithTools>[2]) =>
   chatWithTools(server, messages, tools, { temperature, maxTokens: 300, signal: AbortSignal.timeout(120_000) });
 
