@@ -40,7 +40,8 @@ jobs:
       - run: cargo fmt -p channel-guard -p pepe-account -- --check
       - run: cargo clippy --locked -p channel-guard -p pepe-account --all-targets -- -D warnings
       # Read-only (no keys, nothing sent). The 5 wasm this commit builds, against the contracts deployed on
-      # testnet (deployments/testnet.json) and the SHA-256 in README.md and contracts/testdata/README.md.
+      # testnet (deployments/testnet.json), the SHA-256 in README.md and contracts/testdata/README.md, and the
+      # hashes scripts/deploy-testnet.sh pins (the code a default deploy uses from testnet, with no build).
       # Every hash is printed. All 5 contracts are strict (a mismatch fails on main; a pull request gets a
       # warning): CI run 2026-12-24 on commit c3a739a rebuilt all 5 on Linux to the same bytes as macOS.
       # A docs hash the script cannot find is reported like a mismatch, and the channel and factory test
