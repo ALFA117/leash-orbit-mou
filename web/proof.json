@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-23T04:09:47.074Z",
+  "recordedAt": "2026-12-24T20:19:58.845Z",
   "dep": {
     "network": "testnet",
     "rpcUrl": "https://soroban-testnet.stellar.org",
@@ -114,6 +114,29 @@
     ]
   },
   "run": {
+    "date": "2026-12-24",
+    "guard": "v6",
+    "answers": 2,
+    "model": "Qwen2.5-1.5B-Instruct (open model, run locally)",
+    "tokens": 308,
+    "vouchers": 231,
+    "avgSignMs": 0.57,
+    "depositUsdc": "0.5",
+    "paidUsdc": "0.0308",
+    "backToPepeUsdc": "0.4692",
+    "feesXlm": "0.0375469",
+    "txs": [
+      {
+        "label": "Open a 0.5 USDC channel, checked by channel-guard v6",
+        "hash": "c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c"
+      },
+      {
+        "label": "Provider cashes the last voucher; the rest goes back to Pepe",
+        "hash": "7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020"
+      }
+    ]
+  },
+  "runV4": {
     "date": "2026-12-14",
     "model": "Qwen2.5-1.5B-Instruct (open model, run locally)",
     "modelTokens": 172,
@@ -477,7 +500,7 @@
       "title": "Pepe keeps reading tokens but stops sending vouchers",
       "blocked": true,
       "by": "provider cut-off (credit window)",
-      "detail": "payment stopped: no voucher within 5 s; Pepe got 1 unpaid tokens"
+      "detail": "payment stopped: no voucher within 5 s; Pepe got 31 unpaid tokens, which its next paid answer settles"
     }
   ],
   "controls": [

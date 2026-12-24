@@ -25,8 +25,8 @@ for (const c of controlList) {
   console.log(`${r.allowed ? "allowed" : "REFUSED"} control ${c.id}: ${r.by}`);
 }
 
-// The full cycle recorded on testnet (see docs/HISTORY.md, "One full cycle on v4").
-const run = {
+// The first full cycle, recorded on v4 (see docs/HISTORY.md, "One full cycle on v4").
+const runV4 = {
   date: "2026-12-14",
   model: "Qwen2.5-1.5B-Instruct (open model, run locally)", modelTokens: 172,
   tokens: 176, vouchers: 143, avgSignMs: 0.88, depositUsdc: "0.5", paidUsdc: "0.0176",
@@ -38,6 +38,17 @@ const run = {
     { label: "First channel opened through the guard", hash: "82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072" },
     { label: "Demo page run: open", hash: "17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e" },
     { label: "Demo page run: close", hash: "fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e" },
+  ],
+};
+// The full cycle on v6 (2026-12-24 UTC): two answers from Qwen2.5-1.5B through the demo, one channel, two transactions.
+// Read back on Horizon: open fee 353,023 stroops, close fee 22,446; the close paid the provider 0.0308 USDC and 0.4692 back to Pepe's account.
+const run = {
+  date: "2026-12-24", guard: "v6", answers: 2,
+  model: "Qwen2.5-1.5B-Instruct (open model, run locally)",
+  tokens: 308, vouchers: 231, avgSignMs: 0.57, depositUsdc: "0.5", paidUsdc: "0.0308", backToPepeUsdc: "0.4692", feesXlm: "0.0375469",
+  txs: [
+    { label: "Open a 0.5 USDC channel, checked by channel-guard v6", hash: "c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c" },
+    { label: "Provider cashes the last voucher; the rest goes back to Pepe", hash: "7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020" },
   ],
 };
 // Pepe getting its money back alone after the provider vanished (Pepe.reclaim, run from the demo page on 2026-12-14).
@@ -189,6 +200,6 @@ const merchantPay = {
   facilitator: x402.x402Flow.facilitator,
   txs: [{ label: "Pepe pays an approved merchant 0.01 USDC over x402, settled by the public facilitator", hash: x402.x402Flow.settlement.transaction }],
 };
-const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, depV4, depV5, merchantPay, run, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, freezeV3, hiddenCall, gateway, attacks, controls };
+const proof = { recordedAt: new Date().toISOString(), dep, depV1, depV2, depV4, depV5, merchantPay, run, runV4, reclaim, fairClose, providerB, ownerLimit, providerLimit, revoke, freeze, freezeV3, hiddenCall, gateway, attacks, controls };
 writeFileSync(new URL("../web/proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
 console.log(`wrote web/proof.json (${attacks.filter((a) => a.blocked).length}/${attacks.length} blocked)`);
