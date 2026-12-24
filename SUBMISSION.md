@@ -15,7 +15,7 @@ An AI agent that pays for every word (token) of an AI answer through Stellar pay
 - Code: https://github.com/ALFA117/leash-orbit-mou
 - Landing page with the recorded testnet run: https://leash-orbit-mou.vercel.app
 - Demo video (3:18, narrated; the demo part is uncut, on testnet): https://leash-orbit-mou.vercel.app/demo.mp4 (also `docs/demo.mp4`; upload it to YouTube if the form asks for a YouTube link). Recorded on v5 (9 attacks); v6 adds merchant payments and two attacks, see the proof below.
-- What to judge: channel-guard v1 (address prediction, providers, budget) was written on 13 December, the day before the period opened; judge v2 to v6: https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main (`3de1e6c` is the last commit before the period).
+- What to judge: channel-guard v1 (address prediction, approved providers, daily budget, money only into channels, a cap on the refund wait) was written on 13 December, the day before the period opened; judge v2 to v6: https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main (`3de1e6c` is the last commit before the period).
 - Run it: `./scripts/run.sh`, then open http://localhost:8787. The first run deploys your own copy to testnet; we tested it from a clean clone.
 
 ## Description
@@ -33,16 +33,16 @@ An AI agent that pays for every word (token) of an AI answer through Stellar pay
 - **Works with apps that already exist.** `pnpm gateway` is an OpenAI-style API: an app using the OpenAI SDK changes its base URL, and Pepe pays per token inside the on-chain limits. The channel refills itself within the daily budget. If the leash refuses (it acts when Pepe needs a new channel or a top-up), the app gets HTTP 402 with the reason.
 - **The owner holds the leash.** From the demo page the owner's key changes the daily limit on-chain, or caps one provider's share of it. The same calls signed with Pepe's key are refused. One button freezes Pepe in an emergency.
 
-**What is new.** channel-guard v1 (address prediction, approved providers, daily budget) was written on 13 December, the day before the period opened. What we ask you to judge is v2 to v6, built from 14 December:
+**What is new.** channel-guard v1 (address prediction, approved providers, daily budget, money only into channels, a cap on the refund wait) was written on 13 December, the day before the period opened. What we ask you to judge is v2 to v6, built from 14 December:
 
 - **The hidden-call hole, found and closed.** Smart account policies also see calls that are signed but never made. This is a known class of Soroban policy bug (the Perch recovery docs describe it for their own policy). We exploited it on our own v3 to move 0.3 USDC on testnet while Pepe was frozen (tx 87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15), and v4 refuses the same attack with #4110 (14 Dec).
 - **assert_settled in pepe-account v6.** After the OpenZeppelin checks, Pepe's account asks the guard whether an approval is still unused, so a signed call tree that hides a deposit approval fails whole (19 Dec).
-- **Direct payments to approved merchants**, up to max_payment each and inside the same daily budget, with no guard event, no new storage entry and no storage extension, so the public x402.org facilitator verified and settled one (19 to 21 Dec).
+- **Direct payments to approved merchants**, up to max_payment each and inside the same daily budget, where the guard publishes no event, writes no new entry and extends no TTL, so the public x402.org facilitator verified and settled one (19 to 21 Dec).
 - **A real freeze and a pinned voucher key** (v5, #4114 and #4115): a thief with only Pepe's agent key cannot spend the budget on answers for itself (18 Dec).
 - **The owner CLI** (`pnpm run owner`), which loads only the owner's file, run on testnet (22 Dec).
 - **The Stellar Registry, Smart Account Kit and the MPP SDK** (below, 19 to 22 Dec).
 
-Why it matters: Stellar already has x402 and MPP for agent payments. OpenZeppelin's spending_limit caps the amount only, and its recipient_guard (on main since #1008, not released) allows transfers to addresses known in advance. Every payment channel is a new address. As far as we know, channel-guard is the first policy that guards channels that do not exist yet, so an owner can hand an agent payment channels and direct payments with approved providers and merchants, budgets and an emergency stop enforced on-chain.
+Why it matters: Stellar already has x402 and MPP for agent payments. OpenZeppelin's spending_limit caps the amount only, and its recipient_guard (#1008, in the v0.9.0-rc.1 pre-release of 4 December 2026, not yet in a stable release or on crates.io) allows transfers to addresses known in advance. Every payment channel is a new address. As far as we know, channel-guard is the first policy that guards channels that do not exist yet, so an owner can hand an agent payment channels and direct payments with approved providers and merchants, budgets and an emergency stop enforced on-chain.
 
 **It works with what Stellar already has (testnet).**
 
@@ -51,7 +51,7 @@ Why it matters: Stellar already has x402 and MPP for agent payments. OpenZeppeli
 - **MPP:** the official MPP SDK (unreleased commit 59a6c8d, unmodified) served answers on a channel Pepe opened through channel-guard and closed it, in two runs (open 4f543596…, close df7a9efa…; open 2e012125…, close cf7bc350…).
 - **Smart Account Kit:** channel-guard v6 attached with `add_context_rule` to a wallet running the canonical OpenZeppelin v0.8.0 wasm, deployed and signed with Smart Account Kit 0.11.1, including a real direct payment to a merchant and the #4116/#4117 refusals; the hashes are in `interop/sak/result-testnet.v6.json` (the earlier v5 run: `interop/sak/result-testnet.json`).
 
-**Why it is hard.** Three things. First, channel-guard authorizes a contract that does not exist yet: it predicts the address the channel factory will deploy and pins the constructor and the single USDC transfer to it (v1). Second, a policy is asked about calls that never run and cannot see whether its approval was used, so since v6 the account calls assert_settled at the end of `__check_auth` and a tree with an unused approval fails whole. Third, x402 facilitators refuse a payment whose simulation emits any event other than the token's transfer, and cap the fee, so a direct payment publishes no guard event, writes no new entry and extends no storage (simulated fee 19,823 stroops). Not new, and said so: Pepe builds voucher commitments locally, as the MPP SDK's main branch also does since #64 (unreleased; npm 0.7.1 still simulates each one).
+**Why it is hard.** Three things. First, channel-guard authorizes a contract that does not exist yet: it predicts the address the channel factory will deploy and pins the constructor and the single USDC transfer to it (v1). Second, a policy is asked about calls that never run and cannot see whether its approval was used, so since v6 the account calls assert_settled at the end of `__check_auth` and a tree with an unused approval fails whole. Third, x402 facilitators refuse a payment whose simulation emits any event other than the token's transfer, and cap the fee, so on a direct payment the guard publishes no event, writes no new entry and extends no TTL (simulated fee 19,823 stroops). Not new, and said so: Pepe builds voucher commitments locally, as the MPP SDK's main branch also does since #64 (unreleased; npm 0.7.1 still simulates each one).
 
 **Proof, all on Stellar testnet.**
 
@@ -66,7 +66,7 @@ Why it matters: Stellar already has x402 and MPP for agent payments. OpenZeppeli
 
 ## What was built during the submission period
 
-channel-guard v1 (address prediction, providers, budget) was written on 2026-12-13, the day before the period opened; judge v2 to v6: https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main. [CHANGELOG.md](CHANGELOG.md) lists every change with its date, so nothing is hidden. Built inside the period, from 2026-12-14 (channel-guard from 16 to 87 contract tests, TypeScript from 11 to 213 tests):
+channel-guard v1 (address prediction, approved providers, daily budget, money only into channels, a cap on the refund wait) was written on 2026-12-13, the day before the period opened; judge v2 to v6: https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main. [CHANGELOG.md](CHANGELOG.md) lists every change with its date, so nothing is hidden. Built inside the period, from 2026-12-14 (channel-guard from 16 to 87 contract tests, TypeScript from 11 to 213 tests):
 
 - reclaim without the provider: close, the 12-ledger wait and the refund, all on testnet;
 - the second provider approved by the owner, paid from the shared budget, with its own vouchers;
