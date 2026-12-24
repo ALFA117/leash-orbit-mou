@@ -62,7 +62,7 @@ Why it matters: Stellar already has x402 and MPP for agent payments. OpenZeppeli
 
 **Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Qwen2.5 as the LLM, an open model running locally with llama.cpp (labeled mock text when no model is running).
 
-**Try it in your browser.** On the landing, [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): a second smart account on the same channel-guard, whose agent key is public on purpose and holds 1,000 testnet USDC. Pick a receiver and an amount, and channel-guard answers on testnet in about a second. Nothing is sent.
+**Try it in your browser.** On the landing, [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): a second smart account on the same channel-guard, whose agent key is public on purpose and holds 1,000 testnet USDC. Pick a receiver and an amount, and channel-guard answers on testnet in about a second. Nothing is sent, except one case you choose to send for real: up to 0.01 USDC to the approved merchant, capped at 0.25 USDC a day, with its transaction hash.
 
 ## What was built during the submission period
 

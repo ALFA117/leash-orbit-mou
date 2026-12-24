@@ -108,7 +108,7 @@ Every variable the code reads. [.env.example](.env.example) has the same list wi
 - `src/demo`: `app.ts` (the demo's HTTP routes, built from their dependencies so tests can run them with fakes), `server.ts` (wires them to the real keys), `attacks.ts`.
 - `src/owner`: the owner's commands. `owner.ts` is the library (`loadOwner` loads the owner's key only) and `owner-cli.ts` is `pnpm run owner`; also approve a provider, freeze, and the two testnet proofs (these two still load every key).
 - `web`: the demo page and the landing; `web/proof.json` is the recorded testnet run.
-- `src/live`: the landing's try-it box (a Vercel function that only simulates with public Pepe's published key).
+- `src/live`: the landing's try-it box (a Vercel function that simulates with public Pepe's published key, and sends one capped case for real on `POST ...&send=real`; see docs/OPERATIONS.md).
 - `interop/mpp`, `interop/x402`, `interop/sak`: separate packages, each with its own lockfile and install, that run channel-guard with the MPP SDK, x402 and Smart Account Kit on testnet. See each README (`docs/MPP-INTEROP.md` for MPP) and `result-testnet.json` (for `interop/sak` the v6 run is `result-testnet.v6.json`; `result-testnet.json` is the v5 run).
 - `deployments/testnet.json`, `deployments/public-pepe.json`: the current (v6) contracts; `*.v1.json` to `*.v5.json` keep the earlier ones.
 
