@@ -295,7 +295,7 @@ The tests add attacks that need no chain: a provider that claims more than it de
    ./scripts/run.sh
    ```
 
-   The first run deploys: friendbot funds new identities, USDC comes from a swap on the testnet DEX, Pepe's account gets 10 USDC, and the owner approves a second provider. Later runs only start the demo. Then open http://localhost:8787.
+   The first run deploys: the contract build prints two short lines (`VERBOSE=1 ./scripts/run.sh` shows cargo's full output), friendbot funds new identities, USDC comes from a swap on the testnet DEX, Pepe's account gets 10 USDC, and the owner approves a second provider. Later runs only start the demo. Then open http://localhost:8787.
 5. **Check it.** `pnpm attacks` in another terminal runs the 11 attacks against your deployment and exits 1 unless all 11 are blocked and the control payment is allowed. On a fresh deploy no merchant is approved: attack 7 and the control then report *not run* (they prove nothing either way, and do not fail the run), and attack 8 hides its open under `close_start` on Pepe's channel instead. Set `MERCHANTS` and `MAX_PAYMENT` before deploying to run them all.
 
 We tested v4 from a clean clone on 2026-12-14. One command deployed a new account ([`CCXG67RO…`](https://stellar.expert/explorer/testnet/contract/CCXG67RO35WXYRK2VL42SKP52QTYBBU4BNBTRNZTYZEPNPVNCUHBMIUS)), had the owner approve the second provider ([`db7ad405…`](https://stellar.expert/explorer/testnet/tx/db7ad405ed4cbf301b9d00245c6bdc719078d3b0458e163a3074c556ab5ec309)), paid Provider B 40 tokens with 26 vouchers, and blocked attack 01 with `#4104`.

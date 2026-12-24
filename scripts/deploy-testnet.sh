@@ -144,8 +144,15 @@ echo "funder USDC balance: $FUNDER_USDC (base units, 7 decimals)"
 }
 
 say "Build"
-stellar contract build --locked >/dev/null
 W=target/wasm32v1-none/release
+# cargo prints about 200 lines (one per exported function): shown only with VERBOSE=1 or on failure.
+if [ "${VERBOSE:-}" = 1 ]; then
+  stellar contract build --locked
+else
+  echo "building the contracts (the first build takes a few minutes; VERBOSE=1 shows cargo's output)"
+  quiet stellar contract build --locked >/dev/null
+fi
+echo "built $(ls $W/*.wasm | wc -l | tr -d ' ') contracts; channel-guard wasm $(node -e 'const c=require("crypto");console.log(c.createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex").slice(0,8))' $W/channel_guard.wasm)…"
 
 say "Upload channel wasm, deploy factory, verifier, channel-guard"
 CHANNEL_HASH=$(send "upload channel wasm" stellar contract upload --wasm $W/channel.wasm --source lom-deployer --network $NET)
