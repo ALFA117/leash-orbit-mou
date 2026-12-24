@@ -117,15 +117,60 @@
   .words dl > div { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); min-width: 0; }
   .words dt { font: 600 var(--fs-body)/1.3 var(--sans); } .words dd { margin-top: 4px; font-size: var(--fs-small); line-height: 1.5; color: var(--muted); }
 
-  /* one answer, start to end */
-  .flow { display: grid; grid-template-columns: 1fr 2.1fr 1fr; gap: 40px; margin-top: 48px; }
-  .flow li { display: flex; flex-direction: column; gap: 6px; }
-  .flow .pic { height: 92px; display: flex; align-items: center; margin-bottom: 14px; position: relative; }
-  .flow .tx { width: 56px; height: 56px; border-radius: var(--r); background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; }
-  .flow .tx svg { width: 26px; height: 26px; }
-  .ticks { display: flex; flex-wrap: wrap; gap: 6px; align-content: center; } .ticks i { width: 9px; height: 9px; border-radius: 50%; background: var(--data); }
-  .flow .small { font-size: 17px; }
+  /* one answer, start to end: who pays whom, in lanes. Solid line = a Stellar transaction, dashed = off-chain. */
+  .lanes-key { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 32px; font-size: var(--fs-small); color: var(--muted); }
+  .lanes-key span { display: inline-flex; align-items: center; gap: 10px; } .lanes-key i { width: 32px; border-top: 3px solid var(--ink); } .lanes-key i.off { border-top-style: dashed; }
+  .actors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 20px; }
+  .actors div { padding: 12px 14px; border-radius: var(--r); background: var(--tint); font: 600 16px/1.3 var(--sans); text-align: center; }
+  .actors span { display: block; margin-top: 2px; font: 400 var(--fs-small)/1.4 var(--sans); color: var(--muted); }
+  .lanes { display: grid; gap: 14px; margin-top: 14px; }
+  .lanes > li { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .lane { min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 18px 20px 20px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+  .lane.c12 { grid-column: 1 / 3; } .lane.c23 { grid-column: 2 / 4; } .lane.c24 { grid-column: 2 / 5; } .lane.c34 { grid-column: 3 / 5; }
+  .track { display: flex; align-items: center; gap: 10px; font: 600 var(--fs-small)/1.3 var(--sans); color: var(--muted); }
+  .track .line { flex: 1; min-width: 28px; border-top: 3px solid var(--ink); position: relative; }
+  .track .line::after { content: ""; position: absolute; right: -2px; top: -8.5px; border-left: 11px solid var(--ink); border-top: 7px solid transparent; border-bottom: 7px solid transparent; }
+  .track.off .line { border-top-style: dashed; }
+  .tag { align-self: flex-start; margin-top: 6px; padding: 4px 10px; border-radius: 6px; font: 700 var(--fs-small)/1.4 var(--sans); background: var(--brand); color: var(--brand-ink); }
+  .tag.off { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--field); }
+  .lane .small { font-size: 16px; }
+  .ticks { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; } .ticks i { width: 9px; height: 9px; border-radius: 50%; background: var(--data); }
   .tx-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; font-weight: 500; }
+
+  /* cards in a row: why it is hard, who it is for */
+  .cards3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 40px; }
+  .cards3 > li { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 24px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+  .cards3 p { color: var(--muted); font-size: 17px; line-height: 1.55; } .cards3 p b { color: var(--ink); font-weight: 600; }
+  .num { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); font: 800 17px/1 var(--sans); }
+  .pair { margin-top: auto; display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r); background: var(--tint); font-size: var(--fs-small); line-height: 1.45; }
+  .pair dt { color: var(--muted); } .pair dd { font: 500 var(--fs-small)/1.45 var(--mono); overflow-wrap: anywhere; color: var(--ink); } .pair dd + dt { margin-top: 4px; }
+  .pair a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+  .note { margin-top: 28px; max-width: 80ch; color: var(--muted); font-size: 16px; line-height: 1.6; } .note b { color: var(--ink); }
+  .note a { padding: 10px 0; } .note + .note { margin-top: 12px; }
+  code { font: 500 max(14px, .9em) var(--mono); overflow-wrap: anywhere; } .cards3 p a { padding: 10px 0; }
+
+  /* costs and the comparison table */
+  .costs { margin-top: 28px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .costs > div { min-width: 0; padding: 18px 20px; border-radius: var(--r); background: var(--tint); }
+  .costs b { display: block; font: 700 30px/1.1 var(--sans); letter-spacing: -0.02em; } .costs span { display: block; margin-top: 6px; font-size: var(--fs-small); line-height: 1.45; color: var(--muted); }
+  .cmp { width: 100%; margin-top: 20px; border-collapse: collapse; font-size: 16px; line-height: 1.45; }
+  .cmp caption { text-align: left; font: 600 var(--fs-heading)/1.3 var(--sans); padding-bottom: 12px; }
+  .cmp th, .cmp td { text-align: left; vertical-align: top; padding: 14px 16px 14px 0; border-top: 1px solid var(--line); }
+  .cmp thead th { font-size: var(--fs-small); color: var(--muted); font-weight: 600; border-top: 0; }
+  .cmp tbody th { font-weight: 600; } .cmp td { color: var(--muted); } .cmp tr.us th, .cmp tr.us td { color: var(--ink); font-weight: 600; }
+
+  /* works with Stellar, and the v6 IDs */
+  .works { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-top: 32px; }
+  .works > li { min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 18px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+  .works h3 { font-size: 18px; } .works p { font-size: var(--fs-small); line-height: 1.5; color: var(--muted); } .works a { margin-top: auto; display: inline-flex; align-items: center; min-height: 44px; font: 500 var(--fs-small)/1.3 var(--mono); overflow-wrap: anywhere; }
+  .ids { margin-top: 24px; border-bottom: 1px solid var(--line); }
+  .ids > div { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) auto; gap: 8px 20px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+  .ids dt { font-weight: 600; font-size: 16px; line-height: 1.35; } .ids dt span { display: block; font-weight: 400; font-size: var(--fs-small); color: var(--muted); }
+  .ids dd.id { font: 500 15px/1.5 var(--mono); overflow-wrap: anywhere; min-width: 0; }
+  .ids dd.act { display: flex; gap: 8px; align-items: center; }
+  .copy { min-height: 44px; min-width: 76px; padding: 0 14px; font-size: 15px; } .ids dd.act a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; font-size: 15px; font-weight: 500; white-space: nowrap; }
+  .attacks > li.grp { grid-column: 1 / -1; display: block; margin-top: 18px; } .attacks > li.grp:first-child { margin-top: 0; }
+  .grp h3 { font-size: 18px; } .grp p { font-size: var(--fs-small); color: var(--muted); margin-top: 2px; }
 
   /* the rules */
   .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 72px; align-items: start; }
@@ -194,8 +239,15 @@
   @media (max-width: 900px) {
     .split, .desk, .tools, .attacks { grid-template-columns: minmax(0, 1fr); } .split { gap: 36px; }
     .nav .sec { display: none; }
-    .flow { grid-template-columns: 1fr; gap: 36px; } .flow .pic { height: auto; }
+    .actors { display: none; } .lanes > li { grid-template-columns: minmax(0, 1fr); } .lane.c12, .lane.c23, .lane.c24, .lane.c34 { grid-column: 1 / -1; }
+    .cards3 { grid-template-columns: minmax(0, 1fr); } .costs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .works { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cmp thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .cmp, .cmp caption, .cmp tbody, .cmp tr, .cmp th, .cmp td { display: block; } .cmp tr { padding: 14px 0; border-top: 1px solid var(--line); }
+    .cmp th, .cmp td { border: 0; padding: 2px 0; } .cmp td::before { content: attr(data-label) ": "; color: var(--muted); font-weight: 600; }
+    .cmp tr.us td::before { color: var(--ink); }
+    .ids > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   }
+  @media (min-width: 901px) and (max-width: 1100px) { .works { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 620px) {
     .try-n { grid-template-columns: minmax(0, 1fr); } .try-r { grid-template-columns: minmax(0, 1fr); gap: 10px; }
     :root { --fs-body: 17px; } .wrap { padding: 0 20px; } .top { min-height: 68px; gap: 8px; } .brand { font-size: 18px; gap: 10px; } .brand svg { width: 34px; height: 34px; } .nav a { padding: 0 8px; }
@@ -204,6 +256,7 @@
     .cases summary { grid-template-columns: 1fr 24px; gap: 4px 16px; } .cases summary span { grid-row: 2; grid-column: 1; } .cases summary svg { grid-row: 1 / 3; grid-column: 2; } .case { padding-right: 0; }
     .list li { align-items: flex-start; gap: 16px; padding: 6px 0; } .list li > span:first-child { padding-top: 10px; } .stats { gap: 24px; }
     .atk { padding: 18px; gap: 6px 12px; }
+    .costs, .works { grid-template-columns: minmax(0, 1fr); } .cards3 > li { padding: 20px; } .lane { padding: 16px; }
   }
   /* Brand, "Try it", GitHub and the theme button do not fit in one row under about 376 px. The hero has its own GitHub button. */
   @media (max-width: 390px) { .nav a:not(.nav-try) { display: none; } }
@@ -284,12 +337,67 @@
 
     <section id="how" data-static aria-labelledby="t-how">
       <h2 id="t-how"><span id="r-vouchers">143</span> payments. Only <span id="r-txs">2</span> transactions.</h2>
-      <p class="sub">One real answer from an open AI model, recorded on Stellar testnet on <span id="r-date">14 Dec 2026</span>.</p>
-      <ol class="flow">
-        <li><div class="pic"><span class="tx"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></span></div><h3>Lock the money</h3><p class="small">Pepe puts <span id="r-dep">0.5</span> USDC in a payment channel.</p><span id="r-open"><span class="sk"></span></span></li>
-        <li><div class="pic"><div class="ticks" id="r-ticks" aria-hidden="true"></div></div><h3>Pay while it reads</h3><p class="small">Each dot is a signed payment, made off-chain in about <span id="r-ms">0.88</span> ms. Together they paid <span id="r-tokens">176</span> tokens for <span id="r-paid">0.0176</span> USDC.</p></li>
-        <li><div class="pic"><span class="tx"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></div><h3>Settle once</h3><p class="small">The provider cashes the last payment. The rest goes back to Pepe.</p><span id="r-close"><span class="sk"></span></span></li>
+      <p class="sub">One real answer from an open AI model, recorded on Stellar testnet on <span id="r-date">14 Dec 2026</span> with channel-guard v4. The v6 runs are in the <a href="#proof">proof below</a>.</p>
+      <p class="lanes-key" aria-hidden="true"><span><i></i>a Stellar transaction</span><span><i class="off"></i>off-chain, no transaction</span></p>
+      <div class="actors" aria-hidden="true">
+        <div>Owner<span>holds the rules</span></div>
+        <div>Pepe's account<span>with channel-guard</span></div>
+        <div>The jar<span>payment channel</span></div>
+        <div>Provider<span>sells the answer</span></div>
+      </div>
+      <ol class="lanes" aria-label="How one answer is paid, step by step">
+        <li><div class="lane c12">
+          <p class="track"><span>Owner</span><span class="line" aria-hidden="true"></span><span>Pepe's account</span></p>
+          <h3>The owner sets the rules</h3>
+          <p class="small">Approved providers and merchants, a daily budget, the longest lock and the payment key. Only the owner's key can change them.</p>
+        </div></li>
+        <li><div class="lane c23">
+          <p class="track"><span>Pepe's account</span><span class="line" aria-hidden="true"></span><span>The jar</span></p>
+          <h3>Lock once</h3>
+          <p class="small">Pepe puts <span id="r-dep">0.5</span> USDC in a payment channel. channel-guard checks every rule before the money moves.</p>
+          <span class="tag">1 transaction</span><span id="r-open"><span class="sk"></span></span>
+        </div></li>
+        <li><div class="lane c24">
+          <p class="track off"><span>Pepe</span><span class="line" aria-hidden="true"></span><span>Provider</span></p>
+          <h3>Pay while it reads</h3>
+          <div class="ticks" id="r-ticks" aria-hidden="true"></div>
+          <p class="small">Each dot is a signed voucher, an IOU for what has arrived, made off-chain in about <span id="r-ms">0.88</span> ms. Together they paid <span id="r-tokens">176</span> tokens for <span id="r-paid">0.0176</span> USDC.</p>
+          <span class="tag off">Off-chain: 0 transactions</span>
+        </div></li>
+        <li><div class="lane c34">
+          <p class="track"><span>The jar</span><span class="line" aria-hidden="true"></span><span>Provider</span></p>
+          <h3>Cash once</h3>
+          <p class="small">The provider cashes the last voucher. The rest goes back to Pepe.</p>
+          <span class="tag">1 transaction</span><span id="r-close"><span class="sk"></span></span>
+        </div></li>
       </ol>
+    </section>
+
+    <section id="why" data-static aria-labelledby="t-why">
+      <h2 id="t-why">Why nobody had done this</h2>
+      <p class="sub">Spending limits for agent wallets exist. Payment channels exist. Making the two work together took three new pieces.</p>
+      <ol class="cards3">
+        <li><span class="num" aria-hidden="true">1</span><h3>The channel does not exist yet</h3>
+          <p>Wallet rules today say "only pay these addresses". A channel is a new contract, created in the same transaction that funds it, so no list can hold its address. <b>channel-guard works out that address first</b>, during the signature check, and lets exactly one deposit go there.</p>
+          <dl class="pair">
+            <dt>Address Pepe signed the deposit for, before it existed</dt><dd>CDL7UVAS26PQX4Y4IXPHRWH4TIMPWNM3MVCIJ2J4GZDUIJF7V5J6VC42</dd>
+            <dt>Contract the factory then deployed: the same address</dt><dd>CDL7UVAS26PQX4Y4IXPHRWH4TIMPWNM3MVCIJ2J4GZDUIJF7V5J6VC42</dd>
+            <dt>v6 open, 22 Dec 2026, testnet</dt><dd><a href="https://stellar.expert/explorer/testnet/tx/6b9b2fc8e599e1382065503adc804ebca57f307a797cb7518eebc33f7c2ccac6" target="_blank" rel="noopener">tx 6b9b2fc8…</a></dd>
+          </dl></li>
+        <li><span class="num" aria-hidden="true">2</span><h3>Signed calls that never run</h3>
+          <p>A smart account asks its policy about every call the agent signed, even calls the transaction never makes. On v3 we hid a deposit that way and moved 0.3 USDC past a freeze. <b>Since v6, Pepe's account calls the guard's <code>assert_settled</code></b> at the end of the check: if an approval is left unused, the whole signature fails (#4110).</p>
+          <dl class="pair">
+            <dt>v3, the hidden deposit went through</dt><dd><a href="https://stellar.expert/explorer/testnet/tx/87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15" target="_blank" rel="noopener">tx 87f84b9d…</a></dd>
+            <dt>One narrower case is still open on v6</dt><dd><a href="https://github.com/ALFA117/leash-orbit-mou#honest-notes" target="_blank" rel="noopener">Honest notes</a></dd>
+          </dl></li>
+        <li><span class="num" aria-hidden="true">3</span><h3>Direct payments x402 accepts</h3>
+          <p>x402 facilitators refuse a payment that emits any event besides the token's transfer. On a payment to an approved merchant, <b>channel-guard emits no event and writes no new entry</b>, so the public x402.org facilitator verified and settled 0.01 USDC from Pepe's leashed account.</p>
+          <dl class="pair">
+            <dt>x402.org settled it, v6, 22 Dec 2026, testnet</dt><dd><a href="https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e" target="_blank" rel="noopener">tx 709ead3d…</a></dd>
+          </dl></li>
+      </ol>
+      <p class="note"><b>For developers:</b> attach channel-guard to the agent's rule of any OpenZeppelin smart account. <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/USE-CHANNEL-GUARD.md" target="_blank" rel="noopener">How to use channel-guard</a>.</p>
+      <p class="note"><b>What came before:</b> OpenZeppelin's <a href="https://github.com/OpenZeppelin/stellar-contracts/blob/main/packages/accounts/src/policies/recipient_guard.rs" target="_blank" rel="noopener">recipient_guard</a> (merged in #1008, in the <a href="https://github.com/OpenZeppelin/stellar-contracts/releases/tag/v0.9.0-rc.1" target="_blank" rel="noopener">v0.9.0-rc.1 pre-release</a>, not yet stable) allows transfers to addresses known in advance. The <a href="https://github.com/stellar-registry/perch/blob/main/docs/DEFERRED.md" target="_blank" rel="noopener">Perch docs</a> describe the same never-run-call pattern for their own policy. As far as we know, no other policy guards payment channels that do not exist yet; tell us if we missed one. Address prediction is channel-guard v1, written on 13 Dec, the day before the submission period; pieces 2 and 3 were built during it.</p>
     </section>
 
     <section class="split" data-static aria-labelledby="t-rules">
