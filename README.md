@@ -12,6 +12,10 @@ Give an AI agent a wallet, and one prompt injection can spend all of it. Paying 
 
 **[Watch the 3-minute video](docs/demo.mp4)** · **[Landing page](https://leash-orbit-mou.vercel.app)** · **[Submission text](SUBMISSION.md)** · Built for Stellar Hacks: Full Orbit, testnet only.
 
+The video was recorded on v5 (9 attacks); v6 adds merchant payments and two attacks, see the [proof below](#proof-on-testnet).
+
+**What to judge.** channel-guard v1 (address prediction, providers, budget) was written on 13 December, the day before the period opened; judge v2 to v6: [every change since then](https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main) (`3de1e6c` is the last commit before the period). [What was built in the period](#built-during-the-submission-period).
+
 ## Check it in 7 minutes
 
 | Time | Do this | You see |
@@ -52,7 +56,7 @@ On testnet (2026-12-16), three requests, two of them from the example app: Pepe 
 
 1. **Paying per token on-chain is impossible as-is.** An answer has hundreds of tokens. One payment per token means one transaction per token: too slow and too expensive.
 2. **Giving money to an AI agent is dangerous.** A prompt-injected agent spends whatever its key can reach. Today's answer is "give it a small hot wallet", which still loses everything in it.
-3. **Existing smart-account policies cannot fix both at once.** OpenZeppelin's `spending_limit` and `recipient_guard` policies check plain transfers to known addresses. A payment channel is a **new contract address every time**, created inside the same transaction that funds it. An allowlist of addresses cannot contain an address that does not exist yet.
+3. **Existing smart-account policies cannot fix both at once.** OpenZeppelin's [`spending_limit`](https://github.com/OpenZeppelin/stellar-contracts/blob/main/packages/accounts/src/policies/spending_limit.rs) caps how much leaves, not where it goes. Its [`recipient_guard`](https://github.com/OpenZeppelin/stellar-contracts/blob/main/packages/accounts/src/policies/recipient_guard.rs) (on OpenZeppelin's main branch since #1008, not in a release yet) allows transfers to a list of known addresses. A payment channel is a **new contract address every time**, created inside the same transaction that funds it. An allowlist of addresses cannot contain an address that does not exist yet.
 
 ## Who it is for
 
@@ -70,7 +74,7 @@ Stellar already has good ways for an agent to pay. They solve how the money move
 |---|---|---|---|
 | [x402](https://stellar.org/x402) | request | settled through a facilitator | smart account policies can be added; they check plain transfers |
 | [MPP channel](https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide) | request, with off-chain vouchers | open and close | the guide describes no limit on the agent's key |
-| OpenZeppelin `spending_limit`, `recipient_guard` | not a payment method | none | the policy, for transfers to addresses known in advance |
+| OpenZeppelin `spending_limit`, `recipient_guard` (main, #1008, unreleased) | not a payment method | none | `spending_limit`: the amount only; `recipient_guard`: transfers to addresses known in advance |
 | **This project** | batch of tokens, while the answer streams; or one direct payment to an approved merchant | open and close; one transaction per direct payment | **channel-guard: approved providers, approved merchants with a cap per payment, one daily budget, limit per provider and freeze, including for channels that do not exist yet** |
 
 channel-guard does not replace these. We ran it with each of them on testnet:
@@ -79,7 +83,7 @@ channel-guard does not replace these. We ran it with each of them on testnet:
 - **x402.** On v6, Pepe's leashed smart account paid an approved merchant 0.01 USDC through the public x402.org facilitator, which verified and settled it: [`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e). The simulated fee was 19,823 stroops (resource fee 19,723 plus 100 for inclusion), under the 50,000-stroop default ceiling of the `@x402/stellar` facilitator (the public facilitator does not publish its own). The same payment to a provider, which is not a merchant, is refused with `#4116 MerchantNotApproved`, and 0.2 USDC, over the 0.1 USDC cap, with `#4117 PaymentTooLarge`. A direct payment publishes no guard event and extends no storage, because x402 facilitators refuse payments that emit any event other than the token's `transfer`. Details: [interop/x402](interop/x402/README.md).
 - **Smart Account Kit.** channel-guard v6 was added with the ordinary `add_context_rule` to a wallet running the canonical OpenZeppelin `stellar-accounts` v0.8.0 wasm, deployed and signed with [Smart Account Kit](https://github.com/stellar/smart-account-kit) 0.11.1. The agent rule opened a guarded channel, paid an approved merchant 0.01 USDC directly, was refused a transfer to a stranger (#4116), a payment over `max_payment` (#4117) and a channel to a stranger (#4104), and got its channel money back. Run of 2026-12-23, 03:49–03:51 UTC; every hash is in [interop/sak/result-testnet.v6.json](interop/sak/result-testnet.v6.json). The v5 run of 2026-12-22 is kept in [interop/sak/result-testnet.json](interop/sak/result-testnet.json).
 
-As far as we know, no other smart-account policy guards payment channels that do not exist yet. Tell us if we missed one.
+As far as we know, no other smart-account policy guards payment channels that do not exist yet. Tell us if we missed one. That core idea is channel-guard v1, from 13 December; what we built on it during the period is listed in the next section.
 
 **Use x402 for one-off requests.** A channel pays off with repeated, small payments. In our recorded run, 143 payments for 176 tokens needed 2 transactions, with 0.138 XLM in testnet fees for both. One transaction per payment would have been 143. With v6 the same leashed account can do both.
 
@@ -87,24 +91,24 @@ What each step costs today, and the break-even against x402 (a few dozen paid re
 
 ## Built during the submission period
 
-<details><summary>Show the table of what was built from 2026-12-14</summary>
+channel-guard v1 was written on 13 December, the day before the period opened: address prediction, approved providers and the daily budget, with 16 contract tests and 11 TypeScript tests ([the 13 December commits](https://github.com/ALFA117/leash-orbit-mou/commits/3de1e6c), ending at `3de1e6c`). Everything below was built from 14 December ([compare](https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main)). Dates are Mexico City time.
 
-The first version was written on 13 December, the day before the period opened. From 14 December:
+| New in the period | When | Where |
+|---|---|---|
+| **The hidden-call hole, found and closed.** We used calls that are signed but never made to move 0.3 USDC on v3 while Pepe was frozen ([`87f84b9d…`](https://stellar.expert/explorer/testnet/tx/87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15)); v4 refuses the same attack with `#4110` | 14 Dec | [below](#the-hole-we-found-in-our-own-policy), `pnpm prove-hidden-call` |
+| **`assert_settled` in pepe-account v6.** After the OpenZeppelin checks, the account asks the guard whether an approval is still unused, so a signed tree that hides a deposit approval fails whole | 19 Dec | `contracts/pepe-account` |
+| **Direct payments to approved merchants**, up to `max_payment` each, inside the same budget. They publish no guard event and extend no storage, so the public x402.org facilitator verified and settled one ([`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e)) | 19 to 21 Dec | `contracts/channel-guard`, `interop/x402` |
+| **A real freeze and a pinned voucher key** (v5): `set_frozen` (`#4114`) and the owner's `commitment_key` (`#4115`), so a thief with only Pepe's agent key cannot spend the budget on answers for itself | 18 Dec | `contracts/channel-guard` |
+| **The owner CLI**: `pnpm run owner` with the owner's file only (freeze, providers, limits, merchants, terms, `keep-alive`), run on testnet | 22 Dec | `src/owner` |
+| **Stellar Registry**: the v6 guard wasm published as `unverified/channel-guard` 0.6.0, same hash as the deployed guard | 21 Dec | [Proof on testnet](#proof-on-testnet) |
+| **Interop on testnet**: Smart Account Kit 0.11.1 with a canonical OpenZeppelin wallet (v5 and v6), and the official MPP SDK serving and closing channels Pepe opened through channel-guard | 19 to 22 Dec | `interop/`, `docs/MPP-INTEROP.md` |
+| Limits per provider (v2, `#4112`) and removed providers get no new money (v3, `#4104`) | 14 Dec | `contracts/channel-guard` |
+| Pepe gets its money back alone, and the provider cashes in time | 14 Dec | `src/agent/pepe.ts`, `src/provider/provider.ts` |
+| Provider and Pepe rewritten to survive a hostile peer | 14 to 21 Dec | `src/provider`, `src/agent` |
+| An OpenAI-style API, so existing apps can pay per token by changing one line | 16 Dec | `src/gateway`, `examples/` |
+| CI, a guide to reuse the policy, the video and the recorded proof | 14 to 22 Dec | `.github`, `docs/` |
 
-| New | Where |
-|---|---|
-| Five new versions of channel-guard (v2 to v6): limits per provider, removed providers, the hidden-call fix, a real freeze with a pinned voucher key, and direct payments to approved merchants. channel-guard had 16 contract tests on 13 December and has 87 now | `contracts/channel-guard` |
-| pepe-account v6: settles every guard approval inside the signed tree that wrote it, and refuses an agent key that is also an owner. 6 contract tests | `contracts/pepe-account` |
-| Pepe gets its money back alone, and the provider cashes in time | `src/agent/pepe.ts`, `src/provider/provider.ts` |
-| The owner's controls: daily limit, provider limits, second provider, freeze, merchants, terms and `pnpm run owner` with the owner's key only | `src/owner`, demo page |
-| Provider and Pepe rewritten to survive a hostile peer. There were 11 TypeScript tests on 13 December and there are 213 now | `src/provider`, `src/agent`, `test/` |
-| An OpenAI-style API, so existing apps can pay per token by changing one line | `src/gateway`, `examples/` |
-| Runs with the MPP SDK, x402 and Smart Account Kit on testnet | `interop/`, `docs/MPP-INTEROP.md` |
-| CI, a guide to reuse the policy, the video and the recorded proof | `.github`, `docs/` |
-
-[CHANGELOG.md](CHANGELOG.md) has the details and the commits.
-
-</details>
+In numbers: channel-guard went from v1 to v6 and from 16 to 87 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 213. [CHANGELOG.md](CHANGELOG.md) has the details and the commits.
 
 ## What we built
 
@@ -158,16 +162,19 @@ The money could only reach a channel of a provider that was approved at the time
 | v3 | [`d6eabb87…`](https://stellar.expert/explorer/testnet/tx/d6eabb87f2139d49888742f9e21fc26a39ffb84fda643246b70722b458042515) | [`796e3ee9…`](https://stellar.expert/explorer/testnet/tx/796e3ee9d63363a3654ea3cd45ce2f50e1119dd727e4f2b2770209b01638aa6d) | **it worked**: [`87f84b9d…`](https://stellar.expert/explorer/testnet/tx/87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15) |
 | v4 | [`19de43ac…`](https://stellar.expert/explorer/testnet/tx/19de43ac0160b94d05294db08f10257dc85c3853804715a6e276fd5e6774366a) | [`9337ac6e…`](https://stellar.expert/explorer/testnet/tx/9337ac6e44b71f753f7b2cd34978c42811b2b28e25251a89def7a128d999c487) | **refused**: `#4110 UnexpectedTransfer` |
 
-In v4 an approval is only valid in the ledger that wrote it, the transfer checks the provider again, and a channel cannot be recorded twice. Four contract tests cover it, and `pnpm prove-hidden-call` repeats it on testnet. Any policy that keeps state between contexts should check for this.
+In v4 an approval is only valid in the ledger that wrote it, the transfer checks the provider again, and a channel cannot be recorded twice. Four contract tests cover it, and `pnpm prove-hidden-call` repeats it on testnet.
+
+This is a known class of bug, not a new discovery: a policy's checks also run for a sub-invocation that never executes, so state it writes there can be left behind. The [Perch recovery docs](https://github.com/stellar-registry/perch/blob/main/docs/DEFERRED.md) describe the same pattern for their own policy. What we add is a working exploit on our own v3, on testnet, and the fixes in v4 and v6. Any policy that keeps state between contexts should check for this.
 
 v4 still left a smaller gap: inside one ledger, an agent could sign an `open`, hide it under another call, and send a bare transfer to the channel's address before the channel exists. In v6, pepe-account asks the guard after every signature check whether an approval is still waiting (`assert_settled`), so such a signed tree fails whole with `#4110`. A wallet that does not make this call keeps the v4 guarantee; [the guide](docs/USE-CHANNEL-GUARD.md#settle-approvals-in-the-same-signed-tree) explains how its owner recovers money parked that way. One case is still accepted on v6: a hidden `open` or `top_up` that carries its own deposit transfer (see [Honest notes](#honest-notes)). It moves no money but uses up budget.
 
 ## Why this is hard
 
-- **A policy that authorizes contracts that don't exist yet.** channel-guard recomputes the factory's deployment salt (`sha256(DeploymentSaltPreimage(from, salt))`). It asks the host for the address `with_address(factory, salt).deployed_address()` will produce, then pins the inner `__constructor` and `transfer` contexts to it. The order matters: the guard sees `open` → `__constructor` → `transfer` and must refuse any transfer it did not arm itself.
-- **Signing smart-account auth from JavaScript with stellar-sdk 17.** The OZ account wants an `AuthPayload` with one context rule id per authorization context, and a digest over `AuthDigestPreimage{account, signature_payload, context_rule_ids}`. `src/lib/soroban.ts` builds both and plugs them into `authorizeEntry` as a custom signature.
-- **Paying per token at network speed.** The official MPP SDK prepares each commitment with an RPC simulation (~400 ms per payment in our test). We build the commitment bytes locally (an XDR `ScVal` map, keys sorted, domain `chancmmt`, network hash) and sign them in **about 1 ms** (0.88 ms on average in the recorded run on the landing). The channel contract accepts these signatures.
-- **Errors that hide.** A policy failure inside `__check_auth` surfaces only as `Error(Auth, InvalidAction)`. We read the diagnostic events to recover the guard's own error code, so the demo can say *why* each attack failed.
+- **Authorizing a contract that does not exist yet.** channel-guard recomputes the factory's deployment salt (`sha256(DeploymentSaltPreimage(from, salt))`). It asks the host for the address `with_address(factory, salt).deployed_address()` will produce, then pins the inner `__constructor` and `transfer` contexts to it. The order matters: the guard sees `open` → `__constructor` → `transfer` and must refuse any transfer it did not arm itself. (This part is channel-guard v1, from 13 December.)
+- **Settling every approval in the tree that signed it.** A policy is asked about every call in a signed tree, even calls that never run, and it cannot see on its own whether its approval was used. Since v6, pepe-account calls the guard's `assert_settled` at the end of `__check_auth`, after the OpenZeppelin checks, for every rule that carries the guard. If an approval is still waiting, the whole signature fails with `#4110`, so nothing is parked for later ([the hole above](#the-hole-we-found-in-our-own-policy); attack 8 below).
+- **A policy that x402 facilitators accept.** x402 facilitators refuse a payment whose simulation emits any event other than the token's `transfer`, and they cap the fee they pay. So a direct payment to a merchant publishes no guard event, writes no new entry and extends no storage (`contracts/channel-guard/src/guard.rs`, step 6). The public x402.org facilitator settled one at a simulated 19,823 stroops ([`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e)). The trade-off: an agent that only pays merchants needs someone to call `keep_alive`, because direct payments renew nothing.
+
+Not new, and said so: Pepe builds voucher commitments locally and signs them in about 1 ms (0.88 ms on average in the recorded run). The MPP SDK's main branch does the same since its #64 (not released; npm 0.7.1 still simulates each commitment over RPC). A test checks our bytes against the SDK's own code, and the SDK's server closed channels with Pepe's vouchers on testnet ([docs/MPP-INTEROP.md](docs/MPP-INTEROP.md)).
 
 ## Proof on testnet
 
@@ -263,7 +270,14 @@ Other runs: first channel opened through the guard [`82f3c149…`](https://stell
 
 **Try it yourself, no setup.** The landing's [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) box asks a second smart account, *public Pepe*, to pay whoever and however much you choose. Its agent key is published in [deployments/public-pepe.json](deployments/public-pepe.json) on purpose, and it holds 1,000 testnet USDC under a 0.5 USDC daily budget. The request is signed with that key and simulated in enforcing mode by a small Vercel function ([src/live/try.ts](src/live/try.ts)), so channel-guard answers on testnet and nothing is sent. The function holds no secret of ours. From the command line: `pnpm try-public open random 0.1 12`.
 
-`pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. The contracts refuse ten. The last is stopped off-chain by the provider. Attacks 7 and 8 only simulate: even if the guard allowed one, nothing would be sent.
+`pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. Attacks 7 and 8 only simulate: even if the guard allowed one, nothing would be sent.
+
+Not all 11 are stopped by channel-guard. Who stops each one:
+
+- **channel-guard, 7:** attacks 1 to 4 and 6 to 8 (attack 8 through pepe-account's `assert_settled` call).
+- **The Soroban host, 1:** attack 5. Pepe's key cannot call its own rulebook, because the guard is the agent rule's own policy and the host refuses the re-entry.
+- **The channel contract, 2:** attacks 9 and 10, a forged and a replayed voucher.
+- **The provider, 1:** attack 11, off-chain, at the 32-token credit window.
 
 After the attacks comes one **control, not an attack**: Pepe pays the approved merchant 0.01 USDC, inside every limit. It must be allowed, so the run shows the leash is not just refusing everything. It is only simulated and never submitted by us, and it is not counted in "11 of 11". The signed authorization does reach the testnet RPC inside the simulation request, so on a simulation-only run signatures expire two ledgers ahead (about 10 seconds) instead of the usual 60 (about 5 minutes). `pnpm attacks` exits 0 only when every attack is blocked and the control is allowed.
 
@@ -330,14 +344,14 @@ On testnet (2026-12-23 UTC), with only the owner's file: `pnpm run owner freeze`
 
 More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push.
 
-**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 121 contract tests (channel 26, channel-factory 2, channel-guard 87, pepe-account 6). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 213 TypeScript tests (212 pass, 1 is skipped because its fixture comes from the v5 account). `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
+**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 121 contract tests: 93 of ours (channel-guard 87, pepe-account 6) and 28 that came with the vendored stellar-experimental channel (26) and factory (2). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 213 TypeScript tests (212 pass, 1 is skipped because its fixture comes from the v5 account). `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
 
 ## Honest notes
 
 - **Where the keys live.** The demo plays the owner, Pepe and the provider on one machine, so it loads all the keys. `pnpm agent` and `pnpm reclaim` read only Pepe's two files: its agent key (`.env.testnet`) and its payment key (`.env.testnet.vouchers`). In a real deployment, keep the owner's key off Pepe's machine: whoever has it can change every limit.
 - **The channel factory has an admin**, who can change the code of future channels. Here it is the deployer's key, which is in no file Pepe reads. The provider refuses channels whose code it does not know.
-- **Built with an AI assistant.** Most of the code and docs were drafted with Claude (Anthropic) through Claude Code, and every commit says so. The product itself runs an open model locally. What the AI did and how each claim is checked: [docs/AI-USE.md](docs/AI-USE.md).
-- **Every link is checked.** `pnpm verify-live` confirms that the landing, the video and each of the transactions and contracts linked here exist on testnet. It runs every hour on GitHub Actions.
+- **Built with an AI assistant.** Most of the code and docs were drafted with Claude (Anthropic) through Claude Code, and every non-merge commit says so (merge commits carry no trailer). The product itself runs an open model locally. What the AI did and how each claim is checked: [docs/AI-USE.md](docs/AI-USE.md).
+- **Every link is checked.** `pnpm verify-live` confirms that the landing, the video and each of the transactions and contracts linked here exist on testnet. It is scheduled every hour on GitHub Actions; GitHub delays scheduled runs, so in practice it runs every few hours, and on every push to `main`.
 - **Not audited.** We found two holes in our own policy while building it. Do not put real money in it yet.
 - **What a stolen key can still do.** Since v5 the owner pins the key that signs Pepe's payments, and it lives in its own file (`.env.testnet.vouchers`), apart from Pepe's agent key. A thief with only the agent key can no longer open a channel and spend the budget on answers for themselves (`#4115`). A thief with both keys still can, up to the daily budget and only with approved providers. Since v6 a thief with the agent key can also pay the approved merchants directly, up to `max_payment` each time and inside the same daily budget. They still cannot pay anyone else, go over the budget, or keep the money. After a freeze, money already inside an open channel can still pay that provider, up to the deposit; Pepe or the owner can close it.
 - **Timing.** Development started on 13 December 2026, the day before the submission period opened on 14 December, 10:00 (UTC-6). The commit history shows exactly what was written when. The rules score only work done during the submission period; every commit dated 13 December is pre-period work.
@@ -387,7 +401,7 @@ Redesigned on 2026-12-16 and again on 2026-12-17. The first version was hard to 
 
 **Buttons.** Three levels. Filled is the one main action (*Watch the demo* on the landing, *Ask and pay* in the demo). Outlined is everything else. A text link, underlined in yellow, is a reference such as a transaction. Red outline is only for *Freeze Pepe*.
 
-**Structure.** The landing opens with the message and the demo video right under it, so the product is the first picture. Then one idea per section: what one answer costs, the four rules, the attacks, what happens when something goes wrong, how to use it. The live demo puts the question on the left, and the counters and the leash on the right.
+**Structure.** The landing opens with the message and the demo video right under it, so the product is the first picture. Then one idea per section: what one answer costs, the six rules, the attacks, what happens when something goes wrong, how to use it. The live demo puts the question on the left, and the counters and the leash on the right.
 
 **Motion.** Only what carries meaning: a result fades in and a payment counter moves. All of it stops with reduced motion.
 
