@@ -1,6 +1,6 @@
 # Operations: run it, use it, control it
 
-The long version of the README's [Run it](../README.md#run-it) section: every step, the OpenAI-style API, the owner's controls from the terminal, and the two-minute phone check. Every command is also listed in [AGENTS.md](../AGENTS.md).
+The long version of the README's [Run it](../README.md#run-it) section: every step, the OpenAI-style API, the owner's controls from the terminal, the attacks and the try-it box, and the two-minute phone check. Every command is also listed in [AGENTS.md](../AGENTS.md).
 
 ## How to run, step by step
 
@@ -20,15 +20,18 @@ The long version of the README's [Run it](../README.md#run-it) section: every st
 
 ### Clean up afterwards
 
-The deploy creates local Stellar identities and gitignored secrets files, and it replaces `deployments/testnet.json` with your deployment:
+The deploy creates local Stellar identities named `lom-*` and gitignored secrets files, and it replaces `deployments/testnet.json` with your deployment. `data/` (or your `LEASH_DATA_DIR`) keeps Pepe's local channel records.
+
+The command below removes all of that without asking: `stellar keys rm` asks once per identity unless you pass `--force`. Do not run it on a machine whose `lom-*` identities hold keys you want to keep, for example the machine that runs the live demo. `lom-provider-2` only exists if the owner approved the second provider (`approve-provider.ts`); a missing identity is skipped quietly.
 
 ```bash
-for k in lom-deployer lom-submitter lom-provider lom-funder lom-owner-fees lom-merchant lom-provider-2; do stellar keys rm "$k"; done
-rm .env.testnet*
+for k in lom-deployer lom-submitter lom-provider lom-funder lom-owner-fees lom-merchant lom-provider-2; do stellar keys rm --force "$k" 2>/dev/null || true; done
+rm -f .env.testnet*
 git checkout deployments/testnet.json
+rm -rf data
 ```
 
-`data/` keeps Pepe's local channel records; delete it too for a clean folder.
+Each new deploy moves the older records to `data.prev-<timestamp>` (or to `prev-<timestamp>` inside `LEASH_DATA_DIR`); delete those too for a clean folder. Each line runs on its own, so it also works when pasted into zsh, which stops a line whose pattern matches no file.
 
 ### Tests
 
@@ -88,6 +91,16 @@ On testnet (2026-12-23 UTC), with only the owner's file: `pnpm run owner freeze`
 **Provider vanished?** `pnpm reclaim` (or the "Reclaim" button on the demo page) gets Pepe's money back without the provider's help. Pepe starts the close and the provider gets 12 ledgers, about a minute, to cash Pepe's last voucher. Then Pepe takes back the rest. channel-guard allows both calls only on channels it saw Pepe open. A recorded run is on the landing page.
 
 **Landing page.** `node scripts/record-proof.mjs` runs the attacks and the control payment against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
+
+## The attacks and the try-it box, in full
+
+The long version of the README's [Attacks, 11 of 11 stopped](../README.md#attacks-11-of-11-stopped).
+
+**Try it yourself, no setup.** The landing's [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) box asks a second smart account, *public Pepe*, to pay whoever and however much you choose. Its agent key is published in [deployments/public-pepe.json](../deployments/public-pepe.json) on purpose, and it holds 1,000 testnet USDC under a 0.5 USDC daily budget. The request is signed with that key and simulated in enforcing mode by a small Vercel function ([src/live/try.ts](../src/live/try.ts)), so channel-guard answers on testnet and nothing is sent. The function holds no secret of ours. Five one-tap cases, each run live on testnet when tapped: a channel to a stranger (#4104), a channel over the daily budget (#4105), a channel whose payments a thief's key signs (#4115), and a direct payment to the approved merchant of 0.01 USDC (allowed while today's shared 0.5 USDC budget lasts; it resets at 00:00 UTC) or 0.2 USDC (#4117, over its 0.1 USDC cap). Each visitor gets a few tries a minute, because the testnet RPC is shared; only requests that parse count, and a refused request says how many seconds to wait. From the command line: `pnpm try-public open random 0.1 12`.
+
+`pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. Attacks 7 and 8 only simulate: even if the guard allowed one, nothing would be sent. Not all 11 are stopped by channel-guard. channel-guard stops 7: attacks 1 to 4 and 6 to 8 (attack 8 through pepe-account's `assert_settled` call). The Soroban host stops attack 5: Pepe's key cannot call its own rulebook, because the guard is the agent rule's own policy and the host refuses the re-entry. The channel contract stops 9 and 10, a forged and a replayed voucher. The provider stops 11, off-chain, at the 32-token credit window.
+
+After the attacks comes one **control, not an attack**: Pepe pays the approved merchant 0.01 USDC, inside every limit. It must be allowed, so the run shows the leash is not just refusing everything. It is only simulated and never submitted by us, and it is not counted in "11 of 11". The signed authorization does reach the testnet RPC inside the simulation request, so on a simulation-only run signatures expire two ledgers ahead (about 10 seconds) instead of the usual 60 (about 5 minutes). `pnpm attacks` exits 0 only when every attack is blocked and the control is allowed.
 
 ## Two-minute phone check
 

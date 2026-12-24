@@ -1,4 +1,4 @@
-> **In force since 2026-12-17:** the tokens at the top of `web/index.html` and DESIGN_NOTES in the README. Ink black plus one brand yellow (`#FFC62E`), Figtree, three button levels, 8 px radius. The generated suggestions below are kept only as a record.
+> **In force since 2026-12-17:** the tokens at the top of `web/index.html` and the design notes in [docs/DESIGN.md](../../docs/DESIGN.md#design-notes-logo-type-color-and-page-structure). Ink black plus one brand yellow (`#FFC62E`), Figtree, three button levels, 8 px radius. The generated suggestions below are kept only as a record.
 
 # Design System Master File
 

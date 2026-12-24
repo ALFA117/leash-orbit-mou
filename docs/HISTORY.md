@@ -10,12 +10,12 @@ channel-guard v1 was written on 13 December, the day before the period opened: a
 
 | New in the period | When | Where |
 |---|---|---|
-| **The hidden-call hole, found and closed.** We used calls that are signed but never made to move 0.3 USDC on v3 while Pepe was frozen ([`87f84b9d…`](https://stellar.expert/explorer/testnet/tx/87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15)); v4 refuses the same attack with `#4110` | 14 Dec | [below](../README.md#the-hole-we-found-in-our-own-policy), `pnpm prove-hidden-call` |
+| **The hidden-call hole, found and closed.** We used calls that are signed but never made to move 0.3 USDC on v3 while Pepe was frozen ([`87f84b9d…`](https://stellar.expert/explorer/testnet/tx/87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15)); v4 refuses the same attack with `#4110` | 14 Dec | [in the README](../README.md#the-hole-we-found-in-our-own-policy), `pnpm prove-hidden-call` |
 | **`assert_settled` in pepe-account v6.** After the OpenZeppelin checks, the account asks the guard whether an approval is still unused, so a signed tree that hides a deposit approval fails whole | 19 Dec | `contracts/pepe-account` |
 | **Direct payments to approved merchants**, up to `max_payment` each, inside the same budget. The guard publishes no event and extends no TTL on them, so the public x402.org facilitator verified and settled one ([`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e)) | 19 to 21 Dec | `contracts/channel-guard`, `interop/x402` |
 | **A real freeze and a pinned voucher key** (v5): `set_frozen` (`#4114`) and the owner's `commitment_key` (`#4115`), so a thief with only Pepe's agent key cannot spend the budget on answers for itself | 18 Dec | `contracts/channel-guard` |
 | **The owner CLI**: `pnpm run owner` with the owner's file only (freeze, providers, limits, merchants, terms, `keep-alive`), run on testnet | 22 Dec | `src/owner` |
-| **Stellar Registry**: the v6 guard wasm published as `unverified/channel-guard` 0.6.0, same hash as the deployed guard | 21 Dec | [Proof on testnet](../README.md#proof-on-v6) |
+| **Stellar Registry**: the v6 guard wasm published as `unverified/channel-guard` 0.6.0, same hash as the deployed guard | 21 Dec | [Proof on v6](../README.md#proof-on-v6) |
 | **Interop on testnet**: Smart Account Kit 0.11.1 with a canonical OpenZeppelin wallet (v5 and v6), and the official MPP SDK serving and closing channels Pepe opened through channel-guard | 19 to 22 Dec | `interop/`, [`docs/MPP-INTEROP.md`](MPP-INTEROP.md) |
 | Limits per provider (v2, `#4112`) and removed providers get no new money (v3, `#4104`) | 14 Dec | `contracts/channel-guard` |
 | Pepe gets its money back alone, and the provider cashes in time | 14 Dec | `src/agent/pepe.ts`, `src/provider/provider.ts` |
