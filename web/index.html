@@ -146,9 +146,12 @@
   .pair { margin-top: auto; display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r); background: var(--tint); font-size: var(--fs-small); line-height: 1.45; }
   .pair dt { color: var(--muted); } .pair dd { font: 500 var(--fs-small)/1.45 var(--mono); overflow-wrap: anywhere; color: var(--ink); } .pair dd + dt { margin-top: 4px; }
   .pair a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+  .pair dt a { display: inline-block; min-height: 0; padding: 12px 0; margin: -12px 0; }
   .note { margin-top: 28px; max-width: 80ch; color: var(--muted); font-size: 16px; line-height: 1.6; } .note b { color: var(--ink); }
-  .note a { padding: 10px 0; } .note + .note { margin-top: 12px; }
-  code { font: 500 max(14px, .9em) var(--mono); overflow-wrap: anywhere; } .cards3 p a { padding: 10px 0; }
+  /* inline links: 44px tall tap area, without changing the line spacing */
+  .note a, .cards3 p a { display: inline-block; padding: 10px 0; margin: -10px 0; }
+  .note + .note { margin-top: 12px; }
+  code { font: 500 max(14px, .9em) var(--mono); overflow-wrap: anywhere; }
 
   /* costs and the comparison table */
   .costs { margin-top: 28px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
@@ -158,6 +161,7 @@
   .cmp caption { text-align: left; font: 600 var(--fs-heading)/1.3 var(--sans); padding-bottom: 12px; }
   .cmp th, .cmp td { text-align: left; vertical-align: top; padding: 14px 16px 14px 0; border-top: 1px solid var(--line); }
   .cmp thead th { font-size: var(--fs-small); color: var(--muted); font-weight: 600; border-top: 0; }
+  .cmp th a { display: inline-block; padding: 11px 0; margin: -11px 0; } .cmp-src { font-weight: 400; color: var(--muted); font-size: var(--fs-small); }
   .cmp tbody th { font-weight: 600; } .cmp td { color: var(--muted); } .cmp tr.us th, .cmp tr.us td { color: var(--ink); font-weight: 600; }
 
   /* works with Stellar, and the v6 IDs */
@@ -339,7 +343,7 @@
 
     <section id="how" data-static aria-labelledby="t-how">
       <h2 id="t-how"><span id="r-vouchers">143</span> payments. Only <span id="r-txs">2</span> transactions.</h2>
-      <p class="sub">One real answer from an open AI model, recorded on Stellar testnet on <span id="r-date">14 Dec 2026</span> with channel-guard v4. The v6 runs are in the <a href="#proof">proof below</a>.</p>
+      <p class="sub">One real answer from an open AI model, recorded on Stellar testnet on <span id="r-date">14 Dec 2026</span> (Mexico City time) with channel-guard v4. The v6 runs are in the <a href="#proof">proof below</a>.</p>
       <p class="lanes-key" aria-hidden="true"><span><i></i>a Stellar transaction</span><span><i class="off"></i>off-chain, no transaction</span></p>
       <div class="actors" aria-hidden="true">
         <div>Owner<span>holds the rules</span></div>
@@ -384,7 +388,8 @@
           <dl class="pair">
             <dt>Address Pepe signed the deposit for, before it existed</dt><dd>CDL7UVAS26PQX4Y4IXPHRWH4TIMPWNM3MVCIJ2J4GZDUIJF7V5J6VC42</dd>
             <dt>Contract the factory then deployed: the same address</dt><dd>CDL7UVAS26PQX4Y4IXPHRWH4TIMPWNM3MVCIJ2J4GZDUIJF7V5J6VC42</dd>
-            <dt>v6 open, 22 Dec 2026, testnet</dt><dd><a href="https://stellar.expert/explorer/testnet/tx/6b9b2fc8e599e1382065503adc804ebca57f307a797cb7518eebc33f7c2ccac6" target="_blank" rel="noopener">tx 6b9b2fc8…</a></dd>
+            <dt>v6 open, 22 Dec 2026 UTC, testnet</dt><dd><a href="https://stellar.expert/explorer/testnet/tx/6b9b2fc8e599e1382065503adc804ebca57f307a797cb7518eebc33f7c2ccac6" target="_blank" rel="noopener">tx 6b9b2fc8…</a></dd>
+            <dt>channel-guard computes this address on-chain from the factory, Pepe's account and the salt (<a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/contracts/channel-guard/src/guard.rs#L571-L580" target="_blank" rel="noopener">guard.rs</a>). Redo the sum from the recorded tx:</dt><dd><code>pnpm predict-channel 6b9b2fc8e599e1382065503adc804ebca57f307a797cb7518eebc33f7c2ccac6</code></dd>
           </dl></li>
         <li><span class="num" aria-hidden="true">2</span><h3>Signed calls that never run</h3>
           <p>A smart account asks its policy about every call the agent signed, even calls the transaction never makes. On v3 we hid a deposit that way and moved 0.3 USDC past a freeze. <b>Since v6, Pepe's account calls the guard's <code>assert_settled</code></b> at the end of the check: if an approval is left unused, the whole signature fails (#4110).</p>
@@ -395,11 +400,11 @@
         <li><span class="num" aria-hidden="true">3</span><h3>Direct payments x402 accepts</h3>
           <p>x402 facilitators refuse a payment that emits any event besides the token's transfer. On a payment to an approved merchant, <b>channel-guard emits no event and writes no new entry</b>, so the public x402.org facilitator verified and settled 0.01 USDC from Pepe's leashed account.</p>
           <dl class="pair">
-            <dt>x402.org settled it, v6, 22 Dec 2026, testnet</dt><dd><a href="https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e" target="_blank" rel="noopener">tx 709ead3d…</a></dd>
+            <dt>x402.org settled it, v6, 22 Dec 2026 UTC, testnet</dt><dd><a href="https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e" target="_blank" rel="noopener">tx 709ead3d…</a></dd>
           </dl></li>
       </ol>
       <p class="note"><b>For developers:</b> attach channel-guard to the agent's rule of any OpenZeppelin smart account. <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/USE-CHANNEL-GUARD.md" target="_blank" rel="noopener">How to use channel-guard</a>.</p>
-      <p class="note"><b>What came before:</b> OpenZeppelin's <a href="https://github.com/OpenZeppelin/stellar-contracts/blob/main/packages/accounts/src/policies/recipient_guard.rs" target="_blank" rel="noopener">recipient_guard</a> (merged in #1008, in the <a href="https://github.com/OpenZeppelin/stellar-contracts/releases/tag/v0.9.0-rc.1" target="_blank" rel="noopener">v0.9.0-rc.1 pre-release</a>, not yet stable) allows transfers to addresses known in advance. The <a href="https://github.com/stellar-registry/perch/blob/main/docs/DEFERRED.md" target="_blank" rel="noopener">Perch docs</a> describe the same never-run-call pattern for their own policy. As far as we know, no other policy guards payment channels that do not exist yet; tell us if we missed one. Address prediction is channel-guard v1, written on 13 Dec, the day before the submission period; pieces 2 and 3 were built during it.</p>
+      <p class="note"><b>What came before:</b> OpenZeppelin's <a href="https://github.com/OpenZeppelin/stellar-contracts/blob/main/packages/accounts/src/policies/recipient_guard.rs" target="_blank" rel="noopener">recipient_guard</a> (merged in #1008, in the <a href="https://github.com/OpenZeppelin/stellar-contracts/releases/tag/v0.9.0-rc.1" target="_blank" rel="noopener">v0.9.0-rc.1 pre-release</a>, not yet stable) allows transfers to addresses known in advance. The <a href="https://github.com/stellar-registry/perch/blob/main/docs/DEFERRED.md" target="_blank" rel="noopener">Perch docs</a> describe the same never-run-call pattern for their own policy. As far as we know, no other policy guards payment channels that do not exist yet; tell us if we missed one. Address prediction is channel-guard v1, written on 13 Dec (Mexico City time), the day before the submission period; pieces 2 and 3 were built during it.</p>
     </section>
 
     <section class="split" data-static aria-labelledby="t-rules">
@@ -592,7 +597,7 @@
       <p class="sub">Anyone who wants an agent to pay for many small things, without handing it a wallet it can empty.</p>
       <ul class="cards3">
         <li><h3>People running agents</h3>
-          <p>Example: an overnight research agent. The owner sets <b>1 USDC a day</b> and 0.5 USDC per provider. At the demo's price, 0.0001 USDC a token, that buys 10,000 tokens a day.</p>
+          <p>Example: an overnight research agent. The owner sets <b>1 USDC a day</b> and 0.5 USDC per provider. At the demo's list price, 0.0001 USDC a token (set for the demo, not a market price), that buys up to 10,000 tokens a day across two providers. The budget counts what goes into channels.</p>
           <p>If the agent's key is stolen, <b>at most 1 USDC leaves that day</b> (up to 2 right around 00:00 UTC, when the day resets), only to providers and merchants the owner approved. The owner can freeze it at once.</p></li>
         <li><h3>Providers who sell per use</h3>
           <p>Get paid while you stream. You hold a signed voucher for every batch and cash the last one in one transaction.</p>
@@ -604,7 +609,7 @@
 
       <h3 style="margin-top:56px">What it costs in network fees</h3>
       <div class="costs">
-        <div><b>~$0.005</b><span>to open and close a channel (453,398 stroops, simulated on v6). About $0.07 when the open also renews the account's records (6,201,742 stroops, recorded).</span></div>
+        <div><b>~$0.005</b><span>to open and close a channel (453,398 stroops, simulated on v6). About $0.07 when the open also renews the account's records (6,201,742 stroops: a recorded v6 open plus a simulated close).</span></div>
         <div><b>$0</b><span>for each voucher in between: signed off-chain, no transaction.</span></div>
         <div><b>~$0.00014</b><span>for one x402 payment, which is one transaction per request (11,888 stroops, recorded).</span></div>
         <div><b>23 to 39</b><span>paid requests and the channel costs less in fees. About 520 when the open renews the records.</span></div>
@@ -619,7 +624,7 @@
           <tr><th scope="row">x402 alone</th><td data-label="Pays">one on-chain payment per request</td><td data-label="Limit">none built in; smart-account policies can be added, and they check plain transfers</td><td data-label="Checked by">the account's policies, if any</td></tr>
           <tr><th scope="row">MPP channels alone</th><td data-label="Pays">off-chain vouchers, open and close on-chain</td><td data-label="Limit">Stellar's channel guide describes no limit on the agent's key</td><td data-label="Checked by">no limit to check</td></tr>
           <tr><th scope="row">OpenZeppelin <code>spending_limit</code></th><td data-label="Pays">not a payment method</td><td data-label="Limit">how much leaves, not where it goes</td><td data-label="Checked by">Stellar, on-chain</td></tr>
-          <tr><th scope="row">Hosted agent wallets, e.g. Coinbase CDP Wallet MCP</th><td data-label="Pays">payments the host signs for the agent, x402 among them</td><td data-label="Limit">a rolling 24-hour USD budget that counts prepaid-channel deposits</td><td data-label="Checked by">the host's servers, before they sign</td></tr>
+          <tr><th scope="row">Hosted agent wallets, e.g. <a href="https://docs.cdp.coinbase.com/ai-agents/coinbase-for-agents/wallet-mcp" target="_blank" rel="noopener">Coinbase CDP Wallet MCP</a> <span class="cmp-src">(docs checked 2026-12-24)</span></th><td data-label="Pays">payments the host signs for the agent, including x402 and prepaid channels</td><td data-label="Limit">a rolling 24-hour USD budget that counts prepaid-channel deposits</td><td data-label="Checked by">the host's servers, before they sign</td></tr>
           <tr class="us"><th scope="row">Leash Orbit Mou (channel-guard)</th><td data-label="Pays">channels and direct payments, from one account</td><td data-label="Limit">approved providers and merchants, a cap per payment, one daily budget, a limit per provider and a freeze, also for channels that do not exist yet</td><td data-label="Checked by">Stellar, on-chain, in your own account</td></tr>
         </tbody>
       </table>
@@ -671,7 +676,7 @@ cd leash-orbit-mou
           <div><dt>Stellar Registry<span>unverified/channel-guard 0.6.0, wasm SHA-256</span></dt><dd class="id">34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f</dd><dd class="act"><button class="btn copy" type="button" data-copy="34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f" aria-label="Copy the channel-guard wasm hash">Copy</button><a href="https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392" target="_blank" rel="noopener">Publish tx</a></dd></div>
         </dl>
         <p class="sr-only" id="copy-say" role="status" aria-live="polite"></p>
-        <p class="note"><b>Honest limits:</b> testnet only, with Circle's testnet USDC. Not audited, so no real money yet. One known gap in v6 uses up budget but moves no money. <a href="https://github.com/ALFA117/leash-orbit-mou#honest-notes" target="_blank" rel="noopener">Honest notes</a> · <a href="https://github.com/ALFA117/leash-orbit-mou#proof-on-testnet" target="_blank" rel="noopener">every v6 transaction</a></p>
+        <p class="note"><b>Honest limits:</b> testnet only, with Circle's testnet USDC. Not audited, so no real money yet. One known gap in v6 uses up budget but moves no money. <a href="https://github.com/ALFA117/leash-orbit-mou#honest-notes" target="_blank" rel="noopener">Honest notes</a> · <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/deployments/testnet.json" target="_blank" rel="noopener">v6 deployment file</a> · <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">recorded runs</a></p>
         <h3 style="margin-top:40px">Earlier versions and recorded runs</h3>
       </div>
       <div class="cases" style="margin-top:20px">
@@ -1213,7 +1218,7 @@ async function renderStatic() {
   const rows = [["channel-guard v6 (ours)", d.channelGuard], ["Pepe's v6 account", d.pepeAccount], ["Channel factory", d.factory], ["USDC", d.usdc]];
   // The first runs (payment, reclaim, fair close, Provider B, owner limit) used the v1 deployment.
   if (p.depV5) rows.push(["channel-guard v5 (runs until 2026-12-21)", p.depV5.channelGuard], ["Pepe's v5 account", p.depV5.pepeAccount]);
-  if (p.depV4) rows.push(["channel-guard v4 (the 143-payment run, 14 Dec)", p.depV4.channelGuard], ["Pepe's v4 account (the 143-payment run)", p.depV4.pepeAccount]);
+  if (p.depV4) rows.push(["channel-guard v4 (the 143-payment run, 14 Dec, Mexico City time)", p.depV4.channelGuard], ["Pepe's v4 account (the 143-payment run)", p.depV4.pepeAccount]);
   if (p.depV2) rows.push(["channel-guard v2 (provider limit run)", p.depV2.channelGuard], ["Pepe's v2 account (provider limit run)", p.depV2.pepeAccount]);
   if (p.depV1) rows.push(["channel-guard v1 (first runs)", p.depV1.channelGuard], ["Pepe's v1 account (first runs)", p.depV1.pepeAccount]);
   $("contracts").innerHTML = rows.map(([k, v]) => `<li><span>${k}</span>${link("contract", v)}</li>`).join("");
