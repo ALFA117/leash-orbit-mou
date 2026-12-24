@@ -6,6 +6,8 @@ name: Fresh deploy
 # deploy approves a new merchant (lom-merchant, MAX_PAYMENT 0.1 USDC, its default), and the demo starts with a
 # mock LLM. Then Pepe pays for one answer, and `pnpm attacks` must block all 11 attacks and allow the control
 # payment: it exits 1 otherwise, and the step fails (bash runs with -o pipefail, so `| tee` keeps the exit code).
+# Two jobs: "wasm-hash" is the default path, with Rust removed from the runner, so the deploy must use the
+# contract code already on testnet; "build" sets LEASH_BUILD=1 and builds the 5 contracts from source first.
 # The run's summary lists the new contracts and transactions with stellar.expert links.
 # Testnet only: nothing here has value, no key leaves the runner, nothing is committed back.
 on:
@@ -22,8 +24,16 @@ concurrency:
 
 jobs:
   fresh-deploy:
-    name: One-command deploy, a paid answer, the 11 attacks and the control
+    name: One-command deploy (${{ matrix.path }}), a paid answer, the 11 attacks and the control
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - path: wasm-hash
+            leash_build: ""
+          - path: build
+            leash_build: "1"
     timeout-minutes: 60
     defaults:
       run:
@@ -33,14 +43,22 @@ jobs:
       LEASH_LLM: mock
       PORT: "8787"
       PROVIDER_URL: ws://localhost:8787
+      LEASH_BUILD: ${{ matrix.leash_build }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Rust from rust-toolchain.toml (1.100.1, wasm32v1-none)
+      - name: Rust from rust-toolchain.toml (1.100.1, wasm32v1-none), build job only
+        if: matrix.leash_build == '1'
         run: |
           rustup toolchain install
           rustc --version
+      - name: No Rust on the runner (wasm-hash job; ubuntu-latest ships it in ~/.cargo and ~/.rustup)
+        if: matrix.leash_build != '1'
+        run: |
+          rm -rf "$HOME/.cargo" "$HOME/.rustup" "${CARGO_HOME:-$HOME/.cargo}" "${RUSTUP_HOME:-$HOME/.rustup}"
+          if command -v cargo || command -v rustc; then echo "::error::Rust is still on PATH"; exit 1; fi
+          echo "no cargo, no rustc"
       # The SHA-256 is the digest GitHub publishes for this release asset (gh api repos/stellar/stellar-cli/releases/tags/v30.0.1).
       - name: stellar-cli 30.0.1
         run: |
@@ -67,7 +85,7 @@ jobs:
         run: |
           ./scripts/run.sh > "$LOGS/run.log" 2>&1 &
           pid=$!
-          # The first build of the contracts takes most of the wait.
+          # Friendbot, the testnet DEX and the deploys take most of the wait (and the build, in the build job).
           for _ in $(seq 1 300); do
             curl -sf --max-time 30 "http://127.0.0.1:$PORT/api/state" >/dev/null && break
             kill -0 "$pid" 2>/dev/null || { cat "$LOGS/run.log"; echo "::error::run.sh stopped before the demo answered"; exit 1; }
@@ -76,6 +94,7 @@ jobs:
           cat "$LOGS/run.log"
           curl -sf --max-time 30 "http://127.0.0.1:$PORT/api/state" >/dev/null || { echo "::error::the demo did not answer within 25 minutes"; exit 1; }
           echo "READY=$(date +%s)" >> "$GITHUB_ENV"
+          if [ "${LEASH_BUILD:-}" != 1 ] && [ -d target ]; then echo "::error::the wasm-hash job built something (target/ exists)"; exit 1; fi
       - name: Pepe pays for one answer
         run: pnpm agent "In one sentence, why does paying per token need payment channels?" 2>&1 | tee "$LOGS/agent.log"
       - name: The 11 attacks and the control payment (fails unless all 11 are blocked and the control is allowed)
@@ -102,6 +121,10 @@ jobs:
             `## Fresh deploy on Stellar testnet, ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
             "",
             `Clean runner, empty Stellar config, no repository secrets: \`./scripts/run.sh\` deployed everything and started the demo in ${mins}. Testnet only.`,
+            "",
+            process.env.LEASH_BUILD === "1"
+              ? "Path: `LEASH_BUILD=1`, the 5 contracts built from source, then deployed."
+              : "Path: default, no Rust on the runner; the 5 contracts deployed from the code already on testnet (`--wasm-hash`).",
             "",
             "| Contract | ID |",
             "|---|---|",
