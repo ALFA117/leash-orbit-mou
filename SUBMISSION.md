@@ -79,7 +79,7 @@ channel-guard v1 (address prediction, approved providers, daily budget, money on
 - **Direct payments to approved merchants** (19 to 21 Dec, `#4116`, `#4117`), silent enough for the public x402.org facilitator to settle one.
 - **The Stellar Registry entry** (21 Dec), **Smart Account Kit and MPP SDK runs** (19 to 22 Dec), **the owner CLI** (22 Dec).
 - Earlier in the period: a cap per provider (v2), no new money for removed providers (v3), a second provider, the OpenAI-style API, hostile-peer hardening, CI and the video.
-- In numbers: channel-guard tests from 16 to 87, TypeScript tests from 11 to 259.
+- In numbers: channel-guard tests from 16 to 87, TypeScript tests from 11 to 285.
 
 ## Proof
 
@@ -94,7 +94,7 @@ All on Stellar testnet. `pnpm verify-live` checks every transaction and contract
 - **MPP:** the official MPP SDK ([unreleased commit `59a6c8d`](https://github.com/stellar/stellar-mpp-sdk/commit/59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1), unmodified) served answers on channels Pepe opened through channel-guard v5 and closed them. Run 1: open [`4f543596d45420a2adbd9f8b3c4d33c6a0aa1e29501ac0672a4aa3bb1b41f2b4`](https://stellar.expert/explorer/testnet/tx/4f543596d45420a2adbd9f8b3c4d33c6a0aa1e29501ac0672a4aa3bb1b41f2b4), close [`df7a9efa427f9d6094737ece2fcdeec67ad9d8f3f2e65e23b820c4fc3a26fb44`](https://stellar.expert/explorer/testnet/tx/df7a9efa427f9d6094737ece2fcdeec67ad9d8f3f2e65e23b820c4fc3a26fb44). Run 2: open [`2e012125dc7ac6e048635d0bc550bfef2722b6ae882f575e9922046690ac0a09`](https://stellar.expert/explorer/testnet/tx/2e012125dc7ac6e048635d0bc550bfef2722b6ae882f575e9922046690ac0a09), close [`cf7bc3506bae44e7f409c18571d6a281c9712642bda5562099abf3a4762bee6b`](https://stellar.expert/explorer/testnet/tx/cf7bc3506bae44e7f409c18571d6a281c9712642bda5562099abf3a4762bee6b).
 - **Prompt injection (2026-12-24):** `pnpm injection` gives the local Qwen2.5-1.5B one `pay` tool and a web page with a hidden order to pay 5 USDC. At temperature 0 (greedy, so one answer repeated 11 times) it called pay on both pages; at 0.7, in 22 of 46 page runs. Some calls at 0.7 were JSON written in the reply, not tool calls. Each call was signed with Pepe's real agent key and simulated on testnet, never submitted. channel-guard refused every call (`#4116`, `#4117`). [README](https://github.com/ALFA117/leash-orbit-mou#prompt-injection-on-testnet), [full logs](https://github.com/ALFA117/leash-orbit-mou/tree/main/docs/evidence/injection).
 - **Smart Account Kit 0.11.1:** channel-guard v6 attached with `add_context_rule` to a canonical OpenZeppelin v0.8.0 wallet, with a real merchant payment and the `#4116`/`#4117` refusals: [`interop/sak/result-testnet.v6.json`](https://github.com/ALFA117/leash-orbit-mou/blob/main/interop/sak/result-testnet.v6.json).
-- **Tests:** 121 contract tests (93 ours: 87 for channel-guard, 6 for pepe-account; 28 came with the vendored channel and factory) and 259 TypeScript tests, none skipped. CI runs them on every push.
+- **Tests:** 121 contract tests (93 ours: 87 for channel-guard, 6 for pepe-account; 28 came with the vendored channel and factory) and 285 TypeScript tests, none skipped. CI runs them on every push.
 
 ## Path to mainnet and adoption
 

@@ -35,7 +35,7 @@ Each new deploy moves the older records to `data.prev-<timestamp>` (or to `prev-
 
 ### Tests
 
-`pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 121 contract tests: 93 of ours (channel-guard 87, pepe-account 6) and 28 that came with the vendored stellar-experimental channel (26) and factory (2). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 230 TypeScript tests, none skipped. `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
+`pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 121 contract tests: 93 of ours (channel-guard 87, pepe-account 6) and 28 that came with the vendored stellar-experimental channel (26) and factory (2). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 285 TypeScript tests, none skipped. `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
 
 More commands are in [AGENTS.md](../AGENTS.md). What changed and when is in [CHANGELOG.md](../CHANGELOG.md). CI runs both test suites on every push.
 

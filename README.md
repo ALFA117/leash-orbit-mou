@@ -60,7 +60,7 @@ The technical detail:
 |---|---|---|
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): one tap per case (a stranger, over budget, a thief's key, the approved merchant) | channel-guard answering on testnet, with a key that is public on purpose |
-| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 259 TypeScript tests, none skipped, including hostile agents and hostile providers |
+| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 285 TypeScript tests, none skipped, including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
 | 1 min | Open the [proof on v6](#proof-on-v6) and the [fresh-deploy run](https://github.com/ALFA117/leash-orbit-mou/actions/runs/51651404115) | the live contracts, the Registry hash, and a clean runner blocking 11 of 11 attacks |
 
@@ -74,7 +74,7 @@ pnpm llm           # optional, in another terminal: a free local model (needs br
 - **Needs.** Node 22.12+, pnpm and the Stellar CLI 30+ (plus curl). No Rust: the first run deploys your own copy of every contract from the code already on testnet (`stellar contract deploy --wasm-hash`, the same bytes as the source build below). `LEASH_BUILD=1 ./scripts/run.sh` builds the contracts from source first, which needs Rust through rustup. `run.sh` lists everything missing at once, each with the command that installs it.
 - **Settings.** Nothing is required. Every variable, with its default, is in [.env.example](.env.example) and [AGENTS.md](AGENTS.md#environment). The deploy writes one gitignored `.env.testnet*` file per role. `MERCHANTS=G...,G...` approves your own merchants and `MERCHANTS=none` turns direct payments off. `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` point to any server with an OpenAI-style API. With no model running, the provider uses mock text and labels it in every answer.
 - **Check it.** `pnpm attacks` in another terminal runs the 11 attacks against your deployment. [`fresh-deploy.yml`](.github/workflows/fresh-deploy.yml) runs `./scripts/run.sh` on a clean GitHub runner, once with no Rust and once with `LEASH_BUILD=1`. Its run on 2026-12-24 passed: [11 of 11 attacks blocked, the control payment allowed](https://github.com/ALFA117/leash-orbit-mou/actions/runs/51651404115). That run is older than the no-Rust default, so it built the contracts from source.
-- **Tests.** `pnpm test:contracts` runs 121 contract tests, 93 of them ours (channel-guard 87, pepe-account 6). `pnpm test` runs 259 TypeScript tests, none skipped. `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
+- **Tests.** `pnpm test:contracts` runs 121 contract tests, 93 of them ours (channel-guard 87, pepe-account 6). `pnpm test` runs 285 TypeScript tests, none skipped. `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
 - **Use it in your own app.** `pnpm gateway` gives you an OpenAI-style API on your machine. An app that already uses the OpenAI SDK changes one line (`baseURL: "http://127.0.0.1:8788/v1"`), and Pepe pays for each answer per token, inside the limits its owner set on-chain. If the leash refuses, the app gets HTTP 402 with the reason, for example `channel-guard #4104 ProviderNotApproved`. Try it with `pnpm demo`, `pnpm gateway` and `pnpm example`. Streaming, limits and a recorded testnet run: [docs/OPERATIONS.md](docs/OPERATIONS.md#use-it-in-your-own-app).
 - **Clean up.** The deploy creates local Stellar identities named `lom-*`, gitignored `.env.testnet*` key files and Pepe's records in `data/`, and it replaces `deployments/testnet.json` with yours. This removes them without asking, so do not run it on a machine whose `lom-*` identities hold keys you want to keep. An identity that does not exist (`lom-provider-2` only exists if the second provider was approved) is skipped quietly:
 
@@ -226,7 +226,7 @@ Development started on 13 December 2026, the day before the submission period op
 - **The owner CLI** (22 Dec), **the Stellar Registry** entry `unverified/channel-guard` 0.6.0 (21 Dec), and **interop** with Smart Account Kit and the MPP SDK on testnet (19 to 22 Dec).
 - Limits per provider (v2) and no new money for removed providers (v3), a provider and a Pepe that survive hostile peers, the OpenAI-style API, CI, the reuse guide and the video (14 to 22 Dec).
 
-In numbers: channel-guard went from v1 to v6 and from 16 to 87 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 259. The full table, with where each piece lives: [docs/HISTORY.md](docs/HISTORY.md#built-during-the-submission-period). [CHANGELOG.md](CHANGELOG.md) has the commits.
+In numbers: channel-guard went from v1 to v6 and from 16 to 87 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 285. The full table, with where each piece lives: [docs/HISTORY.md](docs/HISTORY.md#built-during-the-submission-period). [CHANGELOG.md](CHANGELOG.md) has the commits.
 
 ## Repository map
 
