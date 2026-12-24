@@ -135,3 +135,13 @@ test("Pepe knows a channel's address before the open is sent", () => {
   assert.notEqual(channelAddress(factory, pepe, salt, Networks.PUBLIC), channelAddress(factory, pepe, salt, P));
   assert.notEqual(channelAddress(factory, chanA, salt, P), channelAddress(factory, pepe, salt, P));
 });
+
+test("the v6 channel the landing shows has the address its factory, account and salt give", () => {
+  // Read from testnet tx 6b9b2fc8e599e1382065503adc804ebca57f307a797cb7518eebc33f7c2ccac6 (v6 open,
+  // 22 Dec 2026 UTC): the deposit was signed for, and the factory returned, this address.
+  // pnpm predict-channel <hash> checks the same against the live record.
+  const factory = "CABBADEKVXV2UFXKZ6JAAPF2N4BODO4OY6QROM4IIBZO2RD4YFKJZWP6";
+  const pepe = "CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU";
+  const salt = Buffer.from("a2f6f677ef43634e54ac5d8f2bcee0eb0fa536a447cbdf4699adafa5089108fd", "hex");
+  assert.equal(channelAddress(factory, pepe, salt, P), "CDL7UVAS26PQX4Y4IXPHRWH4TIMPWNM3MVCIJ2J4GZDUIJF7V5J6VC42");
+});
