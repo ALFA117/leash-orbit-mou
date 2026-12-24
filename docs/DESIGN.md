@@ -78,6 +78,15 @@ As far as we know, no other smart-account policy guards payment channels that do
 
 OpenZeppelin `stellar-accounts` 0.8.0, which the smart account and channel-guard build on, depends on `soroban-sdk` 28. Every contract in this workspace uses the same version (`Cargo.toml`), so they can be tested together in one environment. That is why the stellar-experimental channel and factory were moved from their original SDK to 28. Contracts built with 28 run on Protocol 30, the current testnet.
 
+### clippy and rustfmt on the vendored channel and factory
+
+`contracts/channel/src/lib.rs` and `contracts/channel-factory/src/lib.rs` are byte for byte the files of [stellar-experimental/one-way-channel](https://github.com/stellar-experimental/one-way-channel) at `25dea1b`. Only their `Cargo.toml` differs: `ed25519-dalek` comes from the workspace, and the workspace sets soroban-sdk 28 (upstream pins 25). We leave them as their authors wrote them, so the wasm we build is the one deployed on testnet (hashes in `contracts/testdata/README.md`). So the workspace-wide commands are not clean:
+
+- `cargo clippy --locked --workspace --all-targets -- -D warnings` stops on these two crates: `too_many_arguments`, `let_and_return`, `wrong_self_convention` (`into_bytes(&self)`), `needless_borrows_for_generic_args` and `collapsible_if`, all in upstream code, and `deprecated`: the factory calls `deploy_v2`, which soroban-sdk 28 marks as deprecated.
+- `cargo fmt --all -- --check` shows 50 diffs in the two crates. Upstream formats with `max_width = 200` (its `rustfmt.toml`); with `--config max_width=200` the check is clean.
+
+CI holds our code to both, with warnings as errors: `cargo fmt -p channel-guard -p pepe-account -- --check` and `cargo clippy --locked -p channel-guard -p pepe-account --all-targets -- -D warnings` (`.github/workflows/ci.yml`).
+
 ## Design notes: logo, type, color and page structure
 
 Redesigned on 2026-12-16 and again on 2026-12-17. The first version was hard to read: black capitals, the same thick border on everything, five accent colors and floating coins. The green version fixed the reading but still looked generic and had a weak logo, so three directions were drawn side by side and the black and yellow one was chosen.
