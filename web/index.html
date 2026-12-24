@@ -610,6 +610,8 @@ const X = "https://stellar.expert/explorer/testnet";
 const $ = (id) => document.getElementById(id);
 const icon = (n) => `<svg class="i ico" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const fmt = (v) => (Number(v) / 1e7).toLocaleString("en-US", { maximumFractionDigits: 4 });
+// What the channel held before this answer: the first voucher minus its tokens at the provider's price (1000 if an older server sends none).
+const paidBefore = (v) => Number(v.amount) - v.tokens * Number(v.price ?? 1000);
 const usdc = (v) => fmt(v) + " USDC";
 const short = (s) => (s ? s.slice(0, 5) + "…" + s.slice(-4) : "");
 const link = (kind, id, text) => `<a href="${X}/${kind}/${id}" target="_blank" rel="noopener">${text ?? short(id)}</a>`;
@@ -760,7 +762,7 @@ $("ask-form").addEventListener("submit", (e) => {
   });
   es.addEventListener("voucher", (ev) => {
     const v = JSON.parse(ev.data); n++; tokens += v.tokens;
-    if (base === null) base = Number(v.amount) - v.tokens * Number(v.price ?? 1000);
+    if (base === null) base = paidBefore(v);
     $("l-tokens").textContent = tokens; $("l-vouchers").textContent = n; $("l-paid").textContent = fmt(Number(v.amount) - base);
     feed(`<b>#${n}</b> ${fmt(v.amount)} USDC · +${v.tokens} tok · ${v.ms.toFixed(2)} ms`);
     $("c-vouchers").textContent = Number($("c-vouchers").textContent) + 1;
