@@ -752,29 +752,35 @@ cd leash-orbit-mou
     show(); tick = setInterval(show, 1000);
   };
   // Only links to stellar.expert are shown as links: the answer comes from our function, but the page checks anyway.
-  const txLink = (x) => /^https:\/\/stellar\.expert\/explorer\/testnet\/tx\/[0-9a-f]{64}$/.test(x.link || "") ? '<p><a class="tx-link" href="' + esc(x.link) + '" target="_blank" rel="noopener">tx ' + esc(x.hash.slice(0, 8)) + "… on stellar.expert</a></p>" : "";
+  const okLink = (x) => /^https:\/\/stellar\.expert\/explorer\/testnet\/tx\/[0-9a-f]{64}$/.test(x.link || "") && /^[0-9a-f]{64}$/.test(x.hash || "");
+  const txLink = (x) => okLink(x) ? '<p><a class="tx-link" href="' + esc(x.link) + '" target="_blank" rel="noopener">tx ' + esc(x.hash.slice(0, 8)) + "… on stellar.expert</a></p>" : "";
   // Asks the function. `real` is set only by the "Send it for real" button: a POST with send=real, the one call that can spend.
-  const ask = async (q, real) => {
+  // `btn` is the "Send it for real" button that asked: after a refusal that is certain (429, 4xx) it works again.
+  const ask = async (q, real, btn) => {
     busy = true; go.setAttribute("aria-busy", "true"); go.disabled = true; go.querySelector("span").textContent = real ? "Sending on testnet…" : "Asking testnet…";
-    let cooling = false;
+    let cooling = false, retry = false;
     try {
-      const res = real ? await fetch("/api/try?" + q + "&send=real", { method: "POST" }) : await fetch("/api/try?" + q); const r = await res.json().catch(() => ({}));
-      if (res.status === 429) { cooling = true; cooldown(Number(res.headers.get("retry-after")) || Number(r.retryAfter) || 60); return; }
+      // The header makes the request one that another website cannot send without asking first: the function never says yes.
+      const res = real ? await fetch("/api/try?" + q + "&send=real", { method: "POST", headers: { "x-leash-send": "real" } }) : await fetch("/api/try?" + q); const r = await res.json().catch(() => ({}));
+      if (res.status === 429) { cooling = true; retry = true; cooldown(Number(res.headers.get("retry-after")) || Number(r.retryAfter) || 60); return; }
       // 502 to 504: testnet (or the function in front of it) did not answer. That is no verdict, so nothing is shown as blocked.
       if (res.status >= 502 && res.status <= 504) {
-        err.textContent = real ? "The real send got no clear answer from testnet, so it may or may not have happened. Check public Pepe on stellar.expert before you try again." : "Testnet did not answer, so channel-guard gave no verdict this time. Nothing was sent. Try again in a minute.";
+        err.textContent = real ? "The real send got no clear answer from testnet, so it may or may not have happened. Check " + (okLink(r) ? "its transaction" : "public Pepe on stellar.expert") + " before you try again." : "Testnet did not answer, so channel-guard gave no verdict this time. Nothing was sent. Try again in a minute.";
+        if (real && okLink(r)) { const a = document.createElement("a"); a.className = "tx-link"; a.href = r.link; a.target = "_blank"; a.rel = "noopener"; a.textContent = "tx " + r.hash.slice(0, 8) + "… on stellar.expert"; err.append(" ", a); }
         return;
       }
-      if (!res.ok) { err.textContent = r.error || "Something went wrong. Try again."; return; }
+      if (!res.ok) { retry = true; err.textContent = r.error || "Something went wrong. Try again."; return; }
       const sent = Boolean(r.real && r.real.sent);
+      // A real send that reached a ledger and failed there: it has a hash, so it is not "before anything could be sent".
+      const failed = Boolean(r.real && !sent && r.real.hash);
       // Refused even for 0.0000001 USDC: other visitors spent today's shared budget. Say so instead of a plain "Blocked".
-      const why = r.allowed || r.budgetUsedUp ? r.detail : "Refused on testnet in " + r.ms + " ms, before anything could be sent.";
+      const why = r.allowed || r.budgetUsedUp || failed ? r.detail : "Refused on testnet in " + r.ms + " ms, before anything could be sent.";
       const li = document.createElement("div"); li.className = "try-r " + (sent ? "ok sent" : r.allowed ? "ok" : "no");
       let more = "";
       if (r.real) more += txLink(r.real) + (sent ? "" : '<p class="small">' + esc(r.real.note) + "</p>");
       // Allowed in simulation and small enough: offer the one real send. It needs this second, explicit tap.
       else if (r.realOk) more += '<div class="try-offer"><button class="btn try-real" type="button" data-real="' + esc(String(q)) + '">Send it for real</button><p class="small">Sends this payment on testnet, from the public key, in about 10 s. You get its transaction hash.</p></div>';
-      li.innerHTML = '<b class="stamp">' + (sent ? "Sent for real" : r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r, sent)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p>" + more + "</div>";
+      li.innerHTML = '<b class="stamp">' + (sent ? "Sent for real" : failed ? "Failed in its ledger" : r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r, sent)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p>" + more + "</div>";
       // Older answers fade, so the new verdict is never read next to the last one.
       // An older offer to send for real goes too: only the newest answer can spend.
       out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old")); out.querySelectorAll(".try-offer").forEach((o) => o.remove());
@@ -782,7 +788,7 @@ cd leash-orbit-mou
       reveal(li);
       if (sent && document.dispatchEvent) document.dispatchEvent(new Event("try-sent"));
     } catch { err.textContent = real ? "Could not reach the try box, so it is not known whether the real send happened. Check public Pepe on stellar.expert." : "Could not reach the try box. Check your connection and try again."; }
-    finally { busy = false; if (!cooling) idle(); else go.removeAttribute("aria-busy"); if (err.textContent) reveal(err); }
+    finally { busy = false; if (btn && retry && btn.isConnected) btn.disabled = false; if (!cooling) idle(); else go.removeAttribute("aria-busy"); if (err.textContent) reveal(err); }
   };
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -795,7 +801,7 @@ cd leash-orbit-mou
   out.addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-real]"); if (!b || busy || Date.now() < coolUntil) return;
     b.disabled = true; err.textContent = "";
-    await ask(new URLSearchParams(b.dataset.real), true);
+    await ask(new URLSearchParams(b.dataset.real), true, b);
   });
 })();
 </script>

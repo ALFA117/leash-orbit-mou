@@ -1,4 +1,7 @@
-/** The "Try to break it" box: what it accepts, that it never sends anything, and that only the leash gives verdicts. */
+/**
+ * The "Try to break it" box: what it accepts, that its simulation never sends anything, and that only the leash gives verdicts.
+ * The one case it can send for real, and that send's caps, are in test/try-real.test.ts; the page's side of it is here.
+ */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -319,6 +322,9 @@ class FakeEl {
   disabled = false;
   className = "";
   innerHTML = "";
+  href = "";
+  target = "";
+  rel = "";
   dataset: Record<string, string> = {};
   children: FakeEl[] = [];
   parent: FakeEl | null = null;
@@ -327,6 +333,7 @@ class FakeEl {
   span: FakeEl | null = null;
   classList = { add: (c: string) => { if (!this.className.split(" ").includes(c)) this.className = `${this.className} ${c}`.trim(); } };
   setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+  append(...parts: (string | FakeEl)[]) { for (const x of parts) if (typeof x === "string") this.textContent += x; else { x.parent = this; this.children.push(x); } }
   removeAttribute(k: string) { this.attrs.delete(k); }
   addEventListener(t: string, fn: (e: unknown) => unknown) { this.listeners[t] = fn; }
   querySelector(sel: string) { if (sel === "span") { this.span ??= new FakeEl(); return this.span; } return new FakeEl(); }
@@ -348,7 +355,7 @@ function tryBoxPage() {
   const clock = { now: 1_000_000 };
   let interval: (() => void) | null = null;
   const replies: { status: number; headers?: Record<string, string>; body?: unknown }[] = [];
-  const asked: { url: string; method: string }[] = [];
+  const asked: { url: string; method: string; headers: Record<string, string> }[] = [];
   let fetches = 0;
   runInNewContext(script, {
     document: { documentElement: { dataset: { mode: "static" } }, getElementById: el, createElement: () => new FakeEl() },
@@ -358,9 +365,9 @@ function tryBoxPage() {
     Date: { now: () => clock.now },
     setInterval: (fn: () => void) => { interval = fn; return 1; },
     clearInterval: () => { interval = null; },
-    fetch: async (url: string, init?: { method?: string }) => {
+    fetch: async (url: string, init?: { method?: string; headers?: Record<string, string> }) => {
       fetches++;
-      asked.push({ url, method: init?.method ?? "GET" });
+      asked.push({ url, method: init?.method ?? "GET", headers: init?.headers ?? {} });
       const r = replies.shift();
       assert.ok(r, "a reply was queued");
       return { status: r.status, ok: r.status < 300, headers: { get: (k: string) => r.headers?.[k] ?? null }, json: async () => r.body ?? {} };
@@ -369,7 +376,8 @@ function tryBoxPage() {
   const submit = () => el("try-f").listeners.submit?.({ preventDefault() {} }) as Promise<void>;
   const tick = (ms: number) => { clock.now += ms; interval?.(); };
   /** Taps a "Send it for real" button whose query is `real`, through the answers list's click handler. */
-  const tapReal = (real: string) => el("try-out").listeners.click?.({ target: { closest: () => ({ dataset: { real }, disabled: false }) } }) as Promise<void>;
+  const tapReal = (real: string, button: { dataset: Record<string, string>; disabled: boolean; isConnected: boolean } = { dataset: { real }, disabled: false, isConnected: true }) =>
+    el("try-out").listeners.click?.({ target: { closest: () => button } }) as Promise<void>;
   return { el, replies, submit, tick, tapReal, asked, fetches: () => fetches };
 }
 
@@ -462,6 +470,10 @@ test("an allowed 0.01 USDC merchant payment offers a real send, and only the sec
   assert.equal(p.asked[1]?.method, "POST");
   // The second tap repeats exactly the request that was just allowed, now as a POST with send=real.
   assert.equal(p.asked[1]?.url, `${p.asked[0]?.url}&send=real`);
+  // The header another website cannot send without asking first.
+  // (Compared as JSON: the page's objects come from another realm.)
+  assert.equal(JSON.stringify(p.asked[1]?.headers), JSON.stringify({ "x-leash-send": "real" }));
+  assert.equal(JSON.stringify(p.asked[0]?.headers), "{}", "a simulation needs no header");
   const sent = out.children[0];
   assert.match(sent?.className ?? "", /\bsent\b/);
   assert.match(sent?.innerHTML ?? "", /<b class="stamp">Sent for real<\/b>/);
@@ -498,4 +510,54 @@ test("the live counter reads public Pepe's own payments to its own merchant from
   assert.ok(counter.includes(`MERCHANT = "${MERCHANT}"`), "to its approved merchant");
   assert.match(counter, /https:\/\/horizon-testnet\.stellar\.org\/accounts\//);
   assert.match(page, /<p class="small" id="try-count" hidden><\/p>/);
+});
+
+test("a real send with no clear answer but a known transaction links to it", async () => {
+  const p = tryBoxPage();
+  const hash = "cd".repeat(32);
+  p.replies.push({ status: 502, body: { error: "no clear answer", real: true, hash, link: `https://stellar.expert/explorer/testnet/tx/${hash}` } });
+  await p.tapReal("action=transfer");
+  const err = p.el("try-err");
+  assert.match(err.textContent, /may or may not have happened\. Check its transaction before you try again\./);
+  assert.equal(err.children[0]?.href, `https://stellar.expert/explorer/testnet/tx/${hash}`);
+  assert.equal(err.children[0]?.textContent, "tx cdcdcdcd… on stellar.expert");
+  // A link that is not stellar.expert is never shown.
+  const q = tryBoxPage();
+  q.replies.push({ status: 502, body: { error: "x", real: true, hash, link: "https://evil.example/tx" } });
+  await q.tapReal("action=transfer");
+  assert.equal(q.el("try-err").children.length, 0);
+  assert.match(q.el("try-err").textContent, /Check public Pepe on stellar\.expert/);
+});
+
+test("a real send that failed in its ledger says so, with its link, and never 'before anything could be sent'", async () => {
+  const p = tryBoxPage();
+  const hash = "ef".repeat(32);
+  p.replies.push({
+    status: 200,
+    body: merchantVerdict({
+      allowed: false,
+      by: "channel-guard #4105 BudgetExceeded",
+      detail: "Over today's budget. Sent, but it failed in its ledger, so no USDC moved.",
+      real: { sent: false, hash, link: `https://stellar.expert/explorer/testnet/tx/${hash}`, note: "Sent, but it failed in its ledger, so no USDC moved." },
+    }),
+  });
+  await p.tapReal("action=transfer");
+  const card = p.el("try-out").children[0]?.innerHTML ?? "";
+  assert.match(card, /<b class="stamp">Failed in its ledger<\/b>/);
+  assert.doesNotMatch(card, /before anything could be sent/);
+  assert.match(card, new RegExp(`href="https://stellar.expert/explorer/testnet/tx/${hash}"`));
+});
+
+test("the Send it for real button works again after a certain refusal (429, 4xx), not after an unclear one", async () => {
+  for (const [reply, again] of [
+    [{ status: 429, headers: { "retry-after": "2" }, body: { error: "2 real sends a minute", retryAfter: 2 } }, true],
+    [{ status: 403, body: { error: "a real send must come from the try box itself" } }, true],
+    [{ status: 502, body: { error: "no clear answer", real: true } }, false],
+  ] as const) {
+    const p = tryBoxPage();
+    const button = { dataset: { real: "action=transfer" }, disabled: false, isConnected: true };
+    p.replies.push(reply);
+    await p.tapReal("action=transfer", button);
+    assert.equal(button.disabled, !again, `after ${reply.status}`);
+  }
 });
