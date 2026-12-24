@@ -111,6 +111,12 @@
   video { width: 100%; height: auto; aspect-ratio: 16/9; border: 1px solid var(--line); border-radius: var(--r); background: #141416; display: block; box-shadow: 0 24px 60px -30px rgb(20 20 22 / .35); }
   #video { margin-top: clamp(40px, 6vw, 72px); max-width: 1040px; margin-left: auto; margin-right: auto; } #video .small { margin: 14px auto 0; max-width: 70ch; text-align: center; }
 
+  /* five words, at first use */
+  .words { max-width: 1040px; margin: 40px auto 0; } .words h2 { font-size: var(--fs-heading); letter-spacing: -0.01em; text-align: center; }
+  .words dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; margin-top: 16px; }
+  .words dl > div { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); min-width: 0; }
+  .words dt { font: 600 var(--fs-body)/1.3 var(--sans); } .words dd { margin-top: 4px; font-size: var(--fs-small); line-height: 1.5; color: var(--muted); }
+
   /* one answer, start to end */
   .flow { display: grid; grid-template-columns: 1fr 2.1fr 1fr; gap: 40px; margin-top: 48px; }
   .flow li { display: flex; flex-direction: column; gap: 6px; }
@@ -125,6 +131,7 @@
   .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 72px; align-items: start; }
   .rules { display: grid; gap: 30px; } .rules li { display: grid; grid-template-columns: 32px 1fr; gap: 16px; }
   .rules svg { width: 26px; height: 26px; color: var(--ink); background: var(--brand); color: var(--brand-ink); border-radius: 6px; padding: 3px; box-sizing: content-box; margin-top: 1px; } .rules p { color: var(--muted); margin-top: 2px; }
+  .rules .why { display: block; margin-top: 6px; font: 400 var(--fs-small)/1.5 var(--mono); color: var(--muted); overflow-wrap: anywhere; } .rules .why + .why { margin-top: 0; }
 
   /* attacks */
   .attacks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 40px; }
@@ -203,6 +210,7 @@
   @media (max-width: 350px) { .stats b { font-size: 26px; } }
 
   .sub a { padding: 12px 0; } /* bigger tap area for links inside a line, no layout change */
+  #video .small a { padding: 14px 0; }
 </style>
 </head>
 <body>
@@ -245,7 +253,7 @@
     <!-- ============ landing ============ -->
     <div class="hero" data-static>
       <h1><span class="l">Your agent pays.</span> <span class="l"><span class="hl">You set the limit.</span></span></h1>
-      <p class="sub">Pepe is an AI agent. It pays for every token it reads on Stellar, from an account it cannot overspend.</p>
+      <p class="sub">Pepe is an AI agent. It pays for every word (token) of an AI answer as it arrives, on Stellar, from an account it cannot overspend.</p>
       <div class="row">
         <a class="btn primary" href="#try"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Try to break it, live</a>
         <a class="btn big" href="#video"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Watch the demo</a>
@@ -260,6 +268,18 @@
         <a href="/demo.mp4">Download the demo video (MP4)</a>
       </video>
       <p class="small">3:18, narrated: the problem in 12 seconds, then the live demo on Stellar testnet, uncut. The demo runs on your own machine, because it signs with keys.</p>
+      <p class="small">Recorded on v5 (9 attacks); v6 adds merchant payments and two attacks, see the <a href="#attacks-s">proof below</a>.</p>
+    </section>
+
+    <section class="words" data-static aria-labelledby="t-words">
+      <h2 id="t-words">Five words you will see</h2>
+      <dl>
+        <div><dt>Payment channel</dt><dd>A jar of money only one provider can draw from. Pepe fills it up front and can add more; what is left comes back.</dd></div>
+        <div><dt>Voucher</dt><dd>A signed IOU from Pepe for what has arrived so far. Signed off-chain; the provider cashes only the last one.</dd></div>
+        <div><dt>Smart account</dt><dd>A wallet that runs rules before any money leaves it.</dd></div>
+        <div><dt>channel-guard</dt><dd>Our rulebook contract on Stellar: Pepe's leash. Only the owner can change it.</dd></div>
+        <div><dt>Ledger</dt><dd>One Stellar block, about 5 seconds.</dd></div>
+      </dl>
     </section>
 
     <section id="how" data-static aria-labelledby="t-how">
@@ -274,14 +294,16 @@
 
     <section class="split" data-static aria-labelledby="t-rules">
       <div>
-        <h2 id="t-rules">Four rules Pepe cannot break</h2>
-        <p class="sub">They live in Pepe's smart account. Stellar checks them before any money moves, and only the owner can change them.</p>
+        <h2 id="t-rules">Six rules Pepe cannot break</h2>
+        <p class="sub">They live in Pepe's smart account, in channel-guard. Stellar checks them before any money moves, and only the owner can change them. Each rule says why first, then the refusal code you will see.</p>
       </div>
       <ul class="rules">
-        <li><svg class="i" aria-hidden="true"><use href="#i-user"/></svg><div><h3>Only approved providers</h3><p>The owner keeps the list.</p></div></li>
-        <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><div><h3><span id="s-limit">5</span> USDC a day at most</h3><p>One budget for all providers together.</p></div></li>
-        <li><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><div><h3>Money into channels, or to approved merchants</h3><p>A direct payment goes only to a merchant the owner approved, up to a set amount per payment.</p></div></li>
-        <li><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><div><h3>Refunds within 10 minutes</h3><p>Nobody can lock Pepe's money for longer.</p></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-user"/></svg><div><h3>Only approved providers</h3><p>The owner keeps the list, so a thief cannot send Pepe's money to a provider of their own.</p><span class="why">#4104 ProviderNotApproved</span></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><div><h3><span id="s-limit">5</span> USDC a day at most</h3><p>So Pepe cannot spend more in a day than the owner allows. One budget covers all providers and merchants together, and the owner can also cap one provider.</p><span class="why">#4105 BudgetExceeded</span><span class="why">#4112 ProviderBudgetExceeded</span></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><div><h3>Money into channels, or to approved merchants</h3><p>So a stolen key cannot send Pepe's money to a stranger. Money leaves only into a channel Pepe opens, or as a direct payment to a merchant the owner approved, up to a set amount per payment.</p><span class="why">#4116 MerchantNotApproved</span><span class="why">#4117 PaymentTooLarge</span></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><div><h3>Refunds within 10 minutes</h3><p>So a provider or a thief cannot lock Pepe's money in a channel for long. The wait before a refund is 10 minutes at most.</p><span class="why">#4108 WaitTooLong</span></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-x"/></svg><div><h3>The owner can freeze Pepe</h3><p>So the owner can stop Pepe at once if something looks wrong. A frozen Pepe opens no channel, adds no money to one and pays no merchant, but can still take its money back.</p><span class="why">#4114 Frozen</span></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><div><h3>Only the payment key the owner pinned</h3><p>The owner chooses the key that signs Pepe's vouchers, so a thief with Pepe's key cannot pay a provider for answers sent to the thief.</p><span class="why">#4115 CommitmentKeyNotApproved</span></div></li>
       </ul>
     </section>
 
@@ -379,7 +401,7 @@
     <!-- ============ both ============ -->
     <section id="attacks-s" aria-labelledby="t-atk">
       <h2 id="t-atk"><span data-static><span id="total-s">11</span> attacks. <span id="score-s">11</span> blocked.</span><span data-live>Try to break it</span></h2>
-      <p class="sub">Each one is signed with real keys. The testnet contracts refuse every attack but one: a reader who stops paying, whom the provider cuts off. <a data-static href="#try">Try your own below.</a></p>
+      <p class="sub">Each one is signed with real keys.<span data-static> channel-guard refuses seven, the channel contract two (forged and replayed vouchers), and Stellar itself one (Pepe's key cannot rewrite its own rulebook). The provider cuts off the last: a reader who stops paying.</span> <a data-static href="#try">Try your own below.</a></p>
       <div class="row" data-live><button class="btn big" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all <span id="n-atk">11</span> attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
       <ul class="attacks" id="attacks"></ul>
       <div id="controls-box" hidden>

@@ -9,7 +9,8 @@ import type { Soroban, SmartAccountAuth, TxResult } from "./soroban.ts";
 /**
  * XDR bytes the channel's `prepare_commitment(amount)` returns: an ScVal map
  * {amount, channel, domain: "chancmmt", network: sha256(passphrase)}.
- * Built locally it takes microseconds instead of a ~400 ms simulation.
+ * Built locally, with no RPC simulation per payment (the MPP SDK main does the
+ * same since #64). Signing a voucher takes about 1 ms.
  */
 export function commitmentBytes(channel: string, amount: bigint, passphrase: string): Buffer {
   const val = xdr.ScVal.scvMap([
