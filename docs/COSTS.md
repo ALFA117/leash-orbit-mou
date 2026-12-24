@@ -144,7 +144,7 @@ Testnet XLM has no price. This section reads the fees above in dollars, at the m
 
 ### What one channel carries
 
-Pepe opens channels with 0.5 USDC (`DEPOSIT_USDC`). The provider's price is `PRICE_PER_TOKEN`, and Pepe refuses any provider above `MAX_PRICE_PER_TOKEN` before it signs a voucher. Both default to 1,000 base units.
+Pepe opens channels with 0.5 USDC (`DEPOSIT_USDC`). The provider's price is `PRICE_PER_TOKEN`, and Pepe refuses any provider above `MAX_PRICE_PER_TOKEN` before it pays for a single token. Both default to 1,000 base units. Write either base units (`2`) or USDC with a decimal point (`0.0000002`). A decimal point always means USDC, so `2.0` would be 2 USDC per token. Any value above 0.01 USDC per token (100,000 base units) is refused at start as a likely mistake, and each program logs the price it read. The gateway sizes top-ups at the price the provider last asked (at `MAX_PRICE_PER_TOKEN` before the first answer).
 
 | Price per output token | Per million tokens | Tokens in 0.5 USDC | 500-token answers in 0.5 USDC |
 |---|---:|---:|---:|
@@ -165,7 +165,7 @@ What this means:
 
 - **At the demo price, the channel loses.** One 0.5 USDC channel holds only 10 answers of 500 tokens, under the 34-payment break-even. Ten x402 payments would cost $0.0014 in fees, the channel $0.0046. Both are under 1% of the value. The demo price makes channels look worse than they are.
 - **At a market-like price, the channel wins by far.** At 2 base units ($0.20 per million), the same 0.5 USDC carries 5,000 answers. x402 would need 5,000 transactions, about $0.70 in fees, more than the $0.50 of tokens. The channel needs 2 transactions, $0.0046.
-- **Our recorded run was too small to pay off.** In the run of 2026-12-14, Mexico City time (`web/proof.json`), 143 vouchers paid for 176 tokens, 0.0176 USDC. Its two transactions cost 1,381,503 stroops: the open [`510a6ec6…`](https://stellar.expert/explorer/testnet/tx/510a6ec63c420659bcd729838eb69cc0e5194ac4db25cd451e04e4a918e3eb18) (1,334,884) and the close [`5fbdc112…`](https://stellar.expert/explorer/testnet/tx/5fbdc112bc71492c884f902bfc186a93432c7d5a579cb29d2b2c5d22cfed77ef) (46,619), from Horizon `fee_charged`. That is $0.0162 at the price above, 92% of what the tokens cost. Its open cost about 3.7 times the v6 open of 2026-12-23. At $0.20 per million, those 176 tokens would be worth $0.000035. A channel pays off only with volume: many answers, or long ones, on one channel.
+- **Our recorded run beat x402, but its fees were 92% of the tokens' value.** Against 143 separate x402 payments, that run's channel came out ahead ([Break-even](#break-even-channel-against-one-payment-per-request), last paragraph). Measured against what the tokens were worth, it was too small to pay off. In the run of 2026-12-14, Mexico City time (`web/proof.json`), 143 vouchers paid for 176 tokens, 0.0176 USDC. Its two transactions cost 1,381,503 stroops: the open [`510a6ec6…`](https://stellar.expert/explorer/testnet/tx/510a6ec63c420659bcd729838eb69cc0e5194ac4db25cd451e04e4a918e3eb18) (1,334,884) and the close [`5fbdc112…`](https://stellar.expert/explorer/testnet/tx/5fbdc112bc71492c884f902bfc186a93432c7d5a579cb29d2b2c5d22cfed77ef) (46,619), from Horizon `fee_charged`. That is $0.0162 at the price above, 92% of what the tokens cost. Its open cost about 3.7 times the v6 open of 2026-12-23. At $0.20 per million, those 176 tokens would be worth $0.000035. A channel pays off only with volume: many answers, or long ones, on one channel.
 
 ### Our list price against open-model APIs
 
@@ -178,7 +178,7 @@ Output prices from OpenRouter's public model list (`https://openrouter.ai/api/v1
 | `mistralai/ministral-8b-2512` | $0.15 | $0.15 | about 667 times higher |
 | Leash Orbit Mou default (`PRICE_PER_TOKEN` unset) | not charged | $100 | |
 
-**1,000 base units per token is a demo price, not a market price.** It stays the default so the live demo shows amounts large enough to read. The model in our recorded run is Qwen2.5-1.5B-Instruct, run locally (`web/proof.json`), smaller than all three above. To ask a market-like price, set the same value on both sides, for example `PRICE_PER_TOKEN=2 MAX_PRICE_PER_TOKEN=2` ($0.20 per million output tokens). The unit tests pay a full answer at 3 base units per token between a real provider and Pepe (`test/price.test.ts`). We have not recorded a testnet run at a low price yet.
+**1,000 base units per token is a demo price, not a market price.** It stays the default so the live demo shows amounts large enough to read. The model in our recorded run is Qwen2.5-1.5B-Instruct, run locally (`web/proof.json`), smaller than all three above. To ask a market-like price, set the same value on both sides, for example `PRICE_PER_TOKEN=2 MAX_PRICE_PER_TOKEN=2` ($0.20 per million output tokens). The unit tests pay a 10-token answer at 3 base units per token between a real Provider and Pepe over a local WebSocket, on a simulated chain, not on testnet (`test/price.test.ts`). We have not recorded a testnet run at a low price yet.
 
 Limits of the price today:
 

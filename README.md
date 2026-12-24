@@ -90,7 +90,7 @@ As far as we know, no other smart-account policy guards payment channels that do
 
 What each step costs today, and the break-even against x402 (a few dozen paid requests on v6 when the open renews nothing, a few hundred when it does): [docs/COSTS.md](docs/COSTS.md), from `pnpm costs`.
 
-**Costs in dollars.** At XLM $0.117 (CoinGecko, 2026-12-24), one v6 channel costs about $0.0046 in testnet fees to open and close, and one x402 payment $0.00014. Our default price, 0.0001 USDC per token ($100 per million), is a demo price, hundreds of times what hosted small open models charge. Set `PRICE_PER_TOKEN` on the provider and `MAX_PRICE_PER_TOKEN` on Pepe. At $0.20 per million, a 0.5 USDC channel carries 2.5 million tokens with 0.92% in fees, while one x402 payment per 500-token answer would cost more than the answer. Details: [Economics at real prices](docs/COSTS.md#economics-at-real-prices).
+**Costs in dollars.** At XLM $0.117 (CoinGecko, 2026-12-24), one v6 channel costs about $0.0046 in testnet fees to open and close (when the open renews nothing; about $0.07 when it does), and one x402 payment $0.00014. Our default price, 0.0001 USDC per token ($100 per million), is a demo price, about 667 to 2,500 times what hosted small open models charge for output. Set `PRICE_PER_TOKEN` on the provider and `MAX_PRICE_PER_TOKEN` on Pepe. At $0.20 per million, a 0.5 USDC channel carries 2.5 million tokens with 0.92% in fees, while one x402 payment per 500-token answer would cost more than the answer. Details: [Economics at real prices](docs/COSTS.md#economics-at-real-prices).
 
 ## Built during the submission period
 

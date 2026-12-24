@@ -66,8 +66,8 @@ Every variable the code reads. [.env.example](.env.example) has the same list wi
 | `PROVIDER_URL` | `ws://localhost:8787` | agent, gateway, attacks | no |
 | `DEPOSIT_USDC` | `0.5` | agent, gateway | no |
 | `MAX_TOKENS` | `300` | agent | no |
-| `PRICE_PER_TOKEN` | `1000` (0.0001 USDC, a demo price) | `src/provider/provider.ts` via `src/lib/price.ts` (provider, demo): USDC base units, or USDC with a decimal point (`0.0001`), asked per output token | no |
-| `MAX_PRICE_PER_TOKEN` | `1000` | `src/agent/pepe.ts` via `src/lib/price.ts` (agent, gateway, demo, attacks): Pepe refuses a provider whose `ready` asks more, before it signs any voucher. Same format | no |
+| `PRICE_PER_TOKEN` | `1000` (0.0001 USDC, a demo price) | `src/provider/server.ts`, `src/demo/server.ts` via `src/lib/price.ts`: USDC base units, or USDC with a decimal point (`0.0001`; `2.0` is 2 USDC), asked per output token. Above 0.01 USDC (`100000`) is refused at start. The `Provider` class itself defaults to 1000 and ignores the shell | no |
+| `MAX_PRICE_PER_TOKEN` | `1000` | agent, gateway, demo and attacks CLIs via `src/lib/price.ts`: Pepe refuses a provider whose `ready` asks more, before it pays for a single token. Same format and limit. The `Pepe` class itself defaults to 1000 and ignores the shell | no |
 | `LEASH_GATEWAY_KEY` | none (no key required) | gateway, `examples/openai-app.ts` | yes |
 | `OPENAI_BASE_URL` | `http://127.0.0.1:8788/v1` | `examples/openai-app.ts` | no |
 | `DAILY_LIMIT` | `50000000` (5 USDC); public Pepe `5000000` | `deploy-testnet.sh`, `deploy-public-pepe.sh` | no |
