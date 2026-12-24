@@ -52,7 +52,7 @@ if [ "$DEPLOY" = yes ]; then
     Linux-aarch64 | Linux-arm64) ARCH=aarch64-unknown-linux-gnu ;;
     *) ARCH=x86_64-unknown-linux-gnu ;;
   esac
-  GET_STELLAR="brew install stellar-cli (or brew upgrade stellar-cli), or the release CI uses: curl -sSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-$ARCH.tar.gz | sudo tar xz -C /usr/local/bin stellar"
+  GET_STELLAR="brew install stellar-cli (or brew upgrade stellar-cli), or the release CI uses: download stellar-cli-30.0.1-$ARCH.tar.gz from https://github.com/stellar/stellar-cli/releases/tag/v30.0.1, check that its SHA-256 equals the one that page lists (as CI does), then sudo tar xzf stellar-cli-30.0.1-$ARCH.tar.gz -C /usr/local/bin stellar"
   if ! has stellar; then
     missing "Stellar CLI 30 or newer: $GET_STELLAR"
   else
