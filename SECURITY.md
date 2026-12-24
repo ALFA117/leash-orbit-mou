@@ -4,7 +4,7 @@ Leash Orbit Mou runs on **Stellar testnet only**. It holds no real money and has
 
 ## Supported version
 
-Only **v6** is supported: channel-guard v6 and pepe-account v6, with the contract IDs in [`deployments/testnet.json`](deployments/testnet.json) and [`deployments/public-pepe.json`](deployments/public-pepe.json). The v1 to v5 deployments (`deployments/*.v1.json` to `*.v5.json`) are kept as history and get no fixes. `scripts/check-wasm.sh` checks that the wasm built from `main` is the code deployed on testnet.
+Only **v6** is supported: channel-guard v6 and pepe-account v6, with the contract IDs in [`deployments/testnet.json`](deployments/testnet.json) and [`deployments/public-pepe.json`](deployments/public-pepe.json). The v1 to v5 deployments (`deployments/*.v1.json` to `*.v5.json`) are kept as history and get no fixes. `scripts/check-wasm.sh` compares the 5 wasm a commit builds with the contracts named in `deployments/testnet.json` and the hashes in the docs. CI runs it with all 5 contracts strict: on a push to `main` a difference fails the run, on a pull request it prints a warning. Run by hand with no settings, only channel-guard is strict.
 
 ## Reporting a problem
 
@@ -35,7 +35,7 @@ These are documented in the README under [*Honest notes*](README.md#honest-notes
 - The demo loads every key on one machine.
 - The channel factory has an admin, who can change the code of future channels.
 - Blocked attacks leave no transaction hash, because they fail in simulation.
-- A thief with Pepe's agent key and its voucher key can spend up to the daily budget, only with approved providers and merchants. They cannot pay anyone else or keep the money.
+- A thief with Pepe's agent key alone can pay the approved merchants directly, up to `max_payment` each time and inside the daily budget. A thief with both the agent key and the voucher key can also open channels with approved providers, up to the daily budget. In both cases they cannot pay anyone else, go over the budget, or keep the money.
 - **Known gap in v6: a hidden open that carries its own deposit.** Pepe's key can hide a complete `factory.open` (the constructor and the deposit transfer) under another call it signs. The guard accepts it. No money moves and no channel is created, but the deposit is charged to today's budget, the salt is recorded, and `ChannelApproved` is published for a channel that does not exist. A hidden `top_up` with its transfer is charged the same way. The `known_gap_*` tests in `contracts/channel-guard/src/test.rs` pin this behaviour. A fix needs a new guard. A report that turns this gap into lost money, or into a payment to someone the owner did not approve, is in scope.
 
 ## Rules
