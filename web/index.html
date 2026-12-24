@@ -845,7 +845,7 @@ function atkCard(a, tag) {
   const ran = a.blocked !== undefined, cls = ran ? stateClass(a) : "";
   return `<li><${tag} class="atk${cls ? " " + cls : ""}" id="atk-${a.id}" ${tag === "button" ? 'type="button"' : ""}>
     <b>${a.title}</b><span class="stamp">${ran ? stampFor(a) : "Try it"}</span>
-    <span class="res"><span>${a.by ?? (a.who === "agent" ? "Signed by a rogue agent" : "Signed by a rogue provider")}</span></span></${tag}></li>`;
+    <span class="res"><span>${a.notApplicable ? `Not run: ${NEEDS_MERCHANT}` : (a.by ?? (a.who === "agent" ? "Signed by a rogue agent" : "Signed by a rogue provider"))}</span></span></${tag}></li>`;
 }
 
 /* ---------- controls: payments the leash must allow (not attacks, not in the score) ---------- */
@@ -855,7 +855,7 @@ function ctlCard(c, tag) {
   const ran = c.allowed !== undefined, refused = ran && !c.notRun && !c.allowed;
   return `<li><${tag} class="atk ctl${refused ? " leaked" : ""}" id="ctl-${c.id}" ${tag === "button" ? 'type="button"' : ""}>
     <b>${c.title}</b><span class="stamp">${ran ? ctlStamp(c) : "Try it"}</span>
-    <span class="res"><span>${ran ? c.by : "Signed with Pepe's key, simulated only"}</span></span></${tag}></li>`;
+    <span class="res"><span>${ran ? (c.notApplicable ? `Not run: ${NEEDS_MERCHANT}` : c.by) : "Signed with Pepe's key, simulated only"}</span></span></${tag}></li>`;
 }
 async function runControl(c) {
   const el = $("ctl-" + c.id); el.disabled = true;

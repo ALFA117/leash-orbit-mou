@@ -23,7 +23,7 @@ for (const atk of ATTACKS) {
   if (r.blocked) held++;
   if (r.notRun) notRun++;
   if (r.notApplicable) notApplicable++;
-  console.log(`${r.blocked ? "BLOCKED" : r.otherRefusal ? "OTHER REFUSAL" : r.notApplicable ? "NOT RUN (no merchant)" : r.notRun ? "NOT RUN" : "NOT BLOCKED"}  [${r.who}] ${r.title}\n          by ${r.by}\n          ${r.detail}\n`);
+  console.log(`${r.blocked ? "BLOCKED" : r.otherRefusal ? "OTHER REFUSAL" : r.notApplicable ? "NOT RUN (no merchant)" : r.notRun ? "NOT RUN" : "NOT BLOCKED"}  [${r.who}] ${r.title}${r.notRun && !r.otherRefusal ? "" : `\n          by ${r.by}`}\n          ${r.detail}\n`);
 }
 let allowed = 0;
 let ctlNotApplicable = 0;
@@ -31,7 +31,7 @@ for (const ctl of CONTROLS) {
   const r = await ctl.run(a);
   if (r.allowed) allowed++;
   if (r.notApplicable) ctlNotApplicable++;
-  console.log(`${r.allowed ? "ALLOWED" : r.notApplicable ? "NOT RUN (no merchant)" : r.notRun ? "NOT RUN" : "REFUSED"}  [control] ${r.title}\n          ${r.by}\n          ${r.detail}\n`);
+  console.log(`${r.allowed ? "ALLOWED" : r.notApplicable ? "NOT RUN (no merchant)" : r.notRun ? "NOT RUN" : "REFUSED"}  [control] ${r.title}${r.notRun ? "" : `\n          ${r.by}`}\n          ${r.detail}\n`);
 }
 console.log(`${held}/${ATTACKS.length} attacks blocked${notRun ? `, ${notRun} not run (they prove nothing either way)` : ""}`);
 if (notApplicable) console.log(`${notApplicable} of the not run ${notApplicable === 1 ? "needs" : "need"} an approved merchant: running again will not help; deploy with MERCHANTS`);
