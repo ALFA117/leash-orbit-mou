@@ -14,7 +14,7 @@ import { createGateway, MAX_WAITING, parseChatRequest, type GatewayOptions, type
 import type { AgentActors } from "../src/lib/actors.ts";
 import { CommitmentSigner, type ChannelState } from "../src/lib/channel.ts";
 import type { Deployment } from "../src/lib/config.ts";
-import type { Llm } from "../src/lib/llm.ts";
+import { type Llm, MockLlm } from "../src/lib/llm.ts";
 import type { Prompt } from "../src/lib/protocol.ts";
 import { Provider } from "../src/provider/provider.ts";
 
@@ -35,9 +35,9 @@ async function serve(o: GatewayOptions, run: (base: string, ai: OpenAI) => Promi
 }
 
 /** Pepe and a provider joined by a real WebSocket; only the chain and the model are stand-ins. */
-async function paidSetup(run: (pay: Pay, see: { prompts: Prompt[]; provider: Provider; channel: string }) => Promise<void>) {
+async function paidSetup(run: (pay: Pay, see: { prompts: Prompt[]; provider: Provider; channel: string }) => Promise<void>, model?: Llm) {
   const prompts: Prompt[] = [];
-  const llm: Llm = {
+  const llm: Llm = model ?? {
     name: "test-model",
     async stream(p, max, onChunk, signal) {
       prompts.push(p);
@@ -81,6 +81,24 @@ test("the official OpenAI SDK gets a paid answer, and the provider holds a vouch
       assert.equal(see.provider.bestVoucher(see.channel)?.amount, 20_000n);
     });
   });
+});
+
+test("a conversation reaches the labeled mock through the whole paid path, and it quotes the last user message", async () => {
+  await paidSetup(async (pay) => {
+    await serve({ pay }, async (_base, ai) => {
+      const messages = [
+        { role: "system" as const, content: "be brief" },
+        { role: "user" as const, content: "first question" },
+        { role: "assistant" as const, content: "first answer" },
+        { role: "user" as const, content: "What is a payment channel?" },
+      ];
+      const r = await ai.chat.completions.create({ model: "leash", messages, max_tokens: 40 });
+      const text = r.choices[0]?.message.content ?? "";
+      assert.doesNotMatch(text, /object Object/);
+      assert.match(text, /You asked: "What is a payment channel\?"/);
+      assert.match(r.model, /^mock/, "the answer names the mock");
+    });
+  }, new MockLlm());
 });
 
 test("streaming works through the SDK, and simultaneous requests take turns on one channel", async () => {

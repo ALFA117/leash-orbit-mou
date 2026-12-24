@@ -8,6 +8,9 @@
  *   LLM_MODEL     defaults to the first model the server lists
  *   LLM_API_KEY   only for hosted servers; sent only to LLM_BASE_URL
  *   LEASH_LLM=mock forces the mock
+ *
+ * With no model running at start, the mock keeps looking for a local server
+ * (when asked, with at most 10 seconds between looks) and switches to it once one answers.
  */
 import type { Finish, Prompt } from "./protocol.ts";
 
@@ -24,6 +27,8 @@ export interface LlmResult {
 
 export interface Llm {
   readonly name: string;
+  /** Looks for a better model if this one is only a stand-in. Call it before reading `name`. */
+  refresh?(): Promise<void>;
   stream(prompt: Prompt, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult>;
 }
 
@@ -107,7 +112,7 @@ export class MockLlm implements Llm {
   async stream(prompt: Prompt, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult> {
     const text =
       `[MOCK LLM: run \`pnpm llm\` for real model output] ` +
-      `You asked: "${prompt.slice(0, 120)}". ` +
+      `You asked: "${askedText(prompt).slice(0, 120)}". ` +
       "Leash Orbit Mou lets an AI agent pay for every token it receives through a one-way payment channel on Stellar. " +
       "Each token is matched by an off-chain voucher signed with the channel's commitment key, so a thousand tokens cost " +
       "two on-chain transactions instead of a thousand. The agent's smart account can only open channels with approved " +
@@ -122,6 +127,21 @@ export class MockLlm implements Llm {
     }
     return { outputTokens: estimateTokens(sent), model: "mock" };
   }
+}
+
+/**
+ * The question in a prompt: the text itself, or the last user message of a conversation.
+ * Content may also come as OpenAI-style parts ({type:"text", text}); their text is joined.
+ */
+export function askedText(prompt: Prompt): string {
+  if (typeof prompt === "string") return prompt;
+  const content: unknown = prompt.filter((m) => m.role === "user").at(-1)?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((p: unknown) => (p && typeof p === "object" && typeof (p as { text?: unknown }).text === "string" ? (p as { text: string }).text : ""))
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Measured with Qwen2.5 on English and Spanish answers: 4.8 characters per token on average. */
@@ -156,7 +176,69 @@ async function firstModel(baseUrl: string, apiKey?: string): Promise<string | un
   }
 }
 
-/** LLM_BASE_URL if set, else a model server on this machine, else the labeled mock. */
+/**
+ * The first local server in the list that lists a model, as a client for it.
+ * All servers are asked at the same time, so one look takes at most one timeout (2 s).
+ */
+async function findLocal(local: string[], model?: string): Promise<Llm | undefined> {
+  const found = await Promise.all(local.map(async (url) => ({ url, id: await firstModel(url) })));
+  const first = found.find((f) => f.id);
+  return first?.id ? new OpenModelLlm(first.url, model ?? first.id) : undefined;
+}
+
+/**
+ * The labeled mock, until a local model server answers. A judge often starts `pnpm llm` after
+ * the demo (the first run downloads 1.1 GB): the demo then switches to it without a restart.
+ * It is made after a look found nothing, so the first new look waits `minWaitMs`; the wait
+ * doubles up to `maxWaitMs` while nothing answers.
+ */
+export class LateLocalLlm implements Llm {
+  private current: Llm = new MockLlm();
+  private found = false;
+  private nextProbe: number;
+  private wait: number;
+  private probing?: Promise<void>;
+
+  constructor(
+    private readonly local: string[],
+    private readonly model?: string,
+    minWaitMs = 1_000,
+    private readonly maxWaitMs = 10_000,
+  ) {
+    this.nextProbe = Date.now() + minWaitMs;
+    this.wait = Math.min(minWaitMs * 2, maxWaitMs);
+  }
+
+  get name(): string {
+    return this.current.name;
+  }
+
+  refresh(): Promise<void> {
+    if (this.found || Date.now() < this.nextProbe) return Promise.resolve();
+    // Questions that arrive together share one probe.
+    this.probing ??= findLocal(this.local, this.model)
+      .then((llm) => {
+        if (llm) {
+          this.current = llm;
+          this.found = true;
+        } else {
+          this.nextProbe = Date.now() + this.wait;
+          this.wait = Math.min(this.wait * 2, this.maxWaitMs);
+        }
+      })
+      .finally(() => {
+        this.probing = undefined;
+      });
+    return this.probing;
+  }
+
+  async stream(prompt: Prompt, maxTokens: number, onChunk: (c: Chunk) => Promise<void>, signal: AbortSignal): Promise<LlmResult> {
+    await this.refresh();
+    return this.current.stream(prompt, maxTokens, onChunk, signal);
+  }
+}
+
+/** LLM_BASE_URL if set, else a model server on this machine, else the labeled mock (which keeps looking). */
 export async function pickLlm(env: NodeJS.ProcessEnv = process.env, local = LOCAL_SERVERS): Promise<Llm> {
   if (env.LEASH_LLM === "mock") return new MockLlm();
   const configured = env.LLM_BASE_URL?.replace(/\/+$/, "");
@@ -166,9 +248,7 @@ export async function pickLlm(env: NodeJS.ProcessEnv = process.env, local = LOCA
     if (!model) throw new Error(`no model at ${configured}: is the server running? Or set LLM_MODEL`);
     return new OpenModelLlm(configured, model, env.LLM_API_KEY);
   }
-  for (const url of local) {
-    const model = await firstModel(url);
-    if (model) return new OpenModelLlm(url, env.LLM_MODEL ?? model);
-  }
-  return new MockLlm();
+  const found = await findLocal(local, env.LLM_MODEL);
+  if (found) return found;
+  return new LateLocalLlm(local, env.LLM_MODEL);
 }

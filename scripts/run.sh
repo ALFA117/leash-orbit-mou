@@ -6,7 +6,8 @@
 # version package.json pins runs through npx). Only the first run deploys contracts, so
 # only it needs the Stellar CLI 30+, Rust with the wasm32v1-none target, and curl.
 # It does not start a model: for real answers, run `pnpm llm` in another terminal first;
-# without one the provider uses a mock LLM and labels it in every answer.
+# without one the provider uses a mock LLM and labels it in every answer, and switches to a
+# local model that starts later on the next question. VERBOSE=1 shows the full contract build output.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

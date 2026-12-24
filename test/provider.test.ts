@@ -117,6 +117,27 @@ test("a refused second connection does not unlock the channel for a third", asyn
   }
 });
 
+test("'ready' names the model found by refresh, so a model started after the provider is shown", async () => {
+  let name = "mock (no model running)";
+  const late: Llm = {
+    get name() {
+      return name;
+    },
+    refresh: async () => {
+      name = "late-model";
+    },
+    stream: endless.stream,
+  };
+  const s = setup({}, { llm: late });
+  try {
+    const c = await s.connect({ pay: true });
+    c.say(open);
+    assert.equal(((await c.until("ready")) as { model: string }).model, "late-model");
+  } finally {
+    s.close();
+  }
+});
+
 test("an invalid maxTokens is refused", async () => {
   const s = setup();
   try {

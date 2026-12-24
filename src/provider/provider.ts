@@ -339,6 +339,8 @@ export class Provider {
     const affordable = Number((book.state.deposited - s.paid) / PRICE_PER_TOKEN);
     const maxTokens = Math.min(msg.maxTokens, affordable);
     if (maxTokens < 1) return s.end("channel has no balance left; top it up");
+    // A model started after the provider is picked up here, so "ready" names the one that answers.
+    await this.llm.refresh?.();
     send(ws, { type: "ready", pricePerToken: PRICE_PER_TOKEN.toString(), creditTokens: CREDIT_TOKENS, model: this.llm.name, paid: s.paid.toString() });
 
     const waitForPayment = () =>

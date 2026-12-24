@@ -99,6 +99,17 @@ test("reclaim lists the close and refund of every channel it reclaimed", { timeo
   });
 });
 
+/** A provider that refuses an open at once with the given error, before `ready`. */
+async function refusingAtOnce(reason: string, run: (url: string) => Promise<void>) {
+  const wss = new WebSocketServer({ port: 0 });
+  wss.on("connection", (ws) => ws.on("message", () => ws.send(JSON.stringify({ type: "error", reason } satisfies ProviderMsg))));
+  try {
+    await run(`ws://localhost:${(wss.address() as AddressInfo).port}`);
+  } finally {
+    wss.close();
+  }
+}
+
 /** A provider that answers an open with `ready` and then the given error. */
 async function refusing(reason: string, run: (url: string) => Promise<void>) {
   const wss = new WebSocketServer({ port: 0 });
@@ -131,8 +142,28 @@ test("stop-paying: a provider that refuses for another reason (channel in use) m
     assert.equal(r.blocked, true);
     assert.equal(r.notRun, undefined);
   });
+  // A second run on the same channel: the credit window is still used, so nothing streams.
+  await refusingAtOnce("32 tokens are still unpaid on this channel", async (providerUrl) => {
+    const r = await atk.run(a, { channel: "CCHAN", providerUrl });
+    assert.equal(r.blocked, true);
+    assert.equal(r.unpaid, "0");
+    assert.match(r.detail, /already had 32 unpaid tokens from an earlier stream .*, so the provider refused at once/);
+    assert.doesNotMatch(r.detail, /Pepe got 0 unpaid tokens/);
+  });
   const skipped = await atk.run(a, {});
   assert.equal(skipped.notRun, true);
+});
+
+test("every local file the page links to is served, subtitles included", { timeout: 5000 }, async () => {
+  const html = readFileSync(join(import.meta.dirname, "..", "web", "index.html"), "utf8");
+  const paths = [...new Set([...html.matchAll(/(?:src|href|poster)="(\/[^"#?]+)"/g)].map((m) => m[1]!))];
+  assert.ok(paths.includes("/demo.vtt"), "the page asks for /demo.vtt");
+  await demo({}, [], async (base) => {
+    for (const p of paths) assert.equal((await fetch(base + p)).status, 200, p);
+    const vtt = await fetch(`${base}/demo.vtt`);
+    assert.match(vtt.headers.get("content-type") ?? "", /^text\/vtt/);
+    assert.match(await vtt.text(), /^WEBVTT/);
+  });
 });
 
 test("the page shows a not-run attack as a neutral 'Not run', never as 'Got through'", () => {
