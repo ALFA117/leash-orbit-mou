@@ -205,3 +205,32 @@ test("controls are listed apart from the attacks and run without Pepe's channel"
     [ctl],
   );
 });
+
+test("the voucher event carries the provider's price, and the page counts what this answer paid with it", { timeout: 5000 }, async () => {
+  const priced = [{ id: "a", label: "Provider A", path: "/", p: { address: "GPROV", llm: { name: "mock" }, pricePerToken: 3n } }] as unknown as DemoProvider[];
+  const pepe: Partial<Pepe> = {
+    current: () => undefined,
+    ensureChannel: async () => channel as never,
+    ask: async (_u, _c, _p, _m, ev) => {
+      // The channel already held 500 base units of earlier answers; this voucher adds 4 tokens at 3.
+      ev?.onVoucher?.(512n, 4, 0.5);
+      return { text: "hi", tokens: 4, vouchers: 1, paid: 12n, model: "mock", finish: "stop" };
+    },
+  };
+  const d = createDemo({ a, pepe: pepe as Pepe, providers: priced, port: 0, host: "0.0.0.0", attacks: [], controls: [] });
+  await new Promise<void>((r) => d.http.listen(0, "127.0.0.1", r));
+  try {
+    const body = await (await fetch(`http://127.0.0.1:${(d.http.address() as AddressInfo).port}/api/ask?prompt=hi`)).text();
+    const voucher = JSON.parse(body.match(/event: voucher\ndata: (.+)\n/)![1]!) as { amount: string; tokens: number; ms: number; price: string };
+    assert.deepEqual(voucher, { amount: "512", tokens: 4, ms: 0.5, price: "3" });
+    const html = readFileSync(join(import.meta.dirname, "..", "web", "index.html"), "utf8");
+    const src = html.match(/const paidBefore = \(v\) => [^\n]+/)?.[0];
+    assert.ok(src, "the page's paidBefore helper is still in web/index.html");
+    const paidBefore = new Function(`${src}; return paidBefore;`)() as (v: object) => number;
+    assert.equal(paidBefore(voucher), 500, "512 minus 4 tokens at 3");
+    assert.equal(paidBefore({ amount: "5000", tokens: 4 }), 1000, "no price from an older server: 1000 per token");
+  } finally {
+    d.http.closeAllConnections();
+    d.http.close();
+  }
+});

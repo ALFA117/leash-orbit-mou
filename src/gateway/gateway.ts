@@ -15,7 +15,7 @@ import { randomUUID, createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { CancelledError, type AskResult, type Pepe } from "../agent/pepe.ts";
-import { LIST_PRICE, MAX_PROMPT_CHARS, type ChatMessage } from "../lib/protocol.ts";
+import { MAX_PROMPT_CHARS, type ChatMessage } from "../lib/protocol.ts";
 import { sameSite } from "../lib/same-site.ts";
 
 /** Pays for one answer. Streams its text through `onText`. */
@@ -26,9 +26,10 @@ export type Pay = (messages: ChatMessage[], maxTokens: number, onText: (text: st
  * then asks. An app that hung up while the channel was being opened or topped up
  * gets nothing sent and nothing signed.
  */
-export function payWithPepe(pepe: Pick<Pepe, "ensureChannel" | "ask">, url: string, deposit: bigint, log: (s: string) => void = () => {}): Pay {
+export function payWithPepe(pepe: Pick<Pepe, "ensureChannel" | "ask" | "expectedPrice">, url: string, deposit: bigint, log: (s: string) => void = () => {}): Pay {
   return async (messages, maxTokens, onText, signal) => {
-    const c = await pepe.ensureChannel(deposit, undefined, log, BigInt(maxTokens) * LIST_PRICE);
+    // Enough for the whole answer at the price the provider last asked (Pepe's cap before the first answer).
+    const c = await pepe.ensureChannel(deposit, undefined, log, BigInt(maxTokens) * pepe.expectedPrice());
     if (signal.aborted) throw new CancelledError();
     return pepe.ask(url, c, messages, maxTokens, { onText, signal });
   };

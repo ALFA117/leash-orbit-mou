@@ -71,11 +71,26 @@ export class Pepe {
   /** One ensureChannel at a time per provider, so concurrent calls never open two channels. */
   private readonly locks = new Map<string, Promise<unknown>>();
 
-  /** The most Pepe pays per token (in stroops of USDC). A provider asking more is refused before any token. */
+  /** The last price each provider asked in "ready" and Pepe accepted (USDC base units per token). Kept in memory only. */
+  private readonly quoted = new Map<string, bigint>();
+
+  /**
+   * The most Pepe pays per token (USDC base units). A provider asking more is refused before Pepe
+   * pays for a single token. Default: LIST_PRICE (0.0001 USDC). The CLIs pass MAX_PRICE_PER_TOKEN.
+   */
   constructor(
     readonly a: AgentActors,
     readonly maxPricePerToken = LIST_PRICE,
   ) {}
+
+  /**
+   * The price to size a top-up with: the last price this provider asked, or Pepe's cap before
+   * the first answer. Sizing by the cap alone would lock more money than needed when the cap is
+   * well above the real price.
+   */
+  expectedPrice(provider = this.a.dep.provider): bigint {
+    return this.quoted.get(provider) ?? this.maxPricePerToken;
+  }
 
   /** The channel Pepe pays this provider through: the newest open one. */
   current(provider = this.a.dep.provider): SavedChannel | undefined {
@@ -414,6 +429,7 @@ export class Pepe {
             if (price <= 0n) return stop("the provider sent an invalid price");
             if (price > this.maxPricePerToken) return stop(`the provider asks ${price} per token, more than the ${this.maxPricePerToken} Pepe accepts`);
             if (BigInt(msg.paid) !== start) return stop(`the provider says ${msg.paid} is paid, but Pepe signed ${start}`);
+            this.quoted.set(c.provider, price);
             return;
           case "tokens": {
             // Pepe counts the tokens itself from the text it actually received.

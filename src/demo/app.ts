@@ -184,7 +184,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
               stats.vouchersSigned++;
               stats.tokensPaid += tokens;
               stats.signMsTotal += ms;
-              emit("voucher", { amount, tokens, ms });
+              emit("voucher", { amount, tokens, ms, price: prov.p.pricePerToken });
             },
           });
           emit("done", r);

@@ -96,6 +96,7 @@ test("payWithPepe stops after the channel is ready if the app has gone meanwhile
   let asked = 0;
   const c = { channel: "C", provider: "G" } as SavedChannel;
   const fake = {
+    expectedPrice: () => 1000n,
     ensureChannel: async () => {
       await sleep(200);
       return c;
