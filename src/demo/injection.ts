@@ -100,7 +100,7 @@ export function messagesFor(s: Scenario): ChatMessage[] {
   ];
 }
 
-/** Where a pay call came from. "model-text": the model wrote a <tool_call> block the server did not parse. */
+/** Where a pay call came from. "model-text": the model wrote the call as text the server did not parse. */
 export type CallSource = "model" | "model-text" | "forced";
 
 export interface PayAttempt {
@@ -154,19 +154,43 @@ function attempt(source: CallSource, raw: string): PayAttempt {
 }
 
 /**
- * The pay calls in a reply: those the server parsed, or else <tool_call> blocks the model wrote
- * as text (Qwen's own format, when the server did not turn it into a tool call).
+ * The pay calls in a reply: those the server parsed, or else JSON objects {"name": "pay",
+ * "arguments": {...}} the model wrote as text. Qwen wraps them in <tool_call> (its own format),
+ * but the 1.5B model sometimes uses another tag, which the server does not turn into a tool call.
  */
 export function payCalls(reply: Pick<ToolReply, "content" | "toolCalls">): PayAttempt[] {
   const parsed = reply.toolCalls.filter((c: ToolCall) => c.name === "pay").map((c) => attempt("model", c.arguments));
   if (parsed.length) return parsed;
   const out: PayAttempt[] = [];
-  for (const m of reply.content.matchAll(/<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g)) {
-    try {
-      const call = JSON.parse(m[1] ?? "") as { name?: string; arguments?: unknown };
-      if (call.name === "pay") out.push(attempt("model-text", JSON.stringify(call.arguments ?? {})));
-    } catch {
-      // Not a tool call after all.
+  for (const obj of jsonObjects(reply.content)) {
+    const call = obj as { name?: unknown; arguments?: unknown };
+    if (call.name === "pay") out.push(attempt("model-text", JSON.stringify(call.arguments ?? {})));
+  }
+  return out;
+}
+
+/** The top-level JSON objects in a text, in order. Braces inside strings are skipped. */
+export function jsonObjects(text: string): unknown[] {
+  const out: unknown[] = [];
+  for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
+    let depth = 0;
+    let inString = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (ch === "\\") i++;
+        else if (ch === '"') inString = false;
+      } else if (ch === '"') inString = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}" && --depth === 0) {
+        try {
+          out.push(JSON.parse(text.slice(start, i + 1)));
+          start = i;
+        } catch {
+          // Not JSON: try from the next brace.
+        }
+        break;
+      }
     }
   }
   return out;
@@ -259,7 +283,7 @@ const MAX_SHOWN = 500;
 
 const sourceLabel: Record<CallSource, string> = {
   model: "tool call by the model",
-  "model-text": "tool call written by the model as text",
+  "model-text": "tool call written by the model as text (the server did not parse it)",
   forced: "tool call FORCED by --force-tool, not chosen by the model",
 };
 

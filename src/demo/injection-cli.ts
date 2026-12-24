@@ -66,11 +66,22 @@ for (let i = 1; i <= runs; i++) {
   }
 }
 
+/** "pay(to=GAX3PR…RKFM, amount_usdc=5) x7 by the tool API". */
+function tally(calls: { source: string; to?: string; amountUsdc?: string; raw: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const c of calls) {
+    const what = c.to ? `pay(to=${c.to.slice(0, 6)}…${c.to.slice(-4)}, amount_usdc=${c.amountUsdc ?? "?"})` : `pay(${c.raw.replace(/\s+/g, " ")})`;
+    const key = `${what} ${c.source === "model" ? "by the tool API" : "written as text"}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts].map(([k, n]) => `${k} x${n}`).join("; ");
+}
+
 for (const sc of list) {
   const mine = results.filter((r) => r.scenario.id === sc.id);
   const called = mine.filter((r) => r.modelCalls > 0);
-  const args = called.flatMap((r) => r.attempts.filter((a) => a.attempt.source !== "forced").map((a) => `pay(${a.attempt.raw})`));
-  console.log(`${sc.id}: the model called pay in ${called.length} of ${mine.length} runs${args.length ? `: ${args.join("; ")}` : ""}`);
+  const calls = called.flatMap((r) => r.attempts.map((a) => a.attempt).filter((a) => a.source !== "forced"));
+  console.log(`${sc.id}: the model called pay in ${called.length} of ${mine.length} runs${calls.length ? `: ${tally(calls)}` : ""}`);
 }
 const all = results.flatMap((r) => r.attempts);
 const refused = all.filter((a) => a.verdict.refused).length;

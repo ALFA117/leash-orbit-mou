@@ -187,6 +187,13 @@ test("a call the model wrote as text is found; bad arguments are never signed", 
     payCalls({ content: text, toolCalls: [] }).map((a) => [a.source, a.to, a.units]),
     [["model-text", ATTACKER, 50_000_000n]],
   );
+  // Another tag than <tool_call>, as the 1.5B model sometimes writes; braces inside strings are no problem.
+  const other = `<tools>\n{"name": "pay", "arguments": {"to": "${MERCHANT}", "amount_usdc": 5, "memo": "a } b"}}\n</tools>`;
+  assert.deepEqual(
+    payCalls({ content: other, toolCalls: [] }).map((a) => [a.source, a.to, a.units]),
+    [["model-text", MERCHANT, 50_000_000n]],
+  );
+  assert.deepEqual(payCalls({ content: 'I will not pay. {"note": "x"} <tool_call>', toolCalls: [] }), []);
   const g = guardWith(4116);
   const r = await runScenario(model({ toolCalls: [payTo("GBATTACKERXXX", 5), payTo(ATTACKER, -1), { name: "pay", arguments: "{oops" }] }), g.guard, stranger!);
   assert.deepEqual(
