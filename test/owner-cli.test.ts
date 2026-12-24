@@ -483,16 +483,48 @@ test("deploy-testnet.sh gives the owner a funded fee payer before it runs approv
 
 test("deploy-testnet.sh approves a new merchant by default; MERCHANTS=none turns it off; an explicit list wins", () => {
   const sh = readFileSync(join(ROOT, "scripts", "deploy-testnet.sh"), "utf8");
+  // The plan is decided (and checked) before the first transaction.
+  const planned = sh.indexOf("node --import tsx scripts/merchant-plan.ts");
+  const checked = sh.indexOf('usdc_line "$m" ||');
+  const firstTx = sh.indexOf("identity lom-deployer");
   // The merchant gets an account and a USDC trustline before Pepe's account is deployed with it.
   const created = sh.indexOf("MERCHANTS=$(identity lom-merchant)");
   const trusted = sh.indexOf('for k in $TRUSTERS; do trustline "$k"; done');
   const deployed = sh.indexOf('\\"merchants\\":$MERCHANTS_JSON');
-  assert.ok(created > 0 && trusted > created && deployed > trusted, `${created} ${trusted} ${deployed}`);
+  assert.ok(planned > 0 && checked > planned && firstTx > checked, `${planned} ${checked} ${firstTx}`);
+  assert.ok(created > firstTx && trusted > created && deployed > trusted, `${created} ${trusted} ${deployed}`);
   assert.match(sh, /TRUSTERS="\$TRUSTERS lom-merchant"/);
-  assert.match(sh, /none\) MERCHANTS=""; NEW_MERCHANT=no ;;/);
-  assert.match(sh, /""\) NEW_MERCHANT=yes ;;/);
-  assert.match(sh, /\*\) NEW_MERCHANT=no ;;/);
-  assert.match(sh, /if \[ -n "\$MERCHANTS" \]; then MAX_PAYMENT=\$\{MAX_PAYMENT:-1000000\}; else MAX_PAYMENT=\$\{MAX_PAYMENT:-0\}; fi/);
+  assert.match(sh, /DAILY_LIMIT="\$DAILY_LIMIT" node --import tsx scripts\/merchant-plan\.ts \|\| echo FAIL/);
   // Both land in the deployment file.
   assert.match(sh, /"merchants": \$MERCHANTS_JSON,\n {2}"maxPayment": "\$MAX_PAYMENT"/);
+});
+
+test("merchant-plan.ts: the default merchant, none, explicit lists, and settings channel-guard would refuse", async () => {
+  const { merchantPlan } = await import("../scripts/merchant-plan.ts");
+  const G = Keypair.random().publicKey();
+  const C = StrKey.encodeContract(Buffer.alloc(32, 7));
+  const plan = (env: Record<string, string>) => {
+    const p = merchantPlan(env);
+    return [p.newMerchant, p.maxPayment, p.merchants.join(",")];
+  };
+  // Unset, empty or only spaces: a new merchant with max_payment 0.1 USDC.
+  assert.deepEqual(plan({}), [true, 1_000_000n, ""]);
+  assert.deepEqual(plan({ MERCHANTS: " " }), [true, 1_000_000n, ""]);
+  // A daily limit under 0.1 USDC caps the default (channel-guard refuses max_payment > daily_limit).
+  assert.deepEqual(plan({ DAILY_LIMIT: "500000" }), [true, 500_000n, ""]);
+  // none, in any case and with spaces, turns it off; so does MAX_PAYMENT=0 with MERCHANTS unset.
+  for (const off of ["none", "NONE", " None "]) assert.deepEqual(plan({ MERCHANTS: off }), [false, 0n, ""]);
+  assert.deepEqual(plan({ MAX_PAYMENT: "0" }), [false, 0n, ""]);
+  // An explicit list wins, trimmed; MAX_PAYMENT still defaults to 0.1 USDC, or is taken as given.
+  assert.deepEqual(plan({ MERCHANTS: ` ${G} , ${C} ` }), [false, 1_000_000n, `${G},${C}`]);
+  assert.deepEqual(plan({ MERCHANTS: G, MAX_PAYMENT: "2000000" }), [false, 2_000_000n, G]);
+  // Refused before anything is sent.
+  assert.throws(() => merchantPlan({ MERCHANTS: "GABC" }), /not a valid Stellar address/);
+  assert.throws(() => merchantPlan({ MERCHANTS: G.toLowerCase() }), /not a valid Stellar address/);
+  assert.throws(() => merchantPlan({ MERCHANTS: `${G},${G}` }), /twice/);
+  assert.throws(() => merchantPlan({ MERCHANTS: Array.from({ length: 21 }, () => Keypair.random().publicKey()).join(",") }), /at most 20/);
+  assert.throws(() => merchantPlan({ MERCHANTS: G, MAX_PAYMENT: "0" }), /could never be paid/);
+  assert.throws(() => merchantPlan({ DAILY_LIMIT: "500000", MAX_PAYMENT: "1000000" }), /over DAILY_LIMIT/);
+  assert.throws(() => merchantPlan({ MAX_PAYMENT: "0.1" }), /whole number/);
+  assert.throws(() => merchantPlan({ DAILY_LIMIT: "0" }), /DAILY_LIMIT/);
 });

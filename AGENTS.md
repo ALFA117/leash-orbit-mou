@@ -70,8 +70,8 @@ Every variable the code reads. [.env.example](.env.example) has the same list wi
 | `DAILY_LIMIT` | `50000000` (5 USDC); public Pepe `5000000` | `deploy-testnet.sh`, `deploy-public-pepe.sh` | no |
 | `MAX_WAIT` | `120` ledgers | `deploy-testnet.sh`, `deploy-public-pepe.sh` | no |
 | `FUND_USDC` | `100000000` (10 USDC); public Pepe `10000000000` | `deploy-testnet.sh`, `deploy-public-pepe.sh` | no |
-| `MERCHANTS` | `deploy-testnet.sh`: a new `lom-merchant` identity (friendbot, USDC trustline); `none` turns direct payments off. Public Pepe: empty (no merchants) | `deploy-testnet.sh`, `deploy-public-pepe.sh`: comma-separated addresses the agent may pay directly (channel-guard v6); an explicit list wins | no |
-| `MAX_PAYMENT` | `deploy-testnet.sh`: `1000000` (0.1 USDC) with merchants, `0` without. Public Pepe: `0` (direct payments off) | `deploy-testnet.sh`, `deploy-public-pepe.sh`: largest single direct payment, in base units, at most `DAILY_LIMIT` | no |
+| `MERCHANTS` | `deploy-testnet.sh`: a new `lom-merchant` identity (friendbot, USDC trustline); `none` (any case), or `MAX_PAYMENT=0` with `MERCHANTS` unset, turns direct payments off. Public Pepe: empty (no merchants) | `deploy-testnet.sh`, `deploy-public-pepe.sh`: comma-separated addresses the agent may pay directly (channel-guard v6); an explicit list wins, and `scripts/merchant-plan.ts` plus a Horizon check (account and USDC trustline) stop a bad one before any transaction | no |
+| `MAX_PAYMENT` | `deploy-testnet.sh`: `1000000` (0.1 USDC, or `DAILY_LIMIT` if smaller) with merchants, `0` without; `0` with merchants is refused. Public Pepe: `0` (direct payments off) | `deploy-testnet.sh`, `deploy-public-pepe.sh`: largest single direct payment, in base units, at most `DAILY_LIMIT` | no |
 | `PNPM` | `pnpm`, else `npx -y pnpm@12.23.0` | `run.sh` sets it for `deploy-testnet.sh` | no |
 | `XDG_CONFIG_HOME` | `~/.config` | the Stellar CLI (identities in `$XDG_CONFIG_HOME/stellar`), not our code | no, but the identities' keys live there |
 | `DEMO_URL` | `http://localhost:8787` | `scripts/record-proof.mjs` | no |
