@@ -221,7 +221,7 @@ Development started on 13 December 2026, the day before the submission period op
 - **The owner CLI** (22 Dec), **the Stellar Registry** entry `unverified/channel-guard` 0.6.0 (21 Dec), and **interop** with Smart Account Kit and the MPP SDK on testnet (19 to 22 Dec).
 - Limits per provider (v2) and no new money for removed providers (v3), a provider and a Pepe that survive hostile peers, the OpenAI-style API, CI, the reuse guide and the video (14 to 22 Dec).
 
-In numbers: channel-guard went from v1 to v6 and from 16 to 87 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 230. The full table, with where each piece lives: [docs/HISTORY.md](docs/HISTORY.md#built-during-the-submission-period). [CHANGELOG.md](CHANGELOG.md) has the commits.
+In numbers: channel-guard went from v1 to v6 and from 16 to 87 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 259. The full table, with where each piece lives: [docs/HISTORY.md](docs/HISTORY.md#built-during-the-submission-period). [CHANGELOG.md](CHANGELOG.md) has the commits.
 
 ## Repository map
 
@@ -254,6 +254,7 @@ Start the demo with `HOST=0.0.0.0 pnpm demo` on a network you trust, because it 
 
 - [docs/HISTORY.md](docs/HISTORY.md): what was built in the period, channel-guard v1 to v5 and every transaction recorded on them
 - [docs/DESIGN.md](docs/DESIGN.md): each piece, the hidden-call hole in full, why soroban-sdk 28, the design notes · [docs/FIXES.md](docs/FIXES.md): everything we fixed and why
+- [docs/MAINNET.md](docs/MAINNET.md): the path to mainnet and adoption (audit scope, the v6 gap, mainnet USDC, keeper, Registry, OpenZeppelin, pilots) · [docs/SELL-PER-TOKEN.md](docs/SELL-PER-TOKEN.md): run a provider in front of any OpenAI-style model and get paid per token
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): run it step by step, the OpenAI-style API, the owner's commands, the phone check · [docs/USE-CHANNEL-GUARD.md](docs/USE-CHANNEL-GUARD.md): add channel-guard to your own smart account · [docs/COSTS.md](docs/COSTS.md) · [docs/MPP-INTEROP.md](docs/MPP-INTEROP.md) · [docs/AI-USE.md](docs/AI-USE.md) · [AGENTS.md](AGENTS.md) · [CHANGELOG.md](CHANGELOG.md) · [SECURITY.md](SECURITY.md) · [SUBMISSION.md](SUBMISSION.md)
 
 ## License

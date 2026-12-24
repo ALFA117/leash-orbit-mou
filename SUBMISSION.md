@@ -77,7 +77,7 @@ channel-guard v1 (address prediction, approved providers, daily budget, money on
 - channel-guard v4: we attacked our own policy and got past the freeze on testnet, with a deposit approval hidden in a signed call. v4 refuses it. Both runs are on-chain, with 4 new contract tests;
 - provider and agent rewritten to survive a hostile peer (garbage messages, fake channels, free credit, lost vouchers), and one secrets file per role;
 - an OpenAI-style API paid by Pepe, so existing apps can use it by changing one line, tested with the official OpenAI SDK and on testnet;
-- 235 more TypeScript tests than on 13 December (246 in total) and 77 more contract tests of ours (71 for channel-guard, 6 for pepe-account; 93 of ours in total, plus the 28 vendored channel and factory tests);
+- 248 more TypeScript tests than on 13 December (259 in total) and 77 more contract tests of ours (71 for channel-guard, 6 for pepe-account; 93 of ours in total, plus the 28 vendored channel and factory tests);
 - an open model that runs locally, free and with no account, in place of a paid API;
 - an emergency stop: the owner freezes Pepe with one button, Pepe cannot lift it, and it can still recover its money;
 - a guide to use channel-guard in any OpenZeppelin smart account (`docs/USE-CHANNEL-GUARD.md`);
