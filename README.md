@@ -18,6 +18,10 @@ Leash Orbit Mou lets an AI agent pay for an AI answer word by word, from a walle
 
 **What to judge.** channel-guard v1 (address prediction, approved providers, daily budget, money only into channels, a cap on the refund wait) was written on 13 December, the day before the period opened; judge v2 to v6: [every change since then](https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main) (`3de1e6c` is the last commit before the period). [What was built in the period](#built-during-the-submission-period).
 
+<img src="docs/assets/try-blocked.png" alt="The Try to make Pepe overspend box on the live landing page: its one-tap cases, and the result after Channel to a stranger: Blocked, channel-guard #4104 ProviderNotApproved, refused on testnet in 340 ms before anything could be sent" width="720">
+
+The live try box after one tap on "Channel to a stranger" ([production](https://leash-orbit-mou.vercel.app/#try), testnet, 2026-12-24): channel-guard refuses it with `#4104 ProviderNotApproved`. The form fields between the cases and the result are cut out (dashed line).
+
 ## The problem
 
 1. **Paying per token on-chain is too slow and too expensive.** An answer has hundreds of tokens, and one transaction per token costs more than the answer.
