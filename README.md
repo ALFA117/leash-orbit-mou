@@ -19,7 +19,7 @@ Give an AI agent a wallet, and one prompt injection can spend all of it. Paying 
 | 3 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): one tap per case (a stranger, over budget, a thief's key, the approved merchant) | channel-guard answering on testnet, with a key that is public on purpose |
-| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 213 TypeScript tests (212 pass, 1 is skipped because its fixture comes from the v5 account), including hostile agents and hostile providers |
+| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 221 TypeScript tests (220 pass, 1 is skipped because its fixture comes from the v5 account), including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
 
 To run everything yourself, with your own contracts on testnet:
@@ -97,7 +97,7 @@ The first version was written on 13 December, the day before the period opened. 
 | pepe-account v6: settles every guard approval inside the signed tree that wrote it, and refuses an agent key that is also an owner. 6 contract tests | `contracts/pepe-account` |
 | Pepe gets its money back alone, and the provider cashes in time | `src/agent/pepe.ts`, `src/provider/provider.ts` |
 | The owner's controls: daily limit, provider limits, second provider, freeze, merchants, terms and `pnpm run owner` with the owner's key only | `src/owner`, demo page |
-| Provider and Pepe rewritten to survive a hostile peer. There were 11 TypeScript tests on 13 December and there are 213 now | `src/provider`, `src/agent`, `test/` |
+| Provider and Pepe rewritten to survive a hostile peer. There were 11 TypeScript tests on 13 December and there are 221 now | `src/provider`, `src/agent`, `test/` |
 | An OpenAI-style API, so existing apps can pay per token by changing one line | `src/gateway`, `examples/` |
 | Runs with the MPP SDK, x402 and Smart Account Kit on testnet | `interop/`, `docs/MPP-INTEROP.md` |
 | CI, a guide to reuse the policy, the video and the recorded proof | `.github`, `docs/` |
@@ -261,7 +261,7 @@ Other runs: first channel opened through the guard [`82f3c149…`](https://stell
 
 ## Attacks, 11 of 11 stopped
 
-**Try it yourself, no setup.** The landing's [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) box asks a second smart account, *public Pepe*, to pay whoever and however much you choose. Its agent key is published in [deployments/public-pepe.json](deployments/public-pepe.json) on purpose, and it holds 1,000 testnet USDC under a 0.5 USDC daily budget. The request is signed with that key and simulated in enforcing mode by a small Vercel function ([src/live/try.ts](src/live/try.ts)), so channel-guard answers on testnet and nothing is sent. The function holds no secret of ours. Five one-tap cases run at once: a channel to a stranger (#4104), a channel over the daily budget (#4105), a channel whose payments a thief's key signs (#4115), and a direct payment to the approved merchant of 0.01 USDC (allowed) or 0.2 USDC (#4117, over its 0.1 USDC cap). Each visitor gets 30 tries a minute; only requests that parse count. From the command line: `pnpm try-public open random 0.1 12`.
+**Try it yourself, no setup.** The landing's [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) box asks a second smart account, *public Pepe*, to pay whoever and however much you choose. Its agent key is published in [deployments/public-pepe.json](deployments/public-pepe.json) on purpose, and it holds 1,000 testnet USDC under a 0.5 USDC daily budget. The request is signed with that key and simulated in enforcing mode by a small Vercel function ([src/live/try.ts](src/live/try.ts)), so channel-guard answers on testnet and nothing is sent. The function holds no secret of ours. Five one-tap cases, each run live on testnet when tapped: a channel to a stranger (#4104), a channel over the daily budget (#4105), a channel whose payments a thief's key signs (#4115), and a direct payment to the approved merchant of 0.01 USDC (allowed while today's shared 0.5 USDC budget lasts; it resets at 00:00 UTC) or 0.2 USDC (#4117, over its 0.1 USDC cap). Each visitor gets a few tries a minute, because the testnet RPC is shared; only requests that parse count, and a refused request says how many seconds to wait. From the command line: `pnpm try-public open random 0.1 12`.
 
 `pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. The contracts refuse ten. The last is stopped off-chain by the provider. Attacks 7 and 8 only simulate: even if the guard allowed one, nothing would be sent.
 
@@ -330,7 +330,7 @@ On testnet (2026-12-23 UTC), with only the owner's file: `pnpm run owner freeze`
 
 More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push.
 
-**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 121 contract tests (channel 26, channel-factory 2, channel-guard 87, pepe-account 6). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 213 TypeScript tests (212 pass, 1 is skipped because its fixture comes from the v5 account). `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
+**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 121 contract tests (channel 26, channel-factory 2, channel-guard 87, pepe-account 6). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 221 TypeScript tests (220 pass, 1 is skipped because its fixture comes from the v5 account). `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
 
 ## Honest notes
 
