@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { runInNewContext } from "node:vm";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { build } from "esbuild";
 import { ROOT } from "../src/lib/config.ts";
@@ -112,6 +113,19 @@ test("refused for the budget even at 0.0000001 USDC: the shared daily budget is 
   assert.match(r.detail, /public on purpose/);
 });
 
+test("a direct payment refused for the budget even at 0.0000001 USDC also says the budget is used up", async () => {
+  const amounts: bigint[] = [];
+  const attempt: Attempt = async (_a, _req, amount) => {
+    amounts.push(amount);
+    throw refused(4105);
+  };
+  const r = await tryPay(pub, parseTry({ action: "transfer", to: APPROVED, usdc: "0.01" }), attempt);
+  assert.deepEqual(amounts, [100_000n, 1n]);
+  assert.equal(r.budgetUsedUp, true);
+  assert.match(r.detail, /00:00 UTC/);
+  assert.match(r.detail, /leash working/);
+});
+
 test("over budget only for this amount: a plain BudgetExceeded verdict", async () => {
   const attempt: Attempt = async (_a, _req, amount) => {
     if (amount > 1n) throw refused(4105);
@@ -153,16 +167,19 @@ test("the old three-argument call still works, and public-pepe.json's own values
 async function call(handler: ReturnType<typeof tryHandler>, method: string, query: Record<string, string>, ip = "203.0.113.7") {
   let status = 0;
   let body = "";
+  const headers: Record<string, string> = {};
   const res = {
     statusCode: 0,
-    setHeader() {},
+    setHeader(k: string, v: string) {
+      headers[k.toLowerCase()] = v;
+    },
     end(b: string) {
       status = this.statusCode;
       body = b;
     },
   };
   await handler({ method, query, headers: { "x-forwarded-for": `${ip}, 10.0.0.1` }, url: "/api/try" } as never, res as never);
-  return { status, body: JSON.parse(body) as Record<string, unknown> };
+  return { status, headers, body: JSON.parse(body) as Record<string, unknown> };
 }
 
 test("the API answers 405 to POST and 400 to a bad address", async () => {
@@ -173,12 +190,36 @@ test("the API answers 405 to POST and 400 to a bad address", async () => {
   assert.match(String(bad.body.error), /Stellar address/);
 });
 
-test(`the API answers 429 to the ${TRIES_PER_MINUTE + 1}th call in a minute from one address`, async () => {
-  const handler = tryHandler(pub);
-  for (let i = 0; i < TRIES_PER_MINUTE; i++) assert.equal((await call(handler, "GET", { action: "nope" })).status, 400);
-  assert.equal((await call(handler, "GET", { action: "nope" })).status, 429);
+/** An attempt the leash allows, so the handler answers 200 without any network. */
+const allowedAttempt: Attempt = async () => {};
+
+test("the API allows 30 tries a minute per address", () => {
+  assert.equal(TRIES_PER_MINUTE, 30);
+});
+
+test(`the API answers 429 with Retry-After once one address passes ${TRIES_PER_MINUTE} valid calls in a minute`, async () => {
+  const handler = tryHandler(pub, allowedAttempt);
+  const ok = { action: "open", to: APPROVED, usdc: "0.1", wait: "12" };
+  for (let i = 0; i < TRIES_PER_MINUTE; i++) assert.equal((await call(handler, "GET", ok)).status, 200);
+  const limited = await call(handler, "GET", ok);
+  assert.equal(limited.status, 429);
+  const after = Number(limited.headers["retry-after"]);
+  assert.ok(Number.isInteger(after) && after >= 1 && after <= 60, `Retry-After was ${limited.headers["retry-after"]}`);
+  assert.equal(limited.body.retryAfter, after);
+  assert.match(String(limited.body.error), new RegExp(`Try again in ${after} s`));
+  // A refused call does not count: asking again right away still names the same wait, or less.
+  assert.ok(Number((await call(handler, "GET", ok)).headers["retry-after"]) <= after);
   // Another visitor still gets through.
-  assert.equal((await call(handler, "GET", { action: "nope" }, "198.51.100.9")).status, 400);
+  assert.equal((await call(handler, "GET", ok, "198.51.100.9")).status, 200);
+});
+
+test("requests that do not parse never count against the limit", async () => {
+  const handler = tryHandler(pub, allowedAttempt);
+  for (let i = 0; i < TRIES_PER_MINUTE * 2; i++) assert.equal((await call(handler, "GET", { action: "nope" })).status, 400);
+  const r = await call(handler, "GET", { action: "open", to: "random", usdc: "0.1", wait: "12" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.allowed, true);
+  assert.equal(r.headers["retry-after"], undefined);
 });
 
 test("the API answers 502 when testnet does not answer, never a verdict", async () => {
@@ -207,4 +248,178 @@ test("pnpm try-public exits 1 when a case gives no verdict", () => {
   const r = spawnSync(process.execPath, ["--import", "tsx", "scripts/try-public.ts", "open", "Gnope"], { cwd: ROOT, encoding: "utf8", timeout: 60_000 });
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /^ERROR {2}no verdict: to must be a Stellar address/);
+});
+
+/** The landing's one-tap cases, read from web/index.html. */
+const page = readFileSync(join(ROOT, "web", "index.html"), "utf8");
+const livePub = JSON.parse(readFileSync(join(ROOT, "deployments", "public-pepe.json"), "utf8")) as PublicPepe;
+const presets = [...page.matchAll(/data-preset="([^"]+)">([^<]+)</g)].map(([, v, label]) => {
+  const [action, to, usdc, key] = (v ?? "").split(" ");
+  return { label: label ?? "", q: parseTry({ action, to, usdc, wait: "12", key }) };
+});
+const preset = (label: RegExp) => {
+  const p = presets.find((x) => label.test(x.label));
+  assert.ok(p, `no preset named ${label}`);
+  return p.q;
+};
+
+test("the try box has five one-tap cases, each a request the API accepts", () => {
+  assert.equal(presets.length, 5);
+  const merchant = livePub.merchants?.[0];
+  assert.ok(merchant, "public Pepe approves a merchant");
+  const maxPayment = Number(livePub.maxPayment) / 1e7;
+  const daily = Number(livePub.dailyLimit) / 1e7;
+
+  const stranger = preset(/stranger/i);
+  assert.equal(stranger.action, "open");
+  assert.equal(stranger.to, "random");
+
+  const budget = preset(/budget/i);
+  assert.ok(livePub.providers.includes(budget.to), "over budget is asked of an approved provider");
+  assert.ok(budget.usdc > daily, `${budget.usdc} should be over the ${daily} USDC daily limit`);
+  assert.ok(budget.wait <= livePub.maxRefundWait);
+
+  const thief = preset(/thief/i);
+  assert.equal(thief.key, "thief");
+  assert.ok(livePub.providers.includes(thief.to));
+  assert.ok(thief.usdc <= daily);
+
+  const small = preset(/merchant, 0\.01/i);
+  assert.deepEqual([small.action, small.to], ["transfer", merchant]);
+  assert.ok(small.usdc <= maxPayment);
+
+  const big = preset(/merchant, 0\.2/i);
+  assert.deepEqual([big.action, big.to], ["transfer", merchant]);
+  assert.ok(big.usdc > maxPayment, `${big.usdc} should be over maxPayment ${maxPayment}`);
+});
+
+test("the try box starts on a blocked case and offers the approved merchant", () => {
+  const pressed = (attr: string) => page.match(new RegExp(`data-${attr}="([^"]+)" aria-pressed="true"`))?.[1];
+  assert.equal(pressed("act"), "open");
+  assert.equal(pressed("to"), "random"); // a stranger: channel-guard refuses it with #4104
+  assert.equal(pressed("key"), "pinned");
+  assert.match(page, new RegExp(`data-to="${livePub.merchants?.[0]}" aria-pressed="false">Merchant, approved \\(max ${Number(livePub.maxPayment) / 1e7} USDC\\)<`));
+  assert.match(page, /let key = "pinned", act = "open", to = "random"/);
+});
+
+test("the hero's main button and a nav link shown on phones go to the try box", () => {
+  assert.match(page, /<a class="btn primary" href="#try">/);
+  const nav = page.match(/<a class="([^"]*)" data-static href="#try">/);
+  assert.ok(nav, "nav links to #try");
+  assert.doesNotMatch(nav[1] ?? "", /\bsec\b/, "the try link is not hidden on phones");
+  // Brand, "Try it", GitHub and the theme button overflow a 360 or 375 px phone, so GitHub hides up to 390 px.
+  assert.match(page, /@media \(max-width: 390px\) \{ \.nav a:not\(\.nav-try\) \{ display: none; \} \}/);
+});
+
+/** A tiny stand-in for the DOM, enough to run the try box's own script from web/index.html. */
+class FakeEl {
+  textContent = "";
+  value = "";
+  hidden = false;
+  disabled = false;
+  className = "";
+  innerHTML = "";
+  dataset: Record<string, string> = {};
+  children: FakeEl[] = [];
+  parent: FakeEl | null = null;
+  attrs = new Map<string, string>();
+  listeners: Record<string, (e: unknown) => unknown> = {};
+  span: FakeEl | null = null;
+  classList = { add: (c: string) => { if (!this.className.split(" ").includes(c)) this.className = `${this.className} ${c}`.trim(); } };
+  setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+  removeAttribute(k: string) { this.attrs.delete(k); }
+  addEventListener(t: string, fn: (e: unknown) => unknown) { this.listeners[t] = fn; }
+  querySelector(sel: string) { if (sel === "span") { this.span ??= new FakeEl(); return this.span; } return new FakeEl(); }
+  querySelectorAll(sel: string) { return sel === ".try-r" ? this.children.filter((c) => c.className.split(" ").includes("try-r")) : []; }
+  prepend(c: FakeEl) { c.parent = this; this.children.unshift(c); }
+  get lastChild() { return this.children[this.children.length - 1]; }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); }
+  getBoundingClientRect() { return { top: 0, bottom: 10 }; }
+  scrollIntoView() {}
+  focus() {}
+}
+
+/** Runs the try box script with a fake clock, timer and fetch. Each fetch answers with the next reply in the queue. */
+function tryBoxPage() {
+  const script = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "").find((js) => js.includes('getElementById("try-f")'));
+  assert.ok(script, "the try box script is in web/index.html");
+  const els = new Map<string, FakeEl>();
+  const el = (id: string) => { let e = els.get(id); if (!e) { e = new FakeEl(); els.set(id, e); } return e; };
+  const clock = { now: 1_000_000 };
+  let interval: (() => void) | null = null;
+  const replies: { status: number; headers?: Record<string, string>; body?: unknown }[] = [];
+  let fetches = 0;
+  runInNewContext(script, {
+    document: { documentElement: { dataset: { mode: "static" } }, getElementById: el, createElement: () => new FakeEl() },
+    matchMedia: () => ({ matches: true }),
+    innerHeight: 800,
+    URLSearchParams,
+    Date: { now: () => clock.now },
+    setInterval: (fn: () => void) => { interval = fn; return 1; },
+    clearInterval: () => { interval = null; },
+    fetch: async () => {
+      fetches++;
+      const r = replies.shift();
+      assert.ok(r, "a reply was queued");
+      return { status: r.status, ok: r.status < 300, headers: { get: (k: string) => r.headers?.[k] ?? null }, json: async () => r.body ?? {} };
+    },
+  });
+  const submit = () => el("try-f").listeners.submit?.({ preventDefault() {} }) as Promise<void>;
+  const tick = (ms: number) => { clock.now += ms; interval?.(); };
+  return { el, replies, submit, tick, fetches: () => fetches };
+}
+
+const verdict = (by: string) => ({
+  allowed: false,
+  budgetUsedUp: false,
+  ms: 5,
+  by,
+  detail: "",
+  request: { action: "open", to: Keypair.random().publicKey(), usdc: "0.1", wait: "12", key: "pinned" },
+});
+
+test("the page waits out a 429 with a countdown from Retry-After, and announces it once", async () => {
+  const p = tryBoxPage();
+  const err = p.el("try-err"), note = p.el("try-pre-note"), go = p.el("try-go");
+  p.replies.push({ status: 429, headers: { "retry-after": "3" }, body: { error: "slow down", retryAfter: 3 } });
+  await p.submit();
+  const alert = err.textContent;
+  assert.match(alert, /Wait 3 s, then try again/);
+  assert.equal(note.textContent, "Try again in 3 s.");
+  assert.equal(go.span?.textContent, "Wait 3 s");
+  assert.equal(go.disabled, true);
+
+  p.tick(1000);
+  assert.equal(note.textContent, "Try again in 2 s.");
+  assert.equal(go.span?.textContent, "Wait 2 s");
+  assert.equal(err.textContent, alert, "the alert (role=alert) is not rewritten every second");
+
+  await p.submit(); // still waiting: no request goes out
+  assert.equal(p.fetches(), 1);
+
+  p.tick(2000);
+  assert.equal(go.disabled, false);
+  assert.equal(err.textContent, "");
+  assert.equal(go.span?.textContent, "Try it on testnet");
+});
+
+test("older answers fade only when a new verdict arrives", async () => {
+  const p = tryBoxPage();
+  const out = p.el("try-out");
+  p.replies.push({ status: 200, body: verdict("channel-guard #4104") });
+  await p.submit();
+  assert.equal(out.children.length, 1);
+  assert.doesNotMatch(out.children[0]?.className ?? "", /\bold\b/);
+
+  p.replies.push({ status: 502 });
+  await p.submit();
+  assert.match(p.el("try-err").textContent, /no verdict/);
+  assert.equal(out.children.length, 1);
+  assert.doesNotMatch(out.children[0]?.className ?? "", /\bold\b/, "no new answer, so the last one stays current");
+
+  p.replies.push({ status: 200, body: verdict("channel-guard #4105") });
+  await p.submit();
+  assert.equal(out.children.length, 2);
+  assert.doesNotMatch(out.children[0]?.className ?? "", /\bold\b/);
+  assert.match(out.children[1]?.className ?? "", /\bold\b/);
 });

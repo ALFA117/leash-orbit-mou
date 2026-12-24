@@ -18,7 +18,7 @@ Give an AI agent a wallet, and one prompt injection can spend all of it. Paying 
 |---|---|---|
 | 3 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
-| 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): pick a receiver and an amount | channel-guard answering on testnet, with a key that is public on purpose |
+| 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): one tap per case (a stranger, over budget, a thief's key, the approved merchant) | channel-guard answering on testnet, with a key that is public on purpose |
 | 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 214 TypeScript tests, none skipped, including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
 
@@ -262,7 +262,7 @@ Other runs: first channel opened through the guard [`82f3c149…`](https://stell
 
 ## Attacks, 11 of 11 stopped
 
-**Try it yourself, no setup.** The landing's [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) box asks a second smart account, *public Pepe*, to pay whoever and however much you choose. Its agent key is published in [deployments/public-pepe.json](deployments/public-pepe.json) on purpose, and it holds 1,000 testnet USDC under a 0.5 USDC daily budget. The request is signed with that key and simulated in enforcing mode by a small Vercel function ([src/live/try.ts](src/live/try.ts)), so channel-guard answers on testnet and nothing is sent. The function holds no secret of ours. From the command line: `pnpm try-public open random 0.1 12`.
+**Try it yourself, no setup.** The landing's [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) box asks a second smart account, *public Pepe*, to pay whoever and however much you choose. Its agent key is published in [deployments/public-pepe.json](deployments/public-pepe.json) on purpose, and it holds 1,000 testnet USDC under a 0.5 USDC daily budget. The request is signed with that key and simulated in enforcing mode by a small Vercel function ([src/live/try.ts](src/live/try.ts)), so channel-guard answers on testnet and nothing is sent. The function holds no secret of ours. Five one-tap cases, each run live on testnet when tapped: a channel to a stranger (#4104), a channel over the daily budget (#4105), a channel whose payments a thief's key signs (#4115), and a direct payment to the approved merchant of 0.01 USDC (allowed while today's shared 0.5 USDC budget lasts; it resets at 00:00 UTC) or 0.2 USDC (#4117, over its 0.1 USDC cap). Each visitor gets a few tries a minute, because the testnet RPC is shared; only requests that parse count, and a refused request says how many seconds to wait. From the command line: `pnpm try-public open random 0.1 12`.
 
 `pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. The contracts refuse ten. The last is stopped off-chain by the provider. Attacks 7 and 8 only simulate: even if the guard allowed one, nothing would be sent.
 
@@ -386,7 +386,7 @@ Redesigned on 2026-12-16 and again on 2026-12-17. The first version was hard to 
 
 **Color.** Ink black and one yellow. Black does the work: text and the main button. Yellow is the brand: the logo, the highlight under "You set the limit", the step icons, the budget bar and the code highlights. On dark, the main button and the data turn yellow. Red means an error or a danger. States also carry an icon and a word.
 
-**Buttons.** Three levels. Filled is the one main action (*Watch the demo* on the landing, *Ask and pay* in the demo). Outlined is everything else. A text link, underlined in yellow, is a reference such as a transaction. Red outline is only for *Freeze Pepe*.
+**Buttons.** Three levels. Filled is the one main action (*Try to break it, live* on the landing, *Ask and pay* in the demo). Outlined is everything else. A text link, underlined in yellow, is a reference such as a transaction. Red outline is only for *Freeze Pepe*.
 
 **Structure.** The landing opens with the message and the demo video right under it, so the product is the first picture. Then one idea per section: what one answer costs, the four rules, the attacks, what happens when something goes wrong, how to use it. The live demo puts the question on the left, and the counters and the leash on the right.
 
