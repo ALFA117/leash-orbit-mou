@@ -348,6 +348,7 @@ function tryBoxPage() {
   const clock = { now: 1_000_000 };
   let interval: (() => void) | null = null;
   const replies: { status: number; headers?: Record<string, string>; body?: unknown }[] = [];
+  const asked: { url: string; method: string }[] = [];
   let fetches = 0;
   runInNewContext(script, {
     document: { documentElement: { dataset: { mode: "static" } }, getElementById: el, createElement: () => new FakeEl() },
@@ -357,8 +358,9 @@ function tryBoxPage() {
     Date: { now: () => clock.now },
     setInterval: (fn: () => void) => { interval = fn; return 1; },
     clearInterval: () => { interval = null; },
-    fetch: async () => {
+    fetch: async (url: string, init?: { method?: string }) => {
       fetches++;
+      asked.push({ url, method: init?.method ?? "GET" });
       const r = replies.shift();
       assert.ok(r, "a reply was queued");
       return { status: r.status, ok: r.status < 300, headers: { get: (k: string) => r.headers?.[k] ?? null }, json: async () => r.body ?? {} };
@@ -366,7 +368,9 @@ function tryBoxPage() {
   });
   const submit = () => el("try-f").listeners.submit?.({ preventDefault() {} }) as Promise<void>;
   const tick = (ms: number) => { clock.now += ms; interval?.(); };
-  return { el, replies, submit, tick, fetches: () => fetches };
+  /** Taps a "Send it for real" button whose query is `real`, through the answers list's click handler. */
+  const tapReal = (real: string) => el("try-out").listeners.click?.({ target: { closest: () => ({ dataset: { real }, disabled: false }) } }) as Promise<void>;
+  return { el, replies, submit, tick, tapReal, asked, fetches: () => fetches };
 }
 
 const verdict = (by: string) => ({
@@ -422,4 +426,76 @@ test("older answers fade only when a new verdict arrives", async () => {
   assert.equal(out.children.length, 2);
   assert.doesNotMatch(out.children[0]?.className ?? "", /\bold\b/);
   assert.match(out.children[1]?.className ?? "", /\bold\b/);
+});
+
+const MERCHANT = livePub.merchants?.[0] ?? "";
+const merchantVerdict = (extra: Record<string, unknown>) => ({
+  allowed: true,
+  ms: 5,
+  by: "channel-guard approved it",
+  detail: "Within the leash: the network would accept this. Simulated only, nothing was sent.",
+  request: { action: "transfer", to: MERCHANT, usdc: 0.01, wait: 12, key: "pinned" },
+  ...extra,
+});
+
+test("an allowed 0.01 USDC merchant payment offers a real send, and only the second tap sends a POST with send=real", async () => {
+  const p = tryBoxPage();
+  const out = p.el("try-out");
+  p.replies.push({ status: 200, body: merchantVerdict({ realOk: true }) });
+  await p.submit();
+  assert.equal(p.asked[0]?.method, "GET");
+  assert.doesNotMatch(p.asked[0]?.url ?? "", /send=real/, "the first ask never spends");
+  const card = out.children[0]?.innerHTML ?? "";
+  const real = card.match(/<button class="btn try-real" type="button" data-real="([^"]+)">Send it for real<\/button>/)?.[1];
+  assert.ok(real, card);
+
+  const hash = "ab".repeat(32);
+  p.replies.push({
+    status: 200,
+    body: merchantVerdict({
+      by: "channel-guard approved it, and testnet took it",
+      detail: "This one really happened: sent on testnet from a key that is public on purpose.",
+      real: { sent: true, hash, link: `https://stellar.expert/explorer/testnet/tx/${hash}`, ledger: 7, note: "Sent on testnet." },
+    }),
+  });
+  await p.tapReal(real.replaceAll("&amp;", "&"));
+  assert.equal(p.asked[1]?.method, "POST");
+  // The second tap repeats exactly the request that was just allowed, now as a POST with send=real.
+  assert.equal(p.asked[1]?.url, `${p.asked[0]?.url}&send=real`);
+  const sent = out.children[0];
+  assert.match(sent?.className ?? "", /\bsent\b/);
+  assert.match(sent?.innerHTML ?? "", /<b class="stamp">Sent for real<\/b>/);
+  assert.match(sent?.innerHTML ?? "", /Pepe paid the approved merchant 0\.01 USDC directly\./);
+  assert.match(sent?.innerHTML ?? "", /really happened/);
+  assert.match(sent?.innerHTML ?? "", new RegExp(`href="https://stellar.expert/explorer/testnet/tx/${hash}"`));
+  assert.doesNotMatch(sent?.innerHTML ?? "", /Send it for real</, "no second offer after a real send");
+});
+
+test("a real send the box held back says why, and a link that is not stellar.expert is never shown", async () => {
+  const p = tryBoxPage();
+  const out = p.el("try-out");
+  p.replies.push({ status: 200, body: merchantVerdict({ real: { sent: false, note: "Real sends paused until 00:00 UTC to keep the box working. Simulated instead." } }) });
+  await p.tapReal("action=transfer");
+  assert.match(out.children[0]?.innerHTML ?? "", /<b class="stamp">Allowed<\/b>/);
+  assert.match(out.children[0]?.innerHTML ?? "", /Real sends paused until 00:00 UTC/);
+  p.replies.push({ status: 200, body: merchantVerdict({ real: { sent: true, hash: "ab".repeat(32), link: "https://evil.example/tx", note: "" } }) });
+  await p.tapReal("action=transfer");
+  assert.doesNotMatch(out.children[0]?.innerHTML ?? "", /evil\.example/);
+});
+
+test("a real send with no clear answer does not claim nothing was sent", async () => {
+  const p = tryBoxPage();
+  p.replies.push({ status: 502, body: { error: "the real send got no clear answer from testnet: socket hang up", real: true } });
+  await p.tapReal("action=transfer");
+  assert.match(p.el("try-err").textContent, /may or may not have happened/);
+  assert.doesNotMatch(p.el("try-err").textContent, /Nothing was sent/);
+});
+
+test("the live counter reads public Pepe's own payments to its own merchant from Horizon", () => {
+  const counter = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "").find((js) => js.includes('getElementById("try-count")'));
+  assert.ok(counter, "the counter script is in web/index.html");
+  assert.ok(counter.includes(`PEPE = "${livePub.pepeAccount}"`), "counts payments from public Pepe");
+  assert.ok(counter.includes(`MERCHANT = "${MERCHANT}"`), "to its approved merchant");
+  assert.match(counter, /https:\/\/horizon-testnet\.stellar\.org\/accounts\//);
+  assert.match(page, /<p class="small" id="try-count" hidden><\/p>/);
 });

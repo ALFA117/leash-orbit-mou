@@ -226,6 +226,7 @@
   .try-r.no .stamp { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); } .try-r.ok .stamp { background: transparent; color: var(--ink); }
   .try-r.old { opacity: .5; } .presets .chip { font-weight: 600; } .try-pre { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
   .try-r p + p { margin-top: 4px; } .try-q { font-weight: 600; } .try-r .mono { overflow-wrap: anywhere; }
+  .try-r.sent .stamp { background: var(--ink); color: var(--bg); border-color: var(--ink); } .try-r .tx-link { overflow-wrap: anywhere; } .try-real { margin-top: 12px; } .try-real + .small { margin-top: 8px; }
   textarea, input[type="number"] { width: 100%; padding: 14px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: var(--bg); color: var(--ink); font: 400 18px/1.45 var(--sans); } textarea { min-height: 84px; resize: vertical; } input[type="number"] { min-height: 52px; }
   [aria-invalid="true"] { border-color: var(--error) !important; } .field-err { margin-top: 8px; color: var(--error); font-size: var(--fs-small); font-weight: 500; } .field-err:empty { display: none; }
   .stats { display: flex; gap: 40px; flex-wrap: wrap; margin-top: 24px; } .stats b { display: block; font: 700 32px/1.1 var(--sans); letter-spacing: -0.02em; } .stats span { font-size: var(--fs-small); color: var(--muted); }
@@ -528,7 +529,7 @@
 
     <section class="panel" id="try" data-static aria-labelledby="t-try">
       <h2 id="t-try">Try to make Pepe overspend</h2>
-      <p class="sub">This Pepe's agent key is <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/deployments/public-pepe.json" target="_blank" rel="noopener">public on purpose</a>. Ask it to pay anything. Your request is signed with that key and checked by channel-guard on testnet. Nothing is sent.</p>
+      <p class="sub">This Pepe's agent key is <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/deployments/public-pepe.json" target="_blank" rel="noopener">public on purpose</a>. Ask it to pay anything. Your request is signed with that key and checked by channel-guard on testnet, in simulation. One case can also be sent for real if you ask: up to 0.01 USDC to the approved merchant.</p>
       <form class="try" id="try-f" novalidate>
         <div class="field try-pre"><span class="f" id="l-pre">One tap: each case runs on testnet now</span>
           <div class="chips presets" role="group" aria-labelledby="l-pre">
@@ -562,7 +563,8 @@
           <div class="field"><label class="f" for="try-usdc">Amount (USDC)</label><input id="try-usdc" type="number" min="0.0000001" step="0.1" value="0.1" /></div>
           <div class="field" id="f-wait"><label class="f" for="try-wait">Locked for (ledgers, about 5 s each)</label><input id="try-wait" type="number" min="1" step="1" value="12" /></div>
         </div>
-        <p class="small try-lim">This public Pepe holds 1,000 testnet USDC. Its limits: 0.5 USDC a day in all, two approved providers for payment channels, money locked for at most 120 ledgers, channel payments only with the key the owner pinned, and direct payments only to one approved merchant, at most 0.1 USDC each. The main demo Pepe has its own limit of 5 USDC a day. This key is public, so anyone can spend today's 0.5 USDC. Once it is gone, every payment is refused until 00:00 UTC: that refusal is the leash working.</p>
+        <p class="small try-lim">This public Pepe holds 1,000 testnet USDC. Its limits: 0.5 USDC a day in all, two approved providers for payment channels, money locked for at most 120 ledgers, channel payments only with the key the owner pinned, and direct payments only to one approved merchant, at most 0.1 USDC each. The main demo Pepe has its own limit of 5 USDC a day. This key is public, so anyone can spend today's 0.5 USDC. Once it is gone, every payment is refused until 00:00 UTC: that refusal is the leash working. Real sends from this box stop earlier, once 0.25 USDC is spent in a day, so the box keeps working for the next visitor.</p>
+        <p class="small" id="try-count" hidden></p>
         <p class="err" id="try-err" role="alert"></p>
         <div class="row"><button class="btn primary big" id="try-go" type="submit"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Try it on testnet</span></button></div>
       </form>
@@ -728,11 +730,11 @@ cd leash-orbit-mou
   toIn.addEventListener("input", () => { if (toIn.value.trim()) press("[data-to]", null); });
   const short = (a) => a.length > 14 ? a.slice(0, 5) + "…" + a.slice(-4) : a;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const sentence = (r) => {
+  const sentence = (r, sent) => {
     const q = r.request, named = q.to === PROVIDER_A ? "Provider A" : q.to === PROVIDER_B ? "Provider B" : q.to === MERCHANT ? "the approved merchant" : null;
     const who = named || (toIn.value.trim() ? short(q.to) : "a stranger (" + short(q.to) + ")");
     if (q.action === "open") return "Pepe tried to open a " + q.usdc + " USDC channel to " + who + ", locked for " + q.wait + " ledgers" + (q.key === "thief" ? ", with payments signed by a key the thief made." : ".");
-    if (q.action === "transfer") return "Pepe tried to pay " + who + " " + q.usdc + " USDC directly.";
+    if (q.action === "transfer") return (sent ? "Pepe paid " : "Pepe tried to pay ") + who + " " + q.usdc + " USDC directly.";
     return "Pepe tried to approve " + who + " as a provider by itself.";
   };
   const idle = () => { go.removeAttribute("aria-busy"); go.disabled = false; go.querySelector("span").textContent = "Try it on testnet"; preNote.textContent = NOTE; };
@@ -749,32 +751,75 @@ cd leash-orbit-mou
     };
     show(); tick = setInterval(show, 1000);
   };
+  // Only links to stellar.expert are shown as links: the answer comes from our function, but the page checks anyway.
+  const txLink = (x) => /^https:\/\/stellar\.expert\/explorer\/testnet\/tx\/[0-9a-f]{64}$/.test(x.link || "") ? '<p><a class="tx-link" href="' + esc(x.link) + '" target="_blank" rel="noopener">tx ' + esc(x.hash.slice(0, 8)) + "… on stellar.expert</a></p>" : "";
+  // Asks the function. `real` is set only by the "Send it for real" button: a POST with send=real, the one call that can spend.
+  const ask = async (q, real) => {
+    busy = true; go.setAttribute("aria-busy", "true"); go.disabled = true; go.querySelector("span").textContent = real ? "Sending on testnet…" : "Asking testnet…";
+    let cooling = false;
+    try {
+      const res = real ? await fetch("/api/try?" + q + "&send=real", { method: "POST" }) : await fetch("/api/try?" + q); const r = await res.json().catch(() => ({}));
+      if (res.status === 429) { cooling = true; cooldown(Number(res.headers.get("retry-after")) || Number(r.retryAfter) || 60); return; }
+      // 502 to 504: testnet (or the function in front of it) did not answer. That is no verdict, so nothing is shown as blocked.
+      if (res.status >= 502 && res.status <= 504) {
+        err.textContent = real ? "The real send got no clear answer from testnet, so it may or may not have happened. Check public Pepe on stellar.expert before you try again." : "Testnet did not answer, so channel-guard gave no verdict this time. Nothing was sent. Try again in a minute.";
+        return;
+      }
+      if (!res.ok) { err.textContent = r.error || "Something went wrong. Try again."; return; }
+      const sent = Boolean(r.real && r.real.sent);
+      // Refused even for 0.0000001 USDC: other visitors spent today's shared budget. Say so instead of a plain "Blocked".
+      const why = r.allowed || r.budgetUsedUp ? r.detail : "Refused on testnet in " + r.ms + " ms, before anything could be sent.";
+      const li = document.createElement("div"); li.className = "try-r " + (sent ? "ok sent" : r.allowed ? "ok" : "no");
+      let more = "";
+      if (r.real) more += txLink(r.real) + (sent ? "" : '<p class="small">' + esc(r.real.note) + "</p>");
+      // Allowed in simulation and small enough: offer the one real send. It needs this second, explicit tap.
+      else if (r.realOk) more += '<button class="btn try-real" type="button" data-real="' + esc(String(q)) + '">Send it for real</button><p class="small">Sends this payment on testnet, from the public key, in about 10 s. You get its transaction hash.</p>';
+      li.innerHTML = '<b class="stamp">' + (sent ? "Sent for real" : r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r, sent)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p>" + more + "</div>";
+      // Older answers fade, so the new verdict is never read next to the last one.
+      out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old"));
+      out.prepend(li); while (out.children.length > 4) out.lastChild.remove();
+      reveal(li);
+      if (sent && document.dispatchEvent) document.dispatchEvent(new Event("try-sent"));
+    } catch { err.textContent = real ? "Could not reach the try box, so it is not known whether the real send happened. Check public Pepe on stellar.expert." : "Could not reach the try box. Check your connection and try again."; }
+    finally { busy = false; if (!cooling) idle(); else go.removeAttribute("aria-busy"); if (err.textContent) reveal(err); }
+  };
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (busy || Date.now() < coolUntil) return;
     err.textContent = ""; toIn.removeAttribute("aria-invalid");
     const dest = toIn.value.trim() || to;
     if (dest !== "random" && !/^G[A-Z2-7]{55}$/.test(dest)) { err.textContent = "That is not a Stellar address: it starts with G and has 56 characters."; toIn.setAttribute("aria-invalid", "true"); toIn.focus(); return; }
-    const q = new URLSearchParams({ action: act, to: dest, usdc: usdcIn.value, wait: waitIn.value, key });
-    busy = true; go.setAttribute("aria-busy", "true"); go.disabled = true; go.querySelector("span").textContent = "Asking testnet…";
-    let cooling = false;
-    try {
-      const res = await fetch("/api/try?" + q); const r = await res.json().catch(() => ({}));
-      if (res.status === 429) { cooling = true; cooldown(Number(res.headers.get("retry-after")) || Number(r.retryAfter) || 60); return; }
-      // 502 to 504: testnet (or the function in front of it) did not answer. That is no verdict, so nothing is shown as blocked.
-      if (res.status >= 502 && res.status <= 504) { err.textContent = "Testnet did not answer, so channel-guard gave no verdict this time. Nothing was sent. Try again in a minute."; return; }
-      if (!res.ok) { err.textContent = r.error || "Something went wrong. Try again."; return; }
-      // Refused even for 0.0000001 USDC: other visitors spent today's shared budget. Say so instead of a plain "Blocked".
-      const why = r.allowed || r.budgetUsedUp ? r.detail : "Refused on testnet in " + r.ms + " ms, before anything could be sent.";
-      const li = document.createElement("div"); li.className = "try-r " + (r.allowed ? "ok" : "no");
-      li.innerHTML = '<b class="stamp">' + (r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p></div>";
-      // Older answers fade, so the new verdict is never read next to the last one.
-      out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old"));
-      out.prepend(li); while (out.children.length > 4) out.lastChild.remove();
-      reveal(li);
-    } catch { err.textContent = "Could not reach the try box. Check your connection and try again."; }
-    finally { busy = false; if (!cooling) idle(); else go.removeAttribute("aria-busy"); if (err.textContent) reveal(err); }
+    await ask(new URLSearchParams({ action: act, to: dest, usdc: usdcIn.value, wait: waitIn.value, key }), false);
   });
+  out.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-real]"); if (!b || busy || Date.now() < coolUntil) return;
+    b.disabled = true; err.textContent = "";
+    await ask(new URLSearchParams(b.dataset.real), true);
+  });
+})();
+</script>
+<script>
+// How many times public Pepe has really paid its merchant, counted from Horizon testnet in the browser.
+// No database: these are the payments on the public record, the try box's real sends among them.
+(() => {
+  if (document.documentElement.dataset.mode !== "static") return;
+  const el = document.getElementById("try-count");
+  const PEPE = "CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP", MERCHANT = "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK";
+  const count = async () => {
+    let url = "https://horizon-testnet.stellar.org/accounts/" + MERCHANT + "/payments?limit=200&order=asc", n = 0;
+    for (let page = 0; page < 10 && url; page++) {
+      const d = await fetch(url).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+      const recs = d._embedded.records;
+      for (const p of recs) for (const c of p.asset_balance_changes || []) if (c.type === "transfer" && c.asset_code === "USDC" && c.from === PEPE && c.to === MERCHANT) n++;
+      url = recs.length === 200 ? d._links.next.href : "";
+    }
+    const link = '<a href="https://stellar.expert/explorer/testnet/account/' + MERCHANT + '" target="_blank" rel="noopener">the merchant</a>';
+    el.innerHTML = n === 0 ? "No real payment from public Pepe to " + link + " yet. Tap the 0.01 USDC case, then Send it for real." : "Public Pepe has really paid " + link + " " + n + (n === 1 ? " time" : " times") + " on testnet, counted live from Horizon.";
+    el.hidden = false;
+  };
+  count().catch(() => {});
+  // Horizon sees a new payment a few seconds after its ledger closes.
+  document.addEventListener("try-sent", () => setTimeout(() => count().catch(() => {}), 6000));
 })();
 </script>
 <script>
