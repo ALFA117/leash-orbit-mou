@@ -28,7 +28,7 @@ pnpm attacks
 If you change anything the docs link to (a transaction, a contract, the landing), run:
 
 ```bash
-pnpm smoke              # the live try-it box's verdicts, then pnpm verify-live
+pnpm smoke              # the live try-it box's verdicts and fee account, then pnpm verify-live
 ```
 
 ## Rules for changes

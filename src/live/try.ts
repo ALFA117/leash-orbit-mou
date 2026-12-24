@@ -2,13 +2,17 @@
  * "Try to break it": anyone can ask public Pepe (deployments/public-pepe.json, a second
  * smart account on channel-guard, whose agent key is public on purpose) to pay.
  * The request is signed with that key and simulated in enforcing mode, which runs the same
- * __check_auth -> channel-guard path the network runs on submit. Nothing is ever sent:
- * the server needs no secret of ours, and a request the leash allows costs nothing either.
+ * __check_auth -> channel-guard path the network runs on submit.
+ *
+ * One case can also be sent for real (tryReal): a direct payment of 0.01 USDC or less to the
+ * approved merchant, only when the visitor asks for it, and only while public Pepe has spent
+ * less than half its daily budget today. The XLM fee is paid by the agent key's own classic
+ * account, whose secret is the same published key, so the server still holds no secret of ours.
  *
  * public-pepe.json names every contract it uses, so redeploying the main demo (which
  * rewrites deployments/testnet.json) never changes what this box asks.
  */
-import { Address, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
+import { Address, Keypair, StrKey, type rpc, xdr } from "@stellar/stellar-sdk";
 import { CommitmentSigner, directTransfer, openChannel } from "../lib/channel.ts";
 import type { Deployment } from "../lib/config.ts";
 import { explain } from "../lib/explain.ts";
@@ -61,9 +65,27 @@ export interface TryResult {
   detail: string;
   /** Refused because today's shared budget is spent: even the smallest channel or payment is refused. */
   budgetUsedUp?: boolean;
+  /** Allowed in simulation, and a case the box may send for real if the visitor asks (see tryReal). */
+  realOk?: boolean;
+  /** Only when the visitor asked for a real send: what happened to it. */
+  real?: RealSend;
   request: TryRequest & { to: string };
   ms: number;
 }
+
+export interface RealSend {
+  /** True only when the payment is in a ledger. */
+  sent: boolean;
+  hash?: string;
+  link?: string;
+  ledger?: number;
+  note: string;
+}
+
+/** The largest payment the box sends for real: 0.01 USDC (7 decimals). */
+export const REAL_MAX = 100_000n;
+/** Real sends stop once public Pepe's spend today would pass this: 0.25 USDC, half its 0.5 USDC daily budget. */
+export const REAL_DAY_CAP = 2_500_000n;
 
 const MAX_USDC = 1_000_000; // public Pepe holds 1,000 testnet USDC: above that the token refuses first
 const BUDGET_EXCEEDED = 4105;
@@ -113,9 +135,9 @@ export interface PublicActors {
   agent: SmartAccountAuth;
 }
 
-export function publicActors(pub: PublicPepe): PublicActors {
+export function publicActors(pub: PublicPepe, server?: rpc.Server): PublicActors {
   const dep = publicDeployment(pub);
-  const sb = new Soroban(dep, Keypair.fromPublicKey(pub.simulationSource), true);
+  const sb = new Soroban(dep, Keypair.fromPublicKey(pub.simulationSource), true, { server });
   const agent: SmartAccountAuth = {
     account: pub.pepeAccount,
     ruleId: pub.agentRuleId,
@@ -169,9 +191,10 @@ export function tryPay(...args: [PublicPepe, TryRequest, Attempt?] | [Deployment
   return run(pub, req, attempt ?? simulate);
 }
 
-async function run(pub: PublicPepe, req: TryRequest, attempt: Attempt): Promise<TryResult> {
+/** `probe` checks a budget refusal at 0.0000001 USDC: always a simulation, so a real send never sends a probe. */
+async function run(pub: PublicPepe, req: TryRequest, attempt: Attempt, probe: Attempt = attempt, server?: rpc.Server): Promise<TryResult> {
   const t0 = Date.now();
-  const a = publicActors(pub);
+  const a = publicActors(pub, server);
   // A stranger for a direct payment is a new contract address: it needs no USDC trustline,
   // so the payment reaches Pepe's authorization check instead of failing in the token first.
   const stranger = () => (req.action === "transfer" ? StrKey.encodeContract(Keypair.random().rawPublicKey()) : Keypair.random().publicKey());
@@ -180,13 +203,14 @@ async function run(pub: PublicPepe, req: TryRequest, attempt: Attempt): Promise<
   const done = (r: { allowed: boolean; by: string; detail: string; budgetUsedUp?: boolean }): TryResult => ({ ...r, request, ms: Date.now() - t0 });
   try {
     await attempt(a, request, amount);
-    return done({ allowed: true, by: "channel-guard approved it", detail: "Within the leash: the network would accept this. Simulated only, nothing was sent." });
+    const allowed = done({ allowed: true, by: "channel-guard approved it", detail: "Within the leash: the network would accept this. Simulated only, nothing was sent." });
+    return realRefusal(pub, request, amount) === null ? { ...allowed, realOk: true } : allowed;
   } catch (e) {
     if (!isVerdict(e)) throw e;
     const verdict = tokenError(explain(e, a.dep.channelGuard), e, a.dep.usdc);
     // Over budget for this amount, or nothing left at all today? The smallest channel tells.
     // A direct payment spends the same daily budget, so the same check applies to it.
-    if (req.action !== "rewrite" && guardCode(e, a.dep.channelGuard) === BUDGET_EXCEEDED && (amount <= 1n || (await refusedForBudget(a, request, attempt)))) {
+    if (req.action !== "rewrite" && guardCode(e, a.dep.channelGuard) === BUDGET_EXCEEDED && (amount <= 1n || (await refusedForBudget(a, request, probe)))) {
       const limit = Number(pub.dailyLimit) / 1e7;
       return done({
         allowed: false,
@@ -218,4 +242,164 @@ function tokenError(r: { by: string; detail: string }, e: SorobanError, usdc: st
     return { by: `USDC contract #${code}: ${TOKEN_CODES[code]}`, detail: `${r.detail}. The token refused before channel-guard was asked.` };
   }
   return r;
+}
+
+/** Why the box will not send this request for real, or null when it may. */
+export function realRefusal(pub: PublicPepe, req: TryRequest, amount: bigint): string | null {
+  if (req.action !== "transfer" || !(pub.merchants ?? []).includes(req.to)) return "Only a direct payment to the approved merchant is ever sent for real.";
+  if (amount < 1n || amount > REAL_MAX) return `Only payments of ${Number(REAL_MAX) / 1e7} USDC or less are sent for real.`;
+  return null;
+}
+
+/**
+ * Who pays the XLM fee of a real send: the agent key used as a classic Stellar account (G…).
+ * Its secret is agentSecretHex, already public, so anyone can use, empty or change it. If it can
+ * no longer pay (see feeAccountProblem), real sends stop and the box simulates instead.
+ */
+export function feePayer(pub: PublicPepe): Keypair {
+  return Keypair.fromRawEd25519Seed(Buffer.from(pub.agentSecretHex, "hex"));
+}
+
+/** The fee account must keep at least this much XLM above its reserve: 5 XLM (7 decimals). One real send costs well under 1 XLM. */
+export const FEE_MIN = 50_000_000n;
+const BASE_RESERVE = 5_000_000n; // 0.5 XLM per reserve entry on testnet
+const SEQ_MAX = 2n ** 63n - 1n;
+
+/** The parts of a classic account entry this file reads. stellar-sdk 17 decodes XDR into plain objects. */
+interface AccountView {
+  balance?: bigint | number | string;
+  seqNum?: bigint | number | string;
+  numSubEntries?: number;
+  thresholds?: Uint8Array | { value?: Uint8Array };
+  ext?: { type?: string; v1?: { liabilities?: { selling?: bigint | number }; ext?: { type?: string; v2?: { numSponsored?: number; numSponsoring?: number } } } };
+}
+
+/**
+ * Why the fee account cannot pay for a real send, or null when it can. Anyone holding the public key
+ * can empty it, raise its thresholds, drop its master key or use up its sequence numbers, so each is checked.
+ */
+export function feeAccountProblem(pk: string, entry: { val?: unknown } | undefined): string | null {
+  const val = entry?.val as { type?: string; value?: AccountView } | undefined;
+  if (val?.type !== "account" || !val.value) return `the fee account ${pk} has no testnet XLM`;
+  const acc = val.value;
+  const v2 = acc.ext?.type === "v1" && acc.ext.v1?.ext?.type === "v2" ? acc.ext.v1.ext.v2 : undefined;
+  const entries = 2n + BigInt(acc.numSubEntries ?? 0) + BigInt(v2?.numSponsoring ?? 0) - BigInt(v2?.numSponsored ?? 0);
+  const selling = BigInt(acc.ext?.type === "v1" ? (acc.ext.v1?.liabilities?.selling ?? 0) : 0);
+  const spendable = BigInt(acc.balance ?? 0) - entries * BASE_RESERVE - selling;
+  if (spendable < FEE_MIN) return `the fee account ${pk} has less than ${Number(FEE_MIN) / 1e7} testnet XLM it can spend`;
+  const th = acc.thresholds instanceof Uint8Array ? acc.thresholds : acc.thresholds?.value;
+  const [master = 1, , medium = 0] = th ?? [];
+  if (master < Math.max(1, medium)) return `the fee account ${pk} no longer accepts the public key's signature`;
+  if (BigInt(acc.seqNum ?? 0) >= SEQ_MAX - 1000n) return `the fee account ${pk} has run out of sequence numbers`;
+  return null;
+}
+
+/** A real send that reached the network with no clear answer. `hash` is set when the transaction is known, so the visitor can look it up. */
+export class UnclearSend extends Error {
+  constructor(
+    message: string,
+    readonly hash?: string,
+    readonly link?: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface RealOptions {
+  /** RPC client to use instead of one for pub.rpcUrl. Tests pass a fake. */
+  server?: rpc.Server;
+  /** Wait between two polls of a sent transaction, in ms. */
+  pollMs?: number;
+  /** Runs the request when it is not sent for real. Tests pass their own. */
+  simulate?: Attempt;
+}
+
+const txLink = (pub: PublicPepe, hash: string) => `https://stellar.expert/explorer/${pub.network === "public" ? "public" : "testnet"}/tx/${hash}`;
+
+/**
+ * Like tryPay, but sends the payment for real when every cap allows it. Holds no state, so it works the
+ * same on every serverless instance: (1) only an approved-merchant payment of REAL_MAX or less,
+ * (2) only while spent_today + amount stays at or under REAL_DAY_CAP, read from channel-guard first,
+ * (3) only when the fee account can pay. Otherwise it simulates and says why in `real.note`.
+ * Rejects with UnclearSend when the transaction may or may not have happened.
+ */
+export async function tryReal(pub: PublicPepe, req: TryRequest, opts: RealOptions = {}): Promise<TryResult> {
+  const sim = opts.simulate ?? simulate;
+  const amount = BigInt(Math.round(req.usdc * 1e7));
+  const instead = async (note: string): Promise<TryResult> => {
+    const r = await run(pub, req, sim, sim, opts.server);
+    return { ...r, realOk: undefined, real: { sent: false, note: `${note} Simulated instead.` } };
+  };
+  const no = realRefusal(pub, req, amount);
+  if (no) return instead(no);
+
+  const a = publicActors(pub, opts.server);
+  const fee = feePayer(pub);
+  const feeKey = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: fee.xdrAccountId() }));
+  const problem = feeAccountProblem(fee.publicKey(), (await a.sb.server.getLedgerEntries(feeKey)).entries[0]);
+  if (problem) return instead(`Real sends are off: ${problem}.`);
+  const spent = BigInt((await a.sb.read(a.dep.channelGuard, "spent_today", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as bigint | number);
+  if (spent + amount > REAL_DAY_CAP) {
+    return instead(
+      `Real sends paused until 00:00 UTC to keep the box working: public Pepe has spent ${Number(spent) / 1e7} USDC today, and real sends stop at ${Number(REAL_DAY_CAP) / 1e7} USDC.`,
+    );
+  }
+
+  const t0 = Date.now();
+  const sender = new Soroban(a.dep, fee, false, { server: opts.server, pollMs: opts.pollMs });
+  let tx: { hash: string; ledger: number } | undefined;
+  /** What went wrong after the send's own simulation passed. */
+  let after: SorobanError | undefined;
+  const send: Attempt = async (actors, request, amt) => {
+    try {
+      tx = await directTransfer(sender, actors.agent, request.to, amt);
+    } catch (e) {
+      if (e instanceof SorobanError) after = e;
+      throw e;
+    }
+  };
+  let r: TryResult;
+  try {
+    r = await run(pub, req, send, sim, opts.server);
+  } catch (e) {
+    // No verdict from a contract. Say what is known, never more.
+    const request = { ...req, to: req.to };
+    const ms = Date.now() - t0;
+    if (after?.txHash && after.resultCode) {
+      // In a ledger and failed there, for a reason that is not a contract error (a resource limit, say).
+      const note = `Sent, but it failed in its ledger (${after.resultCode}), so no USDC moved.`;
+      return { allowed: false, by: `testnet: ${after.resultCode}`, detail: `channel-guard approved it in simulation. ${note}`, request, ms, real: { sent: false, hash: after.txHash, link: txLink(pub, after.txHash), note } };
+    }
+    if (after?.notSent) {
+      // Refused before the network took it: the fee account was changed, say, or another send used its sequence number first.
+      const note = `Testnet refused the transaction itself (${after.resultCode}), so nothing was sent and no USDC moved.`;
+      return {
+        allowed: true,
+        by: "channel-guard approved it, but testnet refused the transaction",
+        detail: `Within the leash. ${note} The fee account is public, so anyone can change it.`,
+        request,
+        ms,
+        real: { sent: false, note },
+      };
+    }
+    const why = String((e as { message?: unknown } | undefined)?.message ?? e).split("\n")[0] ?? "";
+    if (after?.txHash) throw new UnclearSend(why, after.txHash, txLink(pub, after.txHash));
+    throw new UnclearSend(why);
+  }
+  if (!r.allowed || !tx) {
+    const failed = after?.txHash;
+    // A transaction that reached a ledger and failed there has a hash: show it, it is on the record.
+    if (failed) {
+      const note = "Sent, but it failed in its ledger, so no USDC moved.";
+      return { ...r, realOk: undefined, detail: `${r.detail.replace(/\.$/, "")}. ${note}`, real: { sent: false, hash: failed, link: txLink(pub, failed), note } };
+    }
+    return { ...r, realOk: undefined, real: { sent: false, note: "Refused before sending, so nothing was sent." } };
+  }
+  return {
+    ...r,
+    realOk: undefined,
+    by: "channel-guard approved it, and testnet took it",
+    detail: "This one really happened: sent on testnet from a key that is public on purpose. Real sends are capped at 0.01 USDC each and stop once public Pepe has spent 0.25 USDC today.",
+    real: { sent: true, hash: tx.hash, link: txLink(pub, tx.hash), ledger: tx.ledger, note: "Sent on testnet." },
+  };
 }
