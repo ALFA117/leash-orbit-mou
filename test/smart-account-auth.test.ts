@@ -90,9 +90,11 @@ test("the recorded agent signature verifies over the digest our code computes", 
   assert.equal(agentKey(fx.agentPublicKey).verify(Buffer.from(wrong), signature), false);
 });
 
-test("the agent key that signed it is the one in deployments/testnet.json", (t) => {
-  const dep = JSON.parse(readFileSync(join(ROOT, "deployments/testnet.json"), "utf8")) as { pepeAccount: string; agentPublicKey: string; ed25519Verifier: string };
-  if (dep.pepeAccount !== fx.account) return t.skip(`testnet.json now names another account (${dep.pepeAccount}); the fixture is from ${fx.account}`);
+// The fixture is a v5 `open`, so it is checked against the v5 deployment record. deployments/testnet.json
+// now names the v6 account; the v5 record was kept as deployments/testnet.v5.json when v6 was deployed.
+test("the agent key that signed it is the one in deployments/testnet.v5.json (the v5 deployment)", () => {
+  const dep = JSON.parse(readFileSync(join(ROOT, "deployments/testnet.v5.json"), "utf8")) as { pepeAccount: string; agentPublicKey: string; ed25519Verifier: string };
+  assert.equal(dep.pepeAccount, fx.account);
   assert.equal(dep.agentPublicKey, fx.agentPublicKey);
   assert.equal(dep.ed25519Verifier, fx.ed25519Verifier);
 });
