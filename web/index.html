@@ -760,7 +760,7 @@ $("ask-form").addEventListener("submit", (e) => {
   });
   es.addEventListener("voucher", (ev) => {
     const v = JSON.parse(ev.data); n++; tokens += v.tokens;
-    if (base === null) base = Number(v.amount) - v.tokens * 1000;
+    if (base === null) base = Number(v.amount) - v.tokens * Number(v.price ?? 1000);
     $("l-tokens").textContent = tokens; $("l-vouchers").textContent = n; $("l-paid").textContent = fmt(Number(v.amount) - base);
     feed(`<b>#${n}</b> ${fmt(v.amount)} USDC · +${v.tokens} tok · ${v.ms.toFixed(2)} ms`);
     $("c-vouchers").textContent = Number($("c-vouchers").textContent) + 1;
