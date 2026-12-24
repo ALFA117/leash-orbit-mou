@@ -112,6 +112,19 @@ test("refused for the budget even at 0.0000001 USDC: the shared daily budget is 
   assert.match(r.detail, /public on purpose/);
 });
 
+test("a direct payment refused for the budget even at 0.0000001 USDC also says the budget is used up", async () => {
+  const amounts: bigint[] = [];
+  const attempt: Attempt = async (_a, _req, amount) => {
+    amounts.push(amount);
+    throw refused(4105);
+  };
+  const r = await tryPay(pub, parseTry({ action: "transfer", to: APPROVED, usdc: "0.01" }), attempt);
+  assert.deepEqual(amounts, [100_000n, 1n]);
+  assert.equal(r.budgetUsedUp, true);
+  assert.match(r.detail, /00:00 UTC/);
+  assert.match(r.detail, /leash working/);
+});
+
 test("over budget only for this amount: a plain BudgetExceeded verdict", async () => {
   const attempt: Attempt = async (_a, _req, amount) => {
     if (amount > 1n) throw refused(4105);
@@ -153,16 +166,19 @@ test("the old three-argument call still works, and public-pepe.json's own values
 async function call(handler: ReturnType<typeof tryHandler>, method: string, query: Record<string, string>, ip = "203.0.113.7") {
   let status = 0;
   let body = "";
+  const headers: Record<string, string> = {};
   const res = {
     statusCode: 0,
-    setHeader() {},
+    setHeader(k: string, v: string) {
+      headers[k.toLowerCase()] = v;
+    },
     end(b: string) {
       status = this.statusCode;
       body = b;
     },
   };
   await handler({ method, query, headers: { "x-forwarded-for": `${ip}, 10.0.0.1` }, url: "/api/try" } as never, res as never);
-  return { status, body: JSON.parse(body) as Record<string, unknown> };
+  return { status, headers, body: JSON.parse(body) as Record<string, unknown> };
 }
 
 test("the API answers 405 to POST and 400 to a bad address", async () => {
@@ -173,12 +189,36 @@ test("the API answers 405 to POST and 400 to a bad address", async () => {
   assert.match(String(bad.body.error), /Stellar address/);
 });
 
-test(`the API answers 429 to the ${TRIES_PER_MINUTE + 1}th call in a minute from one address`, async () => {
-  const handler = tryHandler(pub);
-  for (let i = 0; i < TRIES_PER_MINUTE; i++) assert.equal((await call(handler, "GET", { action: "nope" })).status, 400);
-  assert.equal((await call(handler, "GET", { action: "nope" })).status, 429);
+/** An attempt the leash allows, so the handler answers 200 without any network. */
+const allowedAttempt: Attempt = async () => {};
+
+test("the API allows 30 tries a minute per address", () => {
+  assert.equal(TRIES_PER_MINUTE, 30);
+});
+
+test(`the API answers 429 with Retry-After once one address passes ${TRIES_PER_MINUTE} valid calls in a minute`, async () => {
+  const handler = tryHandler(pub, allowedAttempt);
+  const ok = { action: "open", to: APPROVED, usdc: "0.1", wait: "12" };
+  for (let i = 0; i < TRIES_PER_MINUTE; i++) assert.equal((await call(handler, "GET", ok)).status, 200);
+  const limited = await call(handler, "GET", ok);
+  assert.equal(limited.status, 429);
+  const after = Number(limited.headers["retry-after"]);
+  assert.ok(Number.isInteger(after) && after >= 1 && after <= 60, `Retry-After was ${limited.headers["retry-after"]}`);
+  assert.equal(limited.body.retryAfter, after);
+  assert.match(String(limited.body.error), new RegExp(`Try again in ${after} s`));
+  // A refused call does not count: asking again right away still names the same wait, or less.
+  assert.ok(Number((await call(handler, "GET", ok)).headers["retry-after"]) <= after);
   // Another visitor still gets through.
-  assert.equal((await call(handler, "GET", { action: "nope" }, "198.51.100.9")).status, 400);
+  assert.equal((await call(handler, "GET", ok, "198.51.100.9")).status, 200);
+});
+
+test("requests that do not parse never count against the limit", async () => {
+  const handler = tryHandler(pub, allowedAttempt);
+  for (let i = 0; i < TRIES_PER_MINUTE * 2; i++) assert.equal((await call(handler, "GET", { action: "nope" })).status, 400);
+  const r = await call(handler, "GET", { action: "open", to: "random", usdc: "0.1", wait: "12" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.allowed, true);
+  assert.equal(r.headers["retry-after"], undefined);
 });
 
 test("the API answers 502 when testnet does not answer, never a verdict", async () => {
@@ -208,3 +248,4 @@ test("pnpm try-public exits 1 when a case gives no verdict", () => {
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /^ERROR {2}no verdict: to must be a Stellar address/);
 });
+

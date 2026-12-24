@@ -36,6 +36,9 @@ export interface PublicPepe {
   providers: string[];
   dailyLimit: string;
   maxRefundWait: number;
+  /** Who it may pay directly, outside any channel, and the most per payment (7 decimals). */
+  merchants?: string[];
+  maxPayment?: string;
 }
 
 export type Action = "open" | "transfer" | "rewrite";
@@ -56,7 +59,7 @@ export interface TryResult {
   /** What decided: a channel-guard code, another contract, or the Soroban host. */
   by: string;
   detail: string;
-  /** Refused because today's shared budget is spent: even the smallest channel is refused. */
+  /** Refused because today's shared budget is spent: even the smallest channel or payment is refused. */
   budgetUsedUp?: boolean;
   request: TryRequest & { to: string };
   ms: number;
@@ -182,20 +185,21 @@ async function run(pub: PublicPepe, req: TryRequest, attempt: Attempt): Promise<
     if (!isVerdict(e)) throw e;
     const verdict = tokenError(explain(e, a.dep.channelGuard), e, a.dep.usdc);
     // Over budget for this amount, or nothing left at all today? The smallest channel tells.
-    if (req.action === "open" && guardCode(e, a.dep.channelGuard) === BUDGET_EXCEEDED && (amount <= 1n || (await refusedForBudget(a, request, attempt)))) {
+    // A direct payment spends the same daily budget, so the same check applies to it.
+    if (req.action !== "rewrite" && guardCode(e, a.dep.channelGuard) === BUDGET_EXCEEDED && (amount <= 1n || (await refusedForBudget(a, request, attempt)))) {
       const limit = Number(pub.dailyLimit) / 1e7;
       return done({
         allowed: false,
         budgetUsedUp: true,
         by: verdict.by,
-        detail: `Even 0.0000001 USDC is refused: public Pepe's shared daily budget of ${limit} USDC is used up today. Anyone can spend it, because this agent key is public on purpose. It starts again at 00:00 UTC.`,
+        detail: `Even 0.0000001 USDC is refused: public Pepe's shared daily budget of ${limit} USDC is used up today. Anyone can spend it, because this agent key is public on purpose. It starts again at 00:00 UTC. That refusal is the leash working.`,
       });
     }
     return done({ allowed: false, ...verdict });
   }
 }
 
-/** The same channel for 0.0000001 USDC: refused for the budget too means nothing is left today. */
+/** The same request for 0.0000001 USDC: refused for the budget too means nothing is left today. */
 async function refusedForBudget(a: PublicActors, request: TryRequest & { to: string }, attempt: Attempt): Promise<boolean> {
   try {
     await attempt(a, request, 1n);
