@@ -45,7 +45,7 @@ jobs:
       PROVIDER_URL: ws://localhost:8787
       LEASH_BUILD: ${{ matrix.leash_build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Rust from rust-toolchain.toml (1.100.1, wasm32v1-none), build job only
@@ -67,8 +67,8 @@ jobs:
           tar xzf stellar-cli.tar.gz -C /usr/local/bin stellar
           rm stellar-cli.tar.gz
           stellar --version
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
