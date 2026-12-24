@@ -2,7 +2,7 @@
 version: 2
 updates:
   # The root package and the three interop packages. Each interop package is a pnpm workspace of
-  # its own, with its own lockfile.
+  # its own, with its own lockfile. One grouped pull request per directory, not one per package.
   - package-ecosystem: npm
     directories:
       - /
@@ -11,18 +11,26 @@ updates:
       - /interop/x402
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 4
+    groups:
+      npm:
+        patterns: ["*"]
 
   # The contracts. Any change to Cargo.lock can change the wasm, so the deployed hashes
-  # (scripts/check-wasm.sh) would no longer match. Merge one only together with a new deploy.
+  # (scripts/check-wasm.sh) would no longer match. A limit of 0 turns off version update pull
+  # requests for cargo; bump the crates by hand together with a new deploy.
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
 
+  # One grouped pull request for all workflow actions.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ["*"]
