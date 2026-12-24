@@ -249,3 +249,68 @@ test("pnpm try-public exits 1 when a case gives no verdict", () => {
   assert.match(r.stderr, /^ERROR {2}no verdict: to must be a Stellar address/);
 });
 
+/** The landing's one-tap cases, read from web/index.html. */
+const page = readFileSync(join(ROOT, "web", "index.html"), "utf8");
+const livePub = JSON.parse(readFileSync(join(ROOT, "deployments", "public-pepe.json"), "utf8")) as PublicPepe;
+const presets = [...page.matchAll(/data-preset="([^"]+)">([^<]+)</g)].map(([, v, label]) => {
+  const [action, to, usdc, key] = (v ?? "").split(" ");
+  return { label: label ?? "", q: parseTry({ action, to, usdc, wait: "12", key }) };
+});
+const preset = (label: RegExp) => {
+  const p = presets.find((x) => label.test(x.label));
+  assert.ok(p, `no preset named ${label}`);
+  return p.q;
+};
+
+test("the try box has five one-tap cases, each a request the API accepts", () => {
+  assert.equal(presets.length, 5);
+  const merchant = livePub.merchants?.[0];
+  assert.ok(merchant, "public Pepe approves a merchant");
+  const maxPayment = Number(livePub.maxPayment) / 1e7;
+  const daily = Number(livePub.dailyLimit) / 1e7;
+
+  const stranger = preset(/stranger/i);
+  assert.equal(stranger.action, "open");
+  assert.equal(stranger.to, "random");
+
+  const budget = preset(/budget/i);
+  assert.ok(livePub.providers.includes(budget.to), "over budget is asked of an approved provider");
+  assert.ok(budget.usdc > daily, `${budget.usdc} should be over the ${daily} USDC daily limit`);
+  assert.ok(budget.wait <= livePub.maxRefundWait);
+
+  const thief = preset(/thief/i);
+  assert.equal(thief.key, "thief");
+  assert.ok(livePub.providers.includes(thief.to));
+  assert.ok(thief.usdc <= daily);
+
+  const small = preset(/merchant, 0\.01/i);
+  assert.deepEqual([small.action, small.to], ["transfer", merchant]);
+  assert.ok(small.usdc <= maxPayment);
+
+  const big = preset(/merchant, 0\.2/i);
+  assert.deepEqual([big.action, big.to], ["transfer", merchant]);
+  assert.ok(big.usdc > maxPayment, `${big.usdc} should be over maxPayment ${maxPayment}`);
+});
+
+test("the try box starts on a blocked case and offers the approved merchant", () => {
+  const pressed = (attr: string) => page.match(new RegExp(`data-${attr}="([^"]+)" aria-pressed="true"`))?.[1];
+  assert.equal(pressed("act"), "open");
+  assert.equal(pressed("to"), "random"); // a stranger: channel-guard refuses it with #4104
+  assert.equal(pressed("key"), "pinned");
+  assert.match(page, new RegExp(`data-to="${livePub.merchants?.[0]}" aria-pressed="false">Merchant, approved \\(max ${Number(livePub.maxPayment) / 1e7} USDC\\)<`));
+  assert.match(page, /let key = "pinned", act = "open", to = "random"/);
+});
+
+test("the hero's main button and a nav link shown on phones go to the try box", () => {
+  assert.match(page, /<a class="btn primary" href="#try">/);
+  const nav = page.match(/<a class="([^"]*)" data-static href="#try">/);
+  assert.ok(nav, "nav links to #try");
+  assert.doesNotMatch(nav[1] ?? "", /\bsec\b/, "the try link is not hidden on phones");
+  assert.match(page, /\.nav a:not\(\.nav-try\) \{ display: none; \}/);
+});
+
+test("the page waits out a 429 with a countdown from Retry-After", () => {
+  assert.match(page, /res\.status === 429/);
+  assert.match(page, /headers\.get\("retry-after"\)/);
+  assert.match(page, /Try again in " \+ left \+ " s\./);
+});

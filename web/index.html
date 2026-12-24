@@ -79,7 +79,7 @@
   .brand { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; font: 700 20px/1 var(--sans); letter-spacing: -0.02em; color: var(--ink); text-decoration: none; white-space: nowrap; }
   .brand svg { width: 38px; height: 38px; }
   .nav { display: flex; align-items: center; gap: 4px; }
-  .nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 16px; font-weight: 500; color: var(--muted); text-decoration: none; border-radius: var(--r); }
+  .nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; white-space: nowrap; font-size: 16px; font-weight: 500; color: var(--muted); text-decoration: none; border-radius: var(--r); }
   .nav a:hover { color: var(--ink); background: var(--tint); }
   .icon-btn { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r); background: transparent; color: var(--muted); cursor: pointer; }
   .icon-btn:hover { background: var(--tint); color: var(--ink); }
@@ -167,6 +167,7 @@
   .try-r { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; padding: 16px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); }
   .try-r .stamp { display: inline-block; padding: 6px 12px; border-radius: var(--r); font: 800 16px/1 var(--sans); border: 2px solid var(--ink); }
   .try-r.no .stamp { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); } .try-r.ok .stamp { background: transparent; color: var(--ink); }
+  .try-r.old { opacity: .5; } .presets .chip { font-weight: 600; } .try-pre { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
   .try-r p + p { margin-top: 4px; } .try-q { font-weight: 600; } .try-r .mono { overflow-wrap: anywhere; }
   textarea, input[type="number"] { width: 100%; padding: 14px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: var(--bg); color: var(--ink); font: 400 18px/1.45 var(--sans); } textarea { min-height: 84px; resize: vertical; } input[type="number"] { min-height: 52px; }
   [aria-invalid="true"] { border-color: var(--error) !important; } .field-err { margin-top: 8px; color: var(--error); font-size: var(--fs-small); font-weight: 500; } .field-err:empty { display: none; }
@@ -197,7 +198,7 @@
     .list li { align-items: flex-start; gap: 16px; padding: 6px 0; } .list li > span:first-child { padding-top: 10px; } .stats { gap: 24px; }
     .atk { padding: 18px; gap: 6px 12px; }
   }
-  @media (max-width: 350px) { .nav a { display: none; } .stats b { font-size: 26px; } }
+  @media (max-width: 350px) { .nav a:not(.nav-try) { display: none; } .stats b { font-size: 26px; } }
 
   .sub a { padding: 12px 0; } /* bigger tap area for links inside a line, no layout change */
 </style>
@@ -231,6 +232,7 @@
       <a class="sec" data-static href="#how">How it works</a>
       <a class="sec" data-static href="#attacks-s">Attacks</a>
       <a class="sec" data-static href="#use">Use it</a>
+      <a class="nav-try" data-static href="#try">Try it</a>
       <a data-static href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">GitHub</a>
       <span class="env" id="model-pill" data-live>Stellar testnet, model: <span id="model"><span class="sk"></span></span></span>
       <button class="icon-btn" id="theme" type="button" aria-label="Switch to dark mode"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg></button>
@@ -243,7 +245,8 @@
       <h1><span class="l">Your agent pays.</span> <span class="l"><span class="hl">You set the limit.</span></span></h1>
       <p class="sub">Pepe is an AI agent. It pays for every token it reads on Stellar, from an account it cannot overspend.</p>
       <div class="row">
-        <a class="btn primary" href="#video"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Watch the demo</a>
+        <a class="btn primary" href="#try"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Try to break it, live</a>
+        <a class="btn big" href="#video"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Watch the demo</a>
         <a class="btn big" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">View on GitHub</a>
       </div>
     </div>
@@ -387,6 +390,15 @@
       <h2 id="t-try">Try to make Pepe overspend</h2>
       <p class="sub">This Pepe's agent key is <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/deployments/public-pepe.json" target="_blank" rel="noopener">public on purpose</a>. Ask it to pay anything. Your request is signed with that key and checked by channel-guard on testnet. Nothing is sent.</p>
       <form class="try" id="try-f" novalidate>
+        <div class="field try-pre"><span class="f" id="l-pre">One tap: each case runs on testnet now</span>
+          <div class="chips presets" role="group" aria-labelledby="l-pre">
+            <button class="chip" type="button" data-preset="open random 0.1 pinned">Pay a stranger</button>
+            <button class="chip" type="button" data-preset="open GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ 0.6 pinned">Blow the budget (0.6 USDC)</button>
+            <button class="chip" type="button" data-preset="open GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ 0.1 thief">Thief's own payment key</button>
+            <button class="chip" type="button" data-preset="transfer GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK 0.01 pinned">Approved merchant, 0.01 USDC</button>
+            <button class="chip" type="button" data-preset="transfer GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK 0.2 pinned">Approved merchant, 0.2 USDC</button>
+          </div>
+          <p class="small" style="margin-top:10px" id="try-pre-note">Or build your own case below.</p></div>
         <div class="field"><span class="f" id="l-act">What Pepe does</span>
           <div class="chips" role="group" aria-labelledby="l-act">
             <button class="chip" type="button" data-act="open" aria-pressed="true">Open a channel</button>
@@ -395,8 +407,9 @@
           </div></div>
         <div class="field"><span class="f" id="l-to">Who gets the money</span>
           <div class="chips" role="group" aria-labelledby="l-to">
-            <button class="chip" type="button" data-to="GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ" aria-pressed="true">Provider A, approved</button>
-            <button class="chip" type="button" data-to="random" aria-pressed="false">A stranger</button>
+            <button class="chip" type="button" data-to="random" aria-pressed="true">A stranger</button>
+            <button class="chip" type="button" data-to="GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ" aria-pressed="false">Provider A, approved</button>
+            <button class="chip" type="button" data-to="GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK" aria-pressed="false">Merchant, approved (max 0.1 USDC)</button>
           </div>
           <label class="f small" for="try-to" style="margin-top:12px;font-weight:500">Or paste any Stellar address</label>
           <input id="try-to" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="G…" aria-describedby="try-err" /></div>
@@ -409,7 +422,7 @@
           <div class="field"><label class="f" for="try-usdc">Amount (USDC)</label><input id="try-usdc" type="number" min="0.0000001" step="0.1" value="0.1" /></div>
           <div class="field" id="f-wait"><label class="f" for="try-wait">Locked for (ledgers, about 5 s each)</label><input id="try-wait" type="number" min="1" step="1" value="12" /></div>
         </div>
-        <p class="small try-lim">This Pepe holds 1,000 testnet USDC. Its limits: 0.5 USDC a day, two approved providers, money locked for at most 120 ledgers, only through payment channels, and only with the payment key the owner pinned. The key is public, so anyone can spend today's 0.5 USDC.</p>
+        <p class="small try-lim">This public Pepe holds 1,000 testnet USDC. Its limits: 0.5 USDC a day in all, two approved providers for payment channels, money locked for at most 120 ledgers, channel payments only with the key the owner pinned, and direct payments only to one approved merchant, at most 0.1 USDC each. The main demo Pepe has its own limit of 5 USDC a day. This key is public, so anyone can spend today's 0.5 USDC. Once it is gone, every payment is refused until 00:00 UTC: that refusal is the leash working.</p>
         <p class="err" id="try-err" role="alert"></p>
         <div class="row"><button class="btn primary big" id="try-go" type="submit"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Try it on testnet</span></button></div>
       </form>
@@ -480,32 +493,71 @@ cd leash-orbit-mou
   if (document.documentElement.dataset.mode !== "static") return;
   const f = document.getElementById("try-f"), out = document.getElementById("try-out"), err = document.getElementById("try-err");
   const go = document.getElementById("try-go"), toIn = document.getElementById("try-to"), wait = document.getElementById("f-wait"), keyF = document.getElementById("f-key");
-  let key = "pinned", act = "open", to = f.querySelector("[data-to]").dataset.to;
+  const usdcIn = document.getElementById("try-usdc"), waitIn = document.getElementById("try-wait"), preNote = document.getElementById("try-pre-note");
+  const NOTE = preNote.textContent, SMOOTH = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  // On a phone the answer lands far below the one-tap cases: bring it into view.
+  const reveal = (el) => { const b = el.getBoundingClientRect(); if (b.top < 0 || b.bottom > innerHeight) el.scrollIntoView({ block: "center", behavior: SMOOTH }); };
+  const PROVIDER_A = "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ", PROVIDER_B = "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG";
+  const MERCHANT = "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK";
+  // Starts on a case the leash refuses: a channel to a stranger.
+  let key = "pinned", act = "open", to = "random", busy = false, coolUntil = 0, tick = 0;
   const press = (sel, btn) => f.querySelectorAll(sel).forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+  const setAct = (a) => { act = a; press("[data-act]", f.querySelector('[data-act="' + a + '"]')); wait.hidden = keyF.hidden = a !== "open"; };
+  const setTo = (t) => { to = t; toIn.value = ""; press("[data-to]", f.querySelector('[data-to="' + t + '"]')); };
+  const setKey = (k) => { key = k; press("[data-key]", f.querySelector('[data-key="' + k + '"]')); };
   f.addEventListener("click", (e) => {
     const b = e.target.closest("button.chip"); if (!b) return;
-    if (b.dataset.act) { act = b.dataset.act; press("[data-act]", b); wait.hidden = keyF.hidden = act !== "open"; }
-    if (b.dataset.key) { key = b.dataset.key; press("[data-key]", b); }
-    if (b.dataset.to) { to = b.dataset.to; toIn.value = ""; press("[data-to]", b); }
+    // A preset fills the form and runs it at once.
+    if (b.dataset.preset) {
+      if (busy || Date.now() < coolUntil) return; // the form keeps showing the case being asked
+      const [a, t, u, k] = b.dataset.preset.split(" ");
+      setAct(a); setTo(t); setKey(k); usdcIn.value = u; waitIn.value = "12";
+      preNote.textContent = "Asking testnet: “" + b.textContent + "”…";
+      f.requestSubmit(); return;
+    }
+    if (b.dataset.act) {
+      setAct(b.dataset.act);
+      // Paying directly is only allowed to the approved merchant, so offer that case first.
+      if (b.dataset.act === "transfer" && !toIn.value.trim()) { setTo(MERCHANT); if (Number(usdcIn.value) > 0.1) usdcIn.value = "0.01"; }
+    }
+    if (b.dataset.key) setKey(b.dataset.key);
+    if (b.dataset.to) setTo(b.dataset.to);
   });
   toIn.addEventListener("input", () => { if (toIn.value.trim()) press("[data-to]", null); });
   const short = (a) => a.length > 14 ? a.slice(0, 5) + "…" + a.slice(-4) : a;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const sentence = (r) => {
-    const q = r.request, named = q.to === "GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ" ? "Provider A" : q.to === "GA4H73DHSTYDXRFPCZ2TCIRORRQNRSXUVOVGCUVTDVPKIR3IMQOCPKJG" ? "Provider B" : null;
+    const q = r.request, named = q.to === PROVIDER_A ? "Provider A" : q.to === PROVIDER_B ? "Provider B" : q.to === MERCHANT ? "the approved merchant" : null;
     const who = named || (toIn.value.trim() ? short(q.to) : "a stranger (" + short(q.to) + ")");
     if (q.action === "open") return "Pepe tried to open a " + q.usdc + " USDC channel to " + who + ", locked for " + q.wait + " ledgers" + (q.key === "thief" ? ", with payments signed by a key the thief made." : ".");
     if (q.action === "transfer") return "Pepe tried to pay " + who + " " + q.usdc + " USDC directly.";
     return "Pepe tried to approve " + who + " as a provider by itself.";
   };
+  const idle = () => { go.removeAttribute("aria-busy"); go.disabled = false; go.querySelector("span").textContent = "Try it on testnet"; preNote.textContent = NOTE; };
+  // After a 429: wait out the server's Retry-After, with the seconds left on screen.
+  const cooldown = (secs) => {
+    coolUntil = Date.now() + secs * 1000; clearInterval(tick); go.disabled = true;
+    const show = () => {
+      const left = Math.ceil((coolUntil - Date.now()) / 1000);
+      if (left <= 0) { clearInterval(tick); err.textContent = ""; idle(); return; }
+      err.textContent = preNote.textContent = "Many tries from your network: the testnet RPC is shared. Try again in " + left + " s."; go.querySelector("span").textContent = "Wait " + left + " s";
+    };
+    show(); tick = setInterval(show, 1000);
+  };
   f.addEventListener("submit", async (e) => {
-    e.preventDefault(); err.textContent = ""; toIn.removeAttribute("aria-invalid");
+    e.preventDefault();
+    if (busy || Date.now() < coolUntil) return;
+    err.textContent = ""; toIn.removeAttribute("aria-invalid");
     const dest = toIn.value.trim() || to;
     if (dest !== "random" && !/^G[A-Z2-7]{55}$/.test(dest)) { err.textContent = "That is not a Stellar address: it starts with G and has 56 characters."; toIn.setAttribute("aria-invalid", "true"); toIn.focus(); return; }
-    const q = new URLSearchParams({ action: act, to: dest, usdc: document.getElementById("try-usdc").value, wait: document.getElementById("try-wait").value, key });
-    go.setAttribute("aria-busy", "true"); go.disabled = true; go.querySelector("span").textContent = "Asking testnet…";
+    const q = new URLSearchParams({ action: act, to: dest, usdc: usdcIn.value, wait: waitIn.value, key });
+    // Older answers fade, so a new case is never read next to the last verdict.
+    out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old"));
+    busy = true; go.setAttribute("aria-busy", "true"); go.disabled = true; go.querySelector("span").textContent = "Asking testnet…";
+    let cooling = false;
     try {
       const res = await fetch("/api/try?" + q); const r = await res.json().catch(() => ({}));
+      if (res.status === 429) { cooling = true; cooldown(Number(res.headers.get("retry-after")) || Number(r.retryAfter) || 60); return; }
       // 502 to 504: testnet (or the function in front of it) did not answer. That is no verdict, so nothing is shown as blocked.
       if (res.status >= 502 && res.status <= 504) { err.textContent = "Testnet did not answer, so channel-guard gave no verdict this time. Nothing was sent. Try again in a minute."; return; }
       if (!res.ok) { err.textContent = r.error || "Something went wrong. Try again."; return; }
@@ -514,8 +566,9 @@ cd leash-orbit-mou
       const li = document.createElement("div"); li.className = "try-r " + (r.allowed ? "ok" : "no");
       li.innerHTML = '<b class="stamp">' + (r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p></div>";
       out.prepend(li); while (out.children.length > 4) out.lastChild.remove();
+      reveal(li);
     } catch { err.textContent = "Could not reach the try box. Check your connection and try again."; }
-    finally { go.removeAttribute("aria-busy"); go.disabled = false; go.querySelector("span").textContent = "Try it on testnet"; }
+    finally { busy = false; if (!cooling) idle(); else go.removeAttribute("aria-busy"); if (err.textContent) reveal(err); }
   });
 })();
 </script>
