@@ -1,0 +1,28 @@
+# Weekly update pull requests. Nothing merges on its own.
+version: 2
+updates:
+  # The root package and the three interop packages. Each interop package is a pnpm workspace of
+  # its own, with its own lockfile.
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /interop/mpp
+      - /interop/sak
+      - /interop/x402
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # The contracts. Any change to Cargo.lock can change the wasm, so the deployed hashes
+  # (scripts/check-wasm.sh) would no longer match. Merge one only together with a new deploy.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
