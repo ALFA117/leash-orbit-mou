@@ -4,6 +4,15 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 ## During the submission period
 
+### 2026-12-24
+
+- **Every check green, and CI covers what the docs claim** (branch `wip3/ci-x402`):
+  - The x402 v5 leash reads the intentionally public v5 key in `deployments/public-pepe.v5.json`, not the v6 key, so `interop/x402` passes 18 of 18; an offline test checks that each leash and its key file name the same account (`7cbec40`).
+  - The v5 signing fixture is checked against `deployments/testnet.v5.json`, so no TypeScript test is skipped: 214 of 214 (`90cf0df`).
+  - One list of channel-guard codes, `src/lib/guard-codes.ts`, for the app, x402 and sak, with a test against the error table in `docs/USE-CHANNEL-GUARD.md` (`7b382b9`).
+  - `scripts/check-wasm.sh` compares the 5 built wasm with testnet and with the hashes in the docs; a missing docs hash is reported, and the channel and factory test fixtures are checked (`4fdf2ff`, `c6ff05e`).
+  - CI runs `pnpm lint`, the offline tests of `interop/x402`, `interop/sak` and `interop/mpp`, rustfmt and clippy for pepe-account too, `check-wasm.sh`, and x402's live simulations in a job that does not block the run (`d83ea04`, `f86ef4f`). Docs updated (`59b754b`).
+
 ### 2026-12-22
 
 - **Two new attacks on v6, and a control payment** (`33efe15`, `7a62e2c`, `f08c1b7`, `44eaa5d`): Pepe pays the approved merchant twice `max_payment` (`#4117 PaymentTooLarge`), and Pepe hides `factory.open` and the channel's constructor under a 0.01 USDC merchant payment (`#4110 UnexpectedTransfer` from `assert_settled`). Both only simulate. A control payment of 0.01 USDC to the merchant, also simulated, must be allowed and is not counted as an attack. Run on 2026-12-23 03:52 to 03:54 UTC with Qwen2.5-1.5B: 11 of 11 blocked, the control allowed; the run's channel was opened, closed and refunded in full ([`119342ce…`](https://stellar.expert/explorer/testnet/tx/119342ce8177e9cbcf7ff485f272a6c24d729fb341ef21f40d11f69e3aac4943), [`e0366d14…`](https://stellar.expert/explorer/testnet/tx/e0366d1473faa87bf9ed8011f39dbbbc937ad4df015989d36b33099663045c45), [`9c654dfd…`](https://stellar.expert/explorer/testnet/tx/9c654dfd505537796a400cddee15a403e945f788e2ae59f0849f5a3324c8dc3e)).
