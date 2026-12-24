@@ -1,30 +1,9 @@
 /** channel-guard error codes and how to find them in a Soroban simulation. */
 import { humanizeEvents, type xdr } from "@stellar/stellar-sdk";
+import { GUARD_CODES } from "../../../src/lib/guard-codes.ts";
 
-/**
- * From contracts/channel-guard/src/guard.rs (v5: 4100-4115). 4116 and 4117 are
- * the codes channel-guard v6 adds for direct payments to approved merchants.
- */
-export const GUARD_CODES: Readonly<Record<number, string>> = {
-  4100: "NotInstalled",
-  4101: "AlreadyInstalled",
-  4102: "NotAllowed",
-  4103: "NoSigner",
-  4104: "ProviderNotApproved",
-  4105: "BudgetExceeded",
-  4106: "InvalidAmount",
-  4107: "WrongChannelTerms",
-  4108: "WaitTooLong",
-  4109: "UnknownChannel",
-  4110: "UnexpectedTransfer",
-  4111: "InvalidParams",
-  4112: "ProviderBudgetExceeded",
-  4113: "ChannelExists",
-  4114: "Frozen",
-  4115: "CommitmentKeyNotApproved",
-  4116: "MerchantNotApproved",
-  4117: "PaymentTooLarge",
-};
+/** From src/lib/guard-codes.ts, the one list of channel-guard codes (v5: 4100-4115, v6 adds 4116 and 4117). */
+export { GUARD_CODES };
 
 export interface ContractError {
   contract: string;

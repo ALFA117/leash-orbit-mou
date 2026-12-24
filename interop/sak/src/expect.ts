@@ -2,31 +2,15 @@
  * What channel-guard must answer to the calls the demo simulates, per guard
  * version. Pure, so the tests can pin it.
  *
- * Codes and names follow contracts/channel-guard/src/guard.rs (v5: 4100-4115;
- * v6 adds 4116 MerchantNotApproved and 4117 PaymentTooLarge).
+ * Codes and names come from src/lib/guard-codes.ts, which test/guards.test.ts
+ * checks against contracts/channel-guard/src/guard.rs (v5: 4100-4115; v6 adds
+ * 4116 MerchantNotApproved and 4117 PaymentTooLarge).
  */
+import { GUARD_CODES } from "../../../src/lib/guard-codes.ts";
 import type { GuardTarget } from "./target.ts";
 
-export const GUARD_ERRORS: Readonly<Record<number, string>> = {
-  4100: "NotInstalled",
-  4101: "AlreadyInstalled",
-  4102: "NotAllowed",
-  4103: "NoSigner",
-  4104: "ProviderNotApproved",
-  4105: "BudgetExceeded",
-  4106: "InvalidAmount",
-  4107: "WrongChannelTerms",
-  4108: "WaitTooLong",
-  4109: "UnknownChannel",
-  4110: "UnexpectedTransfer",
-  4111: "InvalidParams",
-  4112: "ProviderBudgetExceeded",
-  4113: "ChannelExists",
-  4114: "Frozen",
-  4115: "CommitmentKeyNotApproved",
-  4116: "MerchantNotApproved",
-  4117: "PaymentTooLarge",
-};
+/** The one list of channel-guard codes in the repo, from src/lib/guard-codes.ts. */
+export const GUARD_ERRORS: Readonly<Record<number, string>> = GUARD_CODES;
 
 /**
  * Expected guard code for `token.transfer(wallet -> to, amount)` signed by the

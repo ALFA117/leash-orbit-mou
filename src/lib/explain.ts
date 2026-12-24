@@ -1,30 +1,9 @@
 /** Names the contract that refused a call, and why. */
+import { GUARD_CODES } from "./guard-codes.ts";
 import { SorobanError } from "./soroban.ts";
 
-/**
- * Every GuardError in contracts/channel-guard/src/guard.rs, by code. A test reads
- * guard.rs and fails if a code is missing here or named differently.
- */
-export const GUARD_CODES: Readonly<Record<number, string>> = {
-  4100: "NotInstalled",
-  4101: "AlreadyInstalled",
-  4102: "NotAllowed",
-  4103: "NoSigner",
-  4104: "ProviderNotApproved",
-  4105: "BudgetExceeded",
-  4106: "InvalidAmount",
-  4107: "WrongChannelTerms",
-  4108: "WaitTooLong",
-  4109: "UnknownChannel",
-  4110: "UnexpectedTransfer",
-  4111: "InvalidParams",
-  4112: "ProviderBudgetExceeded",
-  4113: "ChannelExists",
-  4114: "Frozen",
-  4115: "CommitmentKeyNotApproved",
-  4116: "MerchantNotApproved",
-  4117: "PaymentTooLarge",
-};
+/** From src/lib/guard-codes.ts, the one list of channel-guard codes. */
+export { GUARD_CODES };
 
 /** pepe-account's own error (contracts/pepe-account/src/contract.rs); no other contract here uses 42xx. */
 export const ACCOUNT_CODES: Readonly<Record<number, string>> = {

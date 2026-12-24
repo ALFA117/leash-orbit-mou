@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { ROOT, secretsFile } from "../src/lib/config.ts";
 import { sameSite } from "../src/lib/same-site.ts";
 import { shouldCash } from "../src/provider/provider.ts";
-import { explain, GUARD_CODES } from "../src/lib/explain.ts";
+import { ACCOUNT_CODES, explain, GUARD_CODES } from "../src/lib/explain.ts";
 import { SorobanError } from "../src/lib/soroban.ts";
 
 test("the demo answers its own page and local tools", () => {
@@ -147,6 +147,12 @@ test("every channel-guard error in guard.rs has its name here", () => {
     const e = new SorobanError("HostError: Error(Auth, InvalidAction)", undefined, [{ contract: GUARD, code: Number(code) }]);
     assert.equal(explain(e, GUARD).by, `channel-guard #${code} ${name}`);
   }
+});
+
+test("the error table in docs/USE-CHANNEL-GUARD.md lists the same codes and names", () => {
+  const md = readFileSync(join(ROOT, "docs/USE-CHANNEL-GUARD.md"), "utf8");
+  const rows = Object.fromEntries([...md.matchAll(/^\| (4\d{3}) \| (\w+) \|/gm)].map((m) => [Number(m[1]), m[2]]));
+  assert.deepEqual(rows, { ...GUARD_CODES, ...ACCOUNT_CODES });
 });
 
 test("a transaction the network refused names its result code", () => {
