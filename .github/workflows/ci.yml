@@ -28,9 +28,13 @@ jobs:
           rustup target list --installed
       - uses: Swatinem/rust-cache@v2
       # soroban-sdk 28 builds contracts only through stellar-cli; same version as scripts/run.sh expects.
+      # The SHA-256 is the digest GitHub publishes for this release asset (gh api repos/stellar/stellar-cli/releases/tags/v30.0.1).
       - name: Install stellar-cli
         run: |
-          curl -sSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz | tar xz -C /usr/local/bin stellar
+          curl -fsSL -o stellar-cli.tar.gz https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz
+          echo "48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f  stellar-cli.tar.gz" | sha256sum -c -
+          tar xzf stellar-cli.tar.gz -C /usr/local/bin stellar
+          rm stellar-cli.tar.gz
           stellar --version
       # channel-guard and channel-factory tests import the compiled channel and factory contracts.
       - run: stellar contract build --locked
