@@ -446,7 +446,7 @@ test("an allowed 0.01 USDC merchant payment offers a real send, and only the sec
   assert.equal(p.asked[0]?.method, "GET");
   assert.doesNotMatch(p.asked[0]?.url ?? "", /send=real/, "the first ask never spends");
   const card = out.children[0]?.innerHTML ?? "";
-  const real = card.match(/<button class="btn try-real" type="button" data-real="([^"]+)">Send it for real<\/button>/)?.[1];
+  const real = card.match(/<div class="try-offer"><button class="btn try-real" type="button" data-real="([^"]+)">Send it for real<\/button>/)?.[1];
   assert.ok(real, card);
 
   const hash = "ab".repeat(32);

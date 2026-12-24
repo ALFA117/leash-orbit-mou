@@ -773,10 +773,11 @@ cd leash-orbit-mou
       let more = "";
       if (r.real) more += txLink(r.real) + (sent ? "" : '<p class="small">' + esc(r.real.note) + "</p>");
       // Allowed in simulation and small enough: offer the one real send. It needs this second, explicit tap.
-      else if (r.realOk) more += '<button class="btn try-real" type="button" data-real="' + esc(String(q)) + '">Send it for real</button><p class="small">Sends this payment on testnet, from the public key, in about 10 s. You get its transaction hash.</p>';
+      else if (r.realOk) more += '<div class="try-offer"><button class="btn try-real" type="button" data-real="' + esc(String(q)) + '">Send it for real</button><p class="small">Sends this payment on testnet, from the public key, in about 10 s. You get its transaction hash.</p></div>';
       li.innerHTML = '<b class="stamp">' + (sent ? "Sent for real" : r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r, sent)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p>" + more + "</div>";
       // Older answers fade, so the new verdict is never read next to the last one.
-      out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old"));
+      // An older offer to send for real goes too: only the newest answer can spend.
+      out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old")); out.querySelectorAll(".try-offer").forEach((o) => o.remove());
       out.prepend(li); while (out.children.length > 4) out.lastChild.remove();
       reveal(li);
       if (sent && document.dispatchEvent) document.dispatchEvent(new Event("try-sent"));
