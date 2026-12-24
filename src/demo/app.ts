@@ -108,6 +108,8 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
     );
     const params = (await a.sb.read(a.dep.channelGuard, "params", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as { daily_limit: bigint; providers: string[] };
     const frozen = await isFrozen(a);
+    // The page shows the model: look for one started after the demo.
+    await provider.p.llm.refresh?.();
     return {
       dep: a.dep,
       dailyLimit: params.daily_limit,
