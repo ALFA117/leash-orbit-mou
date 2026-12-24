@@ -23,7 +23,7 @@ The video was recorded on v5 (9 attacks); v6 adds merchant payments and two atta
 | 3 min | Watch the [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) | the live demo on testnet, uncut |
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): one tap per case (a stranger, over budget, a thief's key, the approved merchant) | channel-guard answering on testnet, with a key that is public on purpose |
-| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 214 TypeScript tests, none skipped, including hostile agents and hostile providers |
+| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 230 TypeScript tests, none skipped, including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
 
 To run everything yourself, with your own contracts on testnet:
@@ -109,7 +109,7 @@ channel-guard v1 was written on 13 December, the day before the period opened: a
 | An OpenAI-style API, so existing apps can pay per token by changing one line | 16 Dec | `src/gateway`, `examples/` |
 | CI, a guide to reuse the policy, the video and the recorded proof | 14 to 22 Dec | `.github`, `docs/` |
 
-In numbers: channel-guard went from v1 to v6 and from 16 to 87 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 213. [CHANGELOG.md](CHANGELOG.md) has the details and the commits.
+In numbers: channel-guard went from v1 to v6 and from 16 to 87 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 230. [CHANGELOG.md](CHANGELOG.md) has the details and the commits.
 
 ## What we built
 
@@ -345,7 +345,7 @@ On testnet (2026-12-23 UTC), with only the owner's file: `pnpm run owner freeze`
 
 More commands are in [AGENTS.md](AGENTS.md). What changed and when is in [CHANGELOG.md](CHANGELOG.md). CI runs both test suites on every push.
 
-**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 121 contract tests: 93 of ours (channel-guard 87, pepe-account 6) and 28 that came with the vendored stellar-experimental channel (26) and factory (2). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 213 TypeScript tests (212 pass, 1 is skipped because its fixture comes from the v5 account). `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
+**Tests.** `pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 121 contract tests: 93 of ours (channel-guard 87, pepe-account 6) and 28 that came with the vendored stellar-experimental channel (26) and factory (2). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 230 TypeScript tests, none skipped. `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
 
 ## Honest notes
 
