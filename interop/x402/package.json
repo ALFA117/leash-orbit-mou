@@ -19,7 +19,7 @@
     "pay-leashed": "tsx src/pay-leashed.ts"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "17.4.0",
+    "@stellar/stellar-sdk": "17.5.0",
     "@x402/core": "2.34.0",
     "@x402/express": "2.34.0",
     "@x402/fetch": "2.34.0",
@@ -30,7 +30,7 @@
     "@types/express": "5.0.6",
     "@types/node": "26.6.12",
     "tsx": "4.23.16",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "packageManager": "pnpm@12.23.0"
 }
