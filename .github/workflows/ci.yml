@@ -35,36 +35,21 @@ jobs:
       # channel-guard and channel-factory tests import the compiled channel and factory contracts.
       - run: stellar contract build --locked
       - run: cargo test --locked --workspace
-      # Our policy is held to rustfmt and clippy with warnings as errors. The channel, factory and
-      # account are reused upstream code, left as their authors wrote them to keep diffs small.
-      - run: cargo fmt -p channel-guard -- --check
-      - run: cargo clippy --locked -p channel-guard --all-targets -- -D warnings
-      # Read-only (no keys, nothing sent): the channel-guard deployed on testnet, as named in
-      # deployments/testnet.json, has exactly the bytes this commit builds.
-      - name: Deployed channel-guard has the same SHA-256 as this build
+      # channel-guard (ours) and pepe-account (OpenZeppelin code we changed) are held to rustfmt and clippy
+      # with warnings as errors. The channel, factory and verifier are vendored, left as their authors wrote them.
+      - run: cargo fmt -p channel-guard -p pepe-account -- --check
+      - run: cargo clippy --locked -p channel-guard -p pepe-account --all-targets -- -D warnings
+      # Read-only (no keys, nothing sent). The 5 wasm this commit builds, against the contracts deployed on
+      # testnet (deployments/testnet.json) and the SHA-256 in README.md and contracts/testdata/README.md.
+      # Every hash is printed. Only channel-guard fails the job (on main; a pull request gets a warning):
+      # it is the one whose Linux build CI has already shown equal to the macOS build. The other four warn.
+      - name: Rebuilt wasm against testnet and the docs
         run: |
           stellar contract build --locked >/dev/null
-          guard=$(jq -r .channelGuard deployments/testnet.json)
-          for try in 1 2 3; do
-            stellar contract fetch --id "$guard" --network testnet --out-file "$RUNNER_TEMP/deployed-guard.wasm" && break
-            [ "$try" = 3 ] && { echo "::error::could not fetch $guard from testnet"; exit 1; }
-            sleep $((try * 10))
-          done
-          built=$(sha256sum target/wasm32v1-none/release/channel_guard.wasm | cut -d' ' -f1)
-          deployed=$(sha256sum "$RUNNER_TEMP/deployed-guard.wasm" | cut -d' ' -f1)
-          echo "built    $built  target/wasm32v1-none/release/channel_guard.wasm (this commit)"
-          echo "deployed $deployed  $guard (testnet)"
-          if [ "$built" != "$deployed" ]; then
-            msg="channel-guard built from this commit differs from the one deployed at $guard. Redeploy (./scripts/deploy-testnet.sh) and commit deployments/testnet.json."
-            # A pull request may change the contract before its redeploy lands: warn there, fail on main.
-            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo "::warning::$msg"; exit 0; fi
-            echo "::error::$msg"
-            exit 1
-          fi
-          echo "same bytes"
+          ./scripts/check-wasm.sh
 
   client:
-    name: Agent, provider and demo (typecheck + tests)
+    name: Agent, provider and demo (typecheck + lint + tests)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -77,4 +62,37 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm lint
       - run: pnpm test
+
+  interop:
+    name: Interop ${{ matrix.package }} (typecheck + offline tests)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [x402, sak, mpp]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            interop/${{ matrix.package }}/pnpm-lock.yaml
+      # x402 and mpp import ../../src, which needs the root's own @stellar/stellar-sdk.
+      - run: pnpm install --frozen-lockfile
+      # Each package is a workspace of its own (its pnpm-workspace.yaml), with its own lockfile.
+      - run: pnpm install --frozen-lockfile
+        working-directory: interop/${{ matrix.package }}
+      - run: pnpm typecheck
+        working-directory: interop/${{ matrix.package }}
+      # No network and no keys: X402_OFFLINE=1 skips x402's 4 live simulations; sak and mpp tests are offline.
+      - run: pnpm test
+        working-directory: interop/${{ matrix.package }}
+        env:
+          X402_OFFLINE: "1"
