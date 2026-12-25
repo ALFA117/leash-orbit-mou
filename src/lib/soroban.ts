@@ -284,10 +284,14 @@ export class Soroban {
   /** Waits until the transaction is in a ledger. RPC errors are retried: the transaction may be fine. */
   private async confirm(txHash: string, validUntil: number): Promise<TxResult> {
     let unanswered: unknown;
+    /** The RPC has every ledger the transaction could be in, and none holds it. */
+    let expired = false;
     for (;;) {
       try {
         const got = await this.server.getTransaction(txHash);
         unanswered = undefined;
+        // In seconds. A ledger closed after the time bound cannot take it, and neither can any later one.
+        expired = got.status === rpc.Api.GetTransactionStatus.NOT_FOUND && Number(got.latestLedgerCloseTime) * 1000 > validUntil;
         if (got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
           return { hash: txHash, ledger: got.ledger, returnValue: got.returnValue ? scValToNative(got.returnValue) : undefined };
         }
@@ -305,6 +309,11 @@ export class Soroban {
             ? `tx ${txHash}: the RPC stopped answering (${(unanswered as Error).message}), so it is unknown whether it was included`
             : `tx ${txHash} expired without being included`,
           txHash,
+          [],
+          [],
+          undefined,
+          false,
+          expired && !unanswered,
         );
       }
       await sleep(this.pollMs);
@@ -365,6 +374,8 @@ export class SorobanError extends Error {
     readonly resultCode?: string,
     /** True when the network refused the transaction before taking it, and no earlier copy could have been taken: it was never sent. */
     readonly notSent = false,
+    /** True when the transaction was handed over but its time bound passed and no ledger holds it: it did not happen and never will. */
+    readonly expired = false,
   ) {
     super(message);
   }

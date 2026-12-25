@@ -79,6 +79,8 @@ export interface RealSend {
   hash?: string;
   link?: string;
   ledger?: number;
+  /** Handed to the network, but no ledger took it before its time limit: it never happened, so it may be tried again. */
+  expired?: boolean;
   note: string;
 }
 
@@ -413,7 +415,8 @@ async function realSend(pub: PublicPepe, req: TryRequest, opts: RealOptions, liv
     pollMs: opts.pollMs,
     rpcTimeoutMs: RPC_TIMEOUT_MS,
     txTimeoutS: REAL_TX_TIMEOUT_S,
-    // Every earlier send of this instance is in a ledger by now, or never will be: this read counts them all.
+    // Every earlier send of this instance has finished by now, so this read counts them. An RPC node that is a
+    // ledger behind could still miss the last one (0.01 USDC): the cap is about 0.25, the on-chain budget is exact.
     onTurn: async () => {
       inTime();
       const note = await paused();
@@ -458,6 +461,18 @@ async function realSend(pub: PublicPepe, req: TryRequest, opts: RealOptions, liv
         request,
         ms,
         real: { sent: false, note },
+      };
+    }
+    if (after?.txHash && after.expired) {
+      const note = "No ledger took this transaction before its time limit, so no USDC moved, and none will. You can try again.";
+      return {
+        allowed: true,
+        by: "channel-guard approved it, but testnet did not include it in time",
+        detail: "Within the leash, but testnet was too slow this time.",
+        realOk: true,
+        request,
+        ms,
+        real: { sent: false, expired: true, hash: after.txHash, link: txLink(pub, after.txHash), note },
       };
     }
     // Never handed to the network: nothing was sent. Handed over with no clear answer: the hash is known.

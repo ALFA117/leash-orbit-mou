@@ -75,8 +75,8 @@ const healthy: FeeAccount = { balance: 100_000_000_000n, seqNum: 100n, numSubEnt
  * The scripted RPC of fake-rpc.ts, plus what a real send reads first: channel-guard's spent_today,
  * and the fee account. `refuse` makes the transfer's simulation fail like a contract refusal.
  */
-function chain(spent: bigint | (() => bigint), opts: { funded?: boolean; refuse?: boolean; fee?: Partial<FeeAccount>; send?: Send[]; get?: Get[] } = {}) {
-  const f = fakeRpc({ send: opts.send, get: opts.get });
+function chain(spent: bigint | (() => bigint), opts: { funded?: boolean; refuse?: boolean; fee?: Partial<FeeAccount>; send?: Send[]; get?: Get[]; closeTime?: () => number } = {}) {
+  const f = fakeRpc({ send: opts.send, get: opts.get, closeTime: opts.closeTime });
   const base = f.server as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
   const calls: string[] = [];
   const server = {
@@ -415,9 +415,29 @@ test("a real send that failed in its ledger for another reason: its hash and the
   assert.match(real.note, /failed in its ledger \(txFailed \(invokeHostFunctionTrapped\)\), so no USDC moved/);
 });
 
-test("a real send whose result never came: a 502 that carries its hash and link", async () => {
+test("a real send no ledger took before its time bound: a clear answer that no USDC moved, and it may be tried again", async () => {
   const now = Date.now;
-  const c = chain(0n, { get: ["NOT_FOUND"] });
+  // The RPC is up to date: its latest ledger closed after the time bound.
+  const c = chain(0n, { get: ["NOT_FOUND"], closeTime: () => Math.floor(Date.now() / 1000) });
+  const server = { ...(c.server as object), sendTransaction: async (tx: Transaction) => { const sent = await (c.server as unknown as { sendTransaction(t: Transaction): Promise<unknown> }).sendTransaction(tx); Date.now = () => now() + 200_000; return sent; } };
+  try {
+    const handler = tryHandler(pub, simulated().attempt, { server: server as never, pollMs: 1 });
+    const r = await call(handler, "POST", { action: "transfer", to: MERCHANT, usdc: "0.01", send: "real" });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.realOk, true);
+    const hash = Buffer.from(c.sent[0]!.hash()).toString("hex");
+    const real = r.body.real as { sent: boolean; expired?: boolean; hash?: string; link?: string; note: string };
+    assert.deepEqual({ ...real, note: "" }, { sent: false, expired: true, hash, link: `https://stellar.expert/explorer/testnet/tx/${hash}`, note: "" });
+    assert.match(real.note, /no USDC moved/);
+  } finally {
+    Date.now = now;
+  }
+});
+
+test("a real send whose result never came, from an RPC that is behind: a 502 that carries its hash and link", async () => {
+  const now = Date.now;
+  // "Not found" from an RPC that has not reached the time bound proves nothing: the ledger it misses may hold it.
+  const c = chain(0n, { get: ["NOT_FOUND"], closeTime: () => Math.floor(now() / 1000) });
   // Past the transaction's time bound as soon as it is sent, so the test does not wait two minutes.
   const server = { ...(c.server as object), sendTransaction: async (tx: Transaction) => { const sent = await (c.server as unknown as { sendTransaction(t: Transaction): Promise<unknown> }).sendTransaction(tx); Date.now = () => now() + 200_000; return sent; } };
   try {

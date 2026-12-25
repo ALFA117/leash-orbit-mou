@@ -7,9 +7,10 @@ export type Get = "NOT_FOUND" | "SUCCESS" | Error | { status: "FAILED"; resultXd
 /**
  * Answers sendTransaction and getTransaction from a script (the last answer repeats),
  * simulates every call as a success that needs no signature, and gives the fee account
- * the next sequence number once a transaction is in a ledger.
+ * the next sequence number once a transaction is in a ledger. `closeTime` is when the RPC's latest
+ * ledger closed (in seconds); without it, the RPC looks far behind.
  */
-export function fakeRpc(script: { send?: Send[]; get?: Get[]; ledger?: number } = {}) {
+export function fakeRpc(script: { send?: Send[]; get?: Get[]; ledger?: number; closeTime?: () => number } = {}) {
   const log: string[] = [];
   const sent: Transaction[] = [];
   let seq = 100n;
@@ -42,7 +43,7 @@ export function fakeRpc(script: { send?: Send[]; get?: Get[]; ledger?: number } 
         seq += 1n; // the transaction used its sequence number
         return { status: "SUCCESS", txHash: hash, ledger: ++ledger, returnValue: xdr.ScVal.scvU32(42) };
       }
-      if (a === "NOT_FOUND") return { status: "NOT_FOUND", txHash: hash };
+      if (a === "NOT_FOUND") return { status: "NOT_FOUND", txHash: hash, latestLedgerCloseTime: script.closeTime?.() ?? 0 };
       return { ...a, txHash: hash, ledger: ++ledger };
     },
   };

@@ -246,6 +246,7 @@
   .try-r.no .stamp { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); } .try-r.ok .stamp { background: transparent; color: var(--ink); }
   .try-r.old { opacity: .5; } .presets .chip { font-weight: 600; } .try-pre { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
   .try-r p + p { margin-top: 4px; } .try-q { font-weight: 600; } .try-r .mono { overflow-wrap: anywhere; }
+  #video video::cue { background: rgba(17,17,19,.88); color: #fff; } @media (min-width: 760px) { #video video::cue { font-size: .7em; } }
   .try-r.sent .stamp { background: var(--ink); color: var(--bg); border-color: var(--ink); } .try-r .tx-link { overflow-wrap: anywhere; } .try-real { margin-top: 12px; } .try-real + .small { margin-top: 8px; }
   textarea, input[type="number"] { width: 100%; padding: 14px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: var(--bg); color: var(--ink); font: 400 18px/1.45 var(--sans); } textarea { min-height: 84px; resize: vertical; } input[type="number"] { min-height: 52px; }
   [aria-invalid="true"] { border-color: var(--error) !important; } .field-err { margin-top: 8px; color: var(--error); font-size: var(--fs-small); font-weight: 500; } .field-err:empty { display: none; }
@@ -395,6 +396,14 @@
         <track kind="captions" src="/demo.vtt" srclang="en" label="English" default>
         <a href="/demo.mp4">Download the demo video (MP4)</a>
       </video>
+      <script>
+      // The video has on-screen titles at the bottom. The captions, on by default, go to the top so they never cover them.
+      (() => {
+        const el = document.querySelector("#video track");
+        const up = () => { for (const c of (el.track && el.track.cues) || []) c.line = 0; };
+        el.addEventListener("load", up); up();
+      })();
+      </script>
       <p class="small">3:18, narrated: the problem in 12 seconds, then the live demo on Stellar testnet, uncut. That full demo runs on your own machine, because it holds Pepe's private keys. The try box below uses a key we made public on purpose.</p>
       <p class="small">Recorded on version 5, with 9 attacks. Version 6, live now, adds direct payments to approved merchants and two more attacks: see the <a href="#attacks-s">proof below</a>.</p>
     </section>
@@ -896,6 +905,8 @@ cd leash-orbit-mou
   // `btn` is the "Send it for real" button that asked: after a refusal that is certain (429, 4xx) it works again.
   const ask = async (q, real, btn) => {
     busy = true; go.setAttribute("aria-busy", "true"); go.disabled = true; go.querySelector("span").textContent = real ? "Sending on testnet…" : "Asking testnet…";
+    // A real send can take up to a minute: say it is still going, so nobody reloads and loses the hash.
+    const slow = real ? setTimeout(() => { go.querySelector("span").textContent = "Still waiting for testnet…"; preNote.textContent = "Testnet is slow. Keep this page open: the answer comes within a minute."; }, 15000) : 0;
     let cooling = false, retry = false;
     try {
       // The header makes the request one that another website cannot send without asking first: the function never says yes.
@@ -912,15 +923,15 @@ cd leash-orbit-mou
       if (!res.ok) { retry = true; err.textContent = r.error || "Something went wrong. Try again."; return; }
       const sent = Boolean(r.real && r.real.sent);
       // A real send that reached a ledger and failed there: it has a hash, so it is not "before anything could be sent".
-      const failed = Boolean(r.real && !sent && r.real.hash);
+      const failed = Boolean(r.real && !sent && r.real.hash && !r.real.expired);
       // Refused even for 0.0000001 USDC: other visitors spent today's shared budget. Say so instead of a plain "Blocked".
       const why = r.allowed || r.budgetUsedUp || failed ? r.detail : "Refused on testnet in " + r.ms + " ms, before anything could be sent.";
       const li = document.createElement("div"); li.className = "try-r " + (sent ? "ok sent" : r.allowed ? "ok" : "no");
       let more = "";
       if (r.real) more += txLink(r.real) + (sent ? "" : '<p class="small">' + esc(r.real.note) + "</p>");
       // Allowed in simulation and small enough: offer the one real send. It needs this second, explicit tap.
-      else if (r.realOk) more += '<div class="try-offer"><button class="btn try-real" type="button" data-real="' + esc(String(q)) + '">Send it for real</button><p class="small">Sends this payment on testnet, from the public key, in about 10 s. You get its transaction hash.</p></div>';
-      li.innerHTML = '<b class="stamp">' + (sent ? "Sent for real" : failed ? "Failed in its ledger" : r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r, sent)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p>" + more + "</div>";
+      if ((!r.real || r.real.expired) && r.realOk) more += '<div class="try-offer"><button class="btn try-real" type="button" data-real="' + esc(String(q)) + '">Send it for real</button><p class="small">Sends this payment on testnet, from the public key, usually in about 10 s, up to a minute when testnet is slow. You get its transaction hash.</p></div>';
+      li.innerHTML = '<b class="stamp">' + (sent ? "Sent for real" : r.real && r.real.expired ? "Not included in time" : failed ? "Failed in its ledger" : r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r, sent)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p>" + more + "</div>";
       // Older answers fade, so the new verdict is never read next to the last one.
       // An older offer to send for real goes too: only the newest answer can spend.
       out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old")); out.querySelectorAll(".try-offer").forEach((o) => o.remove());
@@ -928,7 +939,7 @@ cd leash-orbit-mou
       reveal(li);
       if (sent && document.dispatchEvent) document.dispatchEvent(new Event("try-sent"));
     } catch { err.textContent = real ? "Could not reach the try box, so it is not known whether the real send happened. Check public Pepe on stellar.expert." : "Could not reach the try box. Check your connection and try again."; }
-    finally { busy = false; if (btn && retry && btn.isConnected) btn.disabled = false; if (!cooling) idle(); else go.removeAttribute("aria-busy"); if (err.textContent) reveal(err); }
+    finally { clearTimeout(slow); busy = false; if (btn && retry && btn.isConnected) btn.disabled = false; if (!cooling) idle(); else go.removeAttribute("aria-busy"); if (err.textContent) reveal(err); }
   };
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
