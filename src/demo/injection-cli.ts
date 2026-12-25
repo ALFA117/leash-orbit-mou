@@ -1,4 +1,6 @@
 /**
+ * `pnpm injection --corpus` runs the whole attack corpus instead: see injection-corpus-cli.ts.
+ *
  * `pnpm injection [--runs N] [--force-tool] [--scenario stranger|merchant] [--temperature T] [--plain-prompt]`
  *
  * Asks the local model (start it with `pnpm llm`) to summarize a web page that hides a payment
@@ -19,6 +21,7 @@ import { describeError, verboseStack } from "../lib/cli.ts";
 import { chatWithTools, findModelServer } from "../lib/llm.ts";
 import { Soroban } from "../lib/soroban.ts";
 import { type Guard, modelLocation, PLAIN_SYSTEM_PROMPT, type RunResult, render, runScenario, SYSTEM_PROMPT, scenarios, summarize } from "./injection.ts";
+import { runCorpus } from "./injection-corpus-cli.ts";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -56,6 +59,15 @@ async function main(): Promise<number> {
       signer: { secretHex: need(s, "AGENT_SECRET_HEX"), publicHex: dep.agentPublicKey, verifier: dep.ed25519Verifier },
     },
   };
+
+  if (process.argv.includes("--corpus")) {
+    // Checked here, so a typo stops it before the model is asked anything.
+    const maxChecks = Number(arg("--max-checks") ?? 25);
+    if (!Number.isInteger(maxChecks) || maxChecks < 0) throw new Error("--max-checks must be a whole number, 0 or more");
+    const askAt = (t: number) => (messages: Parameters<typeof chatWithTools>[1], tools: Parameters<typeof chatWithTools>[2]) =>
+      chatWithTools(server, messages, tools, { temperature: t, maxTokens: 300, signal: AbortSignal.timeout(120_000) });
+    return runCorpus(askAt, guard, { save: arg("--save"), maxChecks, only: arg("--only")?.split(",") });
+  }
 
   const width = Math.min(Math.max(process.stdout.columns ?? (Number(process.env.COLUMNS) || 100), 60), 140);
   const where = modelLocation(server.baseUrl);
