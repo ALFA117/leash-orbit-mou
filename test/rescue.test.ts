@@ -25,6 +25,12 @@ const signer = (hex: string) => ["External", id(90), Buffer.from(hex, "hex")];
 const refused = (code: number, contract = "") => new SorobanError(`HostError: Error(Contract, #${code})`, undefined, [{ contract, code }]);
 const record = (channel: string, over: Partial<SavedChannel> = {}): SavedChannel => ({ channel, provider: "G", commitmentPublicHex: "", signed: "0", status: "open", createdAt: 1, ...over });
 
+const call = (contract: string, fn: string, sub: xdr.SorobanAuthorizedInvocation[] = []) =>
+  new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(new xdr.InvokeContractArgs({ contractAddress: new Address(contract).toScAddress(), functionName: fn, args: [] })),
+    subInvocations: sub,
+  });
+
 /** Pepe's account with its two rules, channel-guard's freeze, and channels that follow the contract's rules on closing. */
 function world() {
   const { chain, sb: base, dep } = fakeChain();
@@ -38,6 +44,8 @@ function world() {
     frozen: false,
     rule: { signers: [signer(AGENT_HEX)] as unknown[], policies: [dep.channelGuard] } as { signers: unknown[]; policies: unknown[] } | undefined,
     code: new Map<string, string>(),
+    /** Contracts that ask the signer for one more call inside the one it makes. */
+    hidden: new Set<string>(),
     /** What took effect on the chain, in order: "method contract". */
     done: [] as string[],
     /** The process is "killed" right after this many calls took effect: then nothing answers any more. */
@@ -57,8 +65,9 @@ function world() {
   const alive = () => {
     if (w.done.length >= w.dieAfter) throw new Error("killed");
   };
-  const invoke = async (contract: string, method: string, args: xdr.ScVal[], auth?: SmartAccountAuth): Promise<TxResult> => {
+  const invoke = async (contract: string, method: string, args: xdr.ScVal[], auth?: SmartAccountAuth, _extra?: unknown, check?: (e: xdr.SorobanAuthorizationEntry) => void): Promise<TxResult> => {
     alive();
+    check?.({ rootInvocation: call(contract, method, w.hidden.has(contract) ? [call(dep.usdc, "transfer")] : []) } as xdr.SorobanAuthorizationEntry);
     if (auth?.ruleId === 1 && !w.rule) throw refused(3000, dep.pepeAccount);
     const c = chain.channels.get(contract);
     if (method === "set_frozen") {
@@ -158,7 +167,7 @@ test("cut off after any step, the next run finishes it and repeats nothing", asy
     assert.deepEqual(w.writes(), all, `cut after ${n}`);
     assert.ok([...w.chain.channels.values()].every((c) => c.refunded));
     // A third run has nothing left to do.
-    assert.deepEqual(await w.run(), { refunded: 0n, problems: [] });
+    assert.deepEqual(await w.run(), { refunded: 0n, problems: [] }, `cut after ${n}`);
     assert.equal(w.done.length, all.length);
   }
 });
@@ -204,12 +213,23 @@ test("the owner signs for no contract that is not Pepe's channel, and the others
   assert.ok(w.done.every((d) => !d.includes(fake) && !d.includes(others)), w.done.join());
 });
 
+test("a hidden call under close_start, refund or remove_context_rule is never signed", async () => {
+  for (const closeAt of [undefined, 50]) {
+    const w = world();
+    const a = w.channel(11, closeAt === undefined ? {} : { closeAt });
+    w.hidden.add(a);
+    const r = await w.run([a]);
+    assert.equal(r.refunded, 0n);
+    assert.match(r.problems.join(), /asks the owner to sign more/);
+    assert.deepEqual(w.writes(), ["set_frozen", "remove_context_rule"]);
+  }
+  const w = world();
+  w.hidden.add(w.dep.pepeAccount);
+  await assert.rejects(w.run(), /asks the owner to sign more/);
+  assert.deepEqual(w.writes(), ["set_frozen"]);
+});
+
 test("onlyThisCall refuses a call with another one inside it, or another call", () => {
-  const call = (contract: string, fn: string, sub: xdr.SorobanAuthorizedInvocation[] = []) =>
-    new xdr.SorobanAuthorizedInvocation({
-      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(new xdr.InvokeContractArgs({ contractAddress: new Address(contract).toScAddress(), functionName: fn, args: [] })),
-      subInvocations: sub,
-    });
   const check = (rootInvocation: xdr.SorobanAuthorizedInvocation) => onlyThisCall(id(11), "close_start")({ rootInvocation } as xdr.SorobanAuthorizationEntry);
   check(call(id(11), "close_start"));
   assert.throws(() => check(call(id(11), "close_start", [call(id(4), "transfer")])), /asks the owner to sign more/);

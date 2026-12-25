@@ -222,7 +222,8 @@ async function show(o: RescueActors, opts: RescueOptions, rule: AgentRule | unde
   out(strangers(o));
   out(`After this, ${CANNOT_PAY}`);
   for (const p of problems) out(`PROBLEM: ${p}`);
-  out(`Nothing was sent. To do it: pnpm rescue ${[...(opts.channels ?? []), "--yes"].join(" ")}`);
+  if (!rule && !lines.length && !problems.length) out("Nothing was sent, and nothing is left to do.");
+  else out(`Nothing was sent. To do it: pnpm rescue ${[...(opts.channels ?? []), "--yes"].join(" ")}`);
   return { refunded: 0n, problems };
 }
 
@@ -297,14 +298,15 @@ async function takeBack(o: RescueActors, all: Target[], opts: RescueOptions, out
           problems.push(`${j.id}: ${why}; it was left alone`);
           continue;
         }
-        const start = (j.start ??= st);
+        const start = j.start ?? st;
+        j.start = start;
         if (emptied(st)) {
           if (start.balance === 0n) empty++;
           else {
             const took = st.withdrawn - start.withdrawn;
             refunded += start.balance - took;
             if (took > 0n) out(`${j.id}: the provider cashed ${formatUsdc(took)} of Pepe's vouchers`);
-            out(j.refundTx ? `${j.id}: ${formatUsdc(start.balance - took)} back, refund ${j.refundTx}` : `${j.id}: closed meanwhile, ${formatUsdc(start.balance - took)} back`);
+            out(`${j.id}: ${formatUsdc(start.balance - took)} back`);
           }
           note(j, { status: "closed", refundTx: j.refundTx });
           continue;
@@ -318,7 +320,10 @@ async function takeBack(o: RescueActors, all: Target[], opts: RescueOptions, out
         } else {
           ({ sequence } = await o.sb.server.getLatestLedger());
           if (sequence < st.closeEffectiveAt) until = Math.max(until, st.closeEffectiveAt);
-          else j.refundTx = (await refund(o.sb, o.owner, j.id, onlyThisCall(j.id, "refund"))).hash;
+          else {
+            j.refundTx = (await refund(o.sb, o.owner, j.id, onlyThisCall(j.id, "refund"))).hash;
+            out(`${j.id}: refund ${j.refundTx}`);
+          }
         }
         j.errors = 0;
       } catch (e) {
