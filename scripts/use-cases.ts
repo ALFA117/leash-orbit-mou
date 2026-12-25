@@ -5,28 +5,34 @@
  *   ./scripts/run.sh                       # once, in a clone of its own: deploys a fresh copy
  *   pnpm exec tsx scripts/use-cases.ts     # then this (about 8 minutes)
  *
- *   --only 2,3,6        only these cases (they run in the script's order; a case that needs an open channel opens one)
+ *   --only 2,3,6        only these cases (they run in the script's order; a case that needs an open channel opens one,
+ *                       and case 19 needs case 6 in the same run)
  *   --port 9061         the provider's port; the gateway uses the next one, the demo the one after
  *   --out runs.json     where the results go (default: $LEASH_DATA_DIR/use-cases.json)
  *   --deploy-log <file> the output of run.sh, so case 1 can check the deploy's own transactions
  *   --list              the cases, and nothing else
  *
  * It sends real testnet transactions from the deployment of this checkout, changes the owner's
- * settings (and puts them back), and rotates Pepe's voucher key (the old key file is kept as
- * .env.testnet.vouchers.prev-<time>). So it refuses to run on the project's own live deployments.
+ * settings, and rotates Pepe's voucher key. So it refuses to run on the project's own live deployments.
+ *
+ * It puts each setting back, also after Ctrl-C or kill: wait for it to exit. After kill -9 it cannot,
+ * and the next run says what is still changed. The new voucher key is saved as
+ * .env.testnet.vouchers.next-<time> before the owner pins it, and the old key file is kept as
+ * .env.testnet.vouchers.prev-<time>.
+ *
  * Wherever the project has a command for the step, this runs that command and reads its output.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Address, Keypair, xdr } from "@stellar/stellar-sdk";
 import { Pepe } from "../src/agent/pepe.ts";
 import { type Actors, loadActors } from "../src/lib/actors.ts";
 import { CommitmentSigner, directTransfer, openChannel, readChannel } from "../src/lib/channel.ts";
-import { dataDir, loadDeployment, ROOT, secretsFile } from "../src/lib/config.ts";
+import { dataDir, type Deployment, loadDeployment, ROOT, secretsFile } from "../src/lib/config.ts";
 import { explain } from "../src/lib/explain.ts";
-import { formatUsdc, loadOwner, readParams, readStatus, type OwnerActors } from "../src/owner/owner.ts";
+import { formatUsdc, type GuardStatus, loadOwner, readParams, readStatus, type OwnerActors } from "../src/owner/owner.ts";
 import { simulateOnly } from "../src/demo/attacks.ts";
 
 const HORIZON = "https://horizon-testnet.stellar.org";
@@ -108,8 +114,108 @@ export function settle(run: Run): Run {
   return { ...run, result: "failed", observed: `${run.observed} | not successful on Horizon: ${bad.map((t) => t.hash).join(", ")}` };
 }
 
+/** What a run that was killed may have left changed: each owner setting that is not what the deployment file says. */
+export function leftovers(s: Pick<GuardStatus, "frozen" | "params" | "providers">, dep: Pick<Deployment, "dailyLimit" | "merchants" | "provider" | "provider2">): string[] {
+  const known = [dep.provider, dep.provider2];
+  const extra = s.params.providers.filter((p) => !known.includes(p));
+  return [
+    ...(s.frozen ? ["Pepe is frozen (pnpm unfreeze)"] : []),
+    ...(String(s.params.daily_limit) === dep.dailyLimit ? [] : [`the daily limit is ${usdc(s.params.daily_limit)} USDC, the deployment file says ${usdc(BigInt(dep.dailyLimit))}`]),
+    ...(s.params.merchants.join() === (dep.merchants ?? []).join() ? [] : ["the merchants are not the ones in the deployment file"]),
+    ...(extra.length ? [`${extra.join(", ")} is approved as a provider and is not in the deployment file`] : []),
+    ...s.providers.filter((p) => p.limit !== undefined).map((p) => `provider ${p.address} has its own cap of ${usdc(p.limit!)} USDC`),
+  ];
+}
+
 /** Base units as a USDC number the owner commands accept: 1n is "0.0000001", not "1e-7". */
 export const usdc = (n: bigint): string => formatUsdc(n).replace(" USDC", "");
+
+// ---------- stopping early ----------
+
+let stopped: Error | undefined;
+let reject: (e: Error) => void;
+/** Rejects when the run is told to stop, and never resolves. */
+const stopping = new Promise<never>((_, no) => (reject = no));
+stopping.catch(() => {});
+/** Settings that are changed right now. The script does not exit before each is back. */
+const changing = new Set<Promise<void>>();
+/** Ends each command that may be cut short. */
+const cuttable = new Set<() => void>();
+
+const goOn = () => {
+  if (stopped) throw stopped;
+};
+
+/** Ctrl-C or kill ends the case that runs, but not before the owner's setting it changed is back. */
+export function catchSignals(): void {
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => {
+      if (stopped) return;
+      stopped = new Error(`stopped by ${signal}`);
+      console.error(`use-cases: ${signal}: putting the settings back first, wait for the script to exit`);
+      for (const cut of cuttable) cut();
+      reject(stopped);
+    });
+  }
+}
+
+/**
+ * Changes a setting, runs `body`, and always puts the setting back. If both fail, the first failure is the
+ * one reported. A signal cuts `body` short, never `set` or `back`.
+ */
+export function during(set: () => Promise<unknown>, body: () => Promise<unknown>, back: () => Promise<unknown>): Promise<void> {
+  const work = (async () => {
+    goOn();
+    let first: unknown;
+    try {
+      await set();
+      goOn();
+      await Promise.race([body(), stopping]);
+    } catch (e) {
+      first = e;
+    }
+    try {
+      await back();
+    } catch (e) {
+      throw first ?? e;
+    }
+    if (first !== undefined) throw first;
+  })();
+  changing.add(work);
+  return work.finally(() => changing.delete(work));
+}
+
+export interface Rotation {
+  /** Pepe's voucher key file. */
+  file: string;
+  secretHex: string;
+  publicHex: string;
+  /** The owner pins the new key. */
+  pin(): Promise<unknown>;
+  /** What to check while the new key is pinned and Pepe still has the old one. */
+  between(): Promise<unknown>;
+  /** The key that is pinned on-chain now, hex. */
+  pinned(): Promise<string>;
+}
+
+/**
+ * Pins a new voucher key, then installs it in Pepe's key file. The new secret is on disk before it is pinned:
+ * without it Pepe cannot open a channel, and a run can be killed at any point.
+ */
+export async function rotateKey(o: Rotation): Promise<void> {
+  const now = Date.now();
+  const next = `${o.file}.next-${now}`;
+  const text = readFileSync(o.file, "utf8").replace(/^COMMITMENT_SECRET_HEX=.*$/m, `COMMITMENT_SECRET_HEX=${o.secretHex}`);
+  check(text.includes(o.secretHex), `${o.file} has no COMMITMENT_SECRET_HEX line`);
+  writeFileSync(next, text, { mode: 0o600 });
+  console.log(`        the new voucher key is in ${next} until it is installed`);
+  await during(o.pin, o.between, async () => {
+    // Not pinned: Pepe keeps the old key. The new file stays, in case the owner's call lands later.
+    if ((await o.pinned()) !== o.publicHex) return;
+    copyFileSync(o.file, `${o.file}.prev-${now}`);
+    renameSync(next, o.file);
+  });
+}
 
 // ---------- running commands ----------
 
@@ -120,16 +226,34 @@ interface Done {
 
 type Env = Record<string, string>;
 
-/** Runs a project command to its end and returns what it printed (stdout and stderr together). */
-function run(cmd: string, args: string[], env: Env = {}): Promise<Done> {
-  return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, ...env } });
-    let out = "";
-    p.stdout.on("data", (d) => (out += d));
-    p.stderr.on("data", (d) => (out += d));
-    p.on("error", reject);
-    p.on("close", (code) => resolve({ code, out }));
-  });
+/**
+ * Runs a project command to its end and returns what it printed (stdout and stderr together). It has its own
+ * process group, so Ctrl-C reaches only this script, which cuts the command short unless it is an `owner` one.
+ */
+async function run(cmd: string, args: string[], env: Env = {}, owner = false): Promise<Done> {
+  if (!owner) goOn();
+  const p = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, ...env }, detached: true });
+  const cut = () => void killGroup(p, "SIGTERM");
+  if (!owner) cuttable.add(cut);
+  let out = "";
+  p.stdout.on("data", (d) => (out += d));
+  p.stderr.on("data", (d) => (out += d));
+  try {
+    return await new Promise((resolve, reject) => {
+      p.on("error", reject);
+      p.on("close", (code) => resolve({ code, out }));
+    });
+  } finally {
+    cuttable.delete(cut);
+  }
+}
+
+function killGroup(p: ChildProcess, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-p.pid!, signal);
+  } catch {
+    /* already gone */
+  }
 }
 
 interface ServerProc {
@@ -139,17 +263,14 @@ interface ServerProc {
 
 /** Starts a long-running command in its own process group and waits for `ready` in its output. */
 async function start(args: string[], ready: RegExp, env: Env): Promise<ServerProc> {
+  goOn();
   const p: ChildProcess = spawn("pnpm", args, { cwd: ROOT, env: { ...process.env, ...env }, detached: true });
   let out = "";
   p.stdout!.on("data", (d) => (out += d));
   p.stderr!.on("data", (d) => (out += d));
   const gone = new Promise<void>((r) => p.on("close", () => r()));
   const stop = async () => {
-    try {
-      process.kill(-p.pid!, "SIGKILL");
-    } catch {
-      /* already gone */
-    }
+    killGroup(p, "SIGKILL");
     await gone;
     running.delete(stop);
   };
@@ -195,12 +316,18 @@ interface Case {
 /** What a whole run needs of the daily budget, with some room. */
 const NEEDS = 18_000_000n;
 
+/** What one answer costs at most: AGENT's 100 tokens at 0.0001 USDC. With less left, `pnpm agent` tops the channel up. */
+const ONE_ANSWER = 100_000n;
+
+/** Whether the next answer fits in this channel with no open and no top-up. */
+export const roomForAnswer = (ch: { deposited: bigint; signed: string } | undefined): boolean => ch !== undefined && ch.deposited - BigInt(ch.signed) >= ONE_ANSWER;
+
 /** Small amounts: a whole run uses about 1.7 USDC of the 5 USDC daily budget. 0.025 USDC pays 250 tokens. */
 const AGENT: Env = { DEPOSIT_USDC: "0.025", MAX_TOKENS: "100" };
 const LONG = "Explain in about 150 words what a payment channel is.";
 
 const agent = (c: Ctx, prompt = LONG, env: Env = {}) => run("pnpm", ["-s", "agent", prompt], { ...AGENT, PORT: String(c.port), ...env });
-const ownerCmd = (...args: string[]) => run("pnpm", ["-s", "run", "owner", ...args]);
+const ownerCmd = (...args: string[]) => run("pnpm", ["-s", "run", "owner", ...args], {}, true);
 
 /** Runs `pnpm agent`, which must answer. Records the open and top-up it made. */
 async function answer(c: Ctx, prompt?: string, env?: Env): Promise<Answer> {
@@ -221,7 +348,7 @@ async function ownerTx(c: Ctx, label: string, ...args: string[]): Promise<void> 
 }
 
 /** `attempt` must be refused with this channel-guard code. */
-async function mustRefuse(c: Ctx, what: string, code: number, attempt: () => Promise<unknown>): Promise<void> {
+export async function mustRefuse(c: { a: { dep: { channelGuard: string } }; refused(what: string): void }, what: string, code: number, attempt: () => Promise<unknown>): Promise<void> {
   let by: string;
   try {
     await attempt();
@@ -247,23 +374,6 @@ async function agentRefused(c: Ctx, what: string, code: number, env?: Env): Prom
   c.refused(`${what}: ${by}`);
 }
 
-/** Changes a setting, runs `body`, and always puts the setting back. If both fail, the first failure is the one reported. */
-async function during(set: () => Promise<unknown>, body: () => Promise<unknown>, back: () => Promise<unknown>): Promise<void> {
-  let first: unknown;
-  try {
-    await set();
-    await body();
-  } catch (e) {
-    first = e;
-  }
-  try {
-    await back();
-  } catch (e) {
-    throw first ?? e;
-  }
-  if (first !== undefined) throw first;
-}
-
 const status = (c: Ctx) => readStatus(c.owner);
 const usdcBalance = async (c: Ctx, who: string) => (await c.a.sb.read(c.a.dep.usdc, "balance", new Address(who).toScVal())) as bigint;
 const seq = async (c: Ctx, who: string) => (await c.a.sb.server.getAccount(who)).sequenceNumber();
@@ -281,7 +391,7 @@ async function channelNow(c: Ctx, provider?: string) {
   const ch = new Pepe(c.a).current(provider);
   if (!ch) return undefined;
   const st = await readChannel(c.a.sb, ch.channel);
-  return st.balance > 0n && st.closeEffectiveAt === undefined ? ch : undefined;
+  return st.balance > 0n && st.closeEffectiveAt === undefined ? { ...ch, deposited: st.deposited } : undefined;
 }
 const postJson = async (url: string) => {
   const r = await fetch(url, { method: "POST" });
@@ -378,6 +488,8 @@ export const CASES: Case[] = [
     expected: "paid with vouchers only: no transaction from Pepe's fee account or from the provider",
     async run(c) {
       await c.provider();
+      // On its own this case has no first answer, or too little left for a second one: pay that answer now.
+      if (!roomForAnswer(await channelNow(c))) await answer(c);
       const before = (await channelNow(c))?.channel;
       const who = [c.a.sb.submitter.publicKey(), c.a.dep.provider];
       const s0 = await Promise.all(who.map((w) => seq(c, w)));
@@ -490,7 +602,7 @@ export const CASES: Case[] = [
       await c.provider();
       await noChannel(c);
       const flip = async (cmd: "freeze" | "unfreeze") => {
-        const r = await run("pnpm", ["-s", cmd]);
+        const r = await run("pnpm", ["-s", cmd], {}, true);
         const [hash] = hashesIn(r.out);
         check(r.code === 0 && hash, `pnpm ${cmd} exited ${r.code}: ${r.out}`);
         c.tx(`the owner ${cmd}s Pepe`, hash);
@@ -637,14 +749,21 @@ export const CASES: Case[] = [
       const old = (await channelNow(c))!;
       const next = CommitmentSigner.random();
       const { dep } = c.a;
-      // There is no owner command for this: the same call the owner commands make, by hand.
-      const tx = await c.owner.sb.invoke(dep.channelGuard, "set_commitment_key", [xdr.ScVal.scvBytes(Buffer.from(next.publicHex, "hex")), xdr.ScVal.scvU32(dep.agentRuleId), new Address(dep.pepeAccount).toScVal()], c.owner.owner);
-      c.tx("the owner pins a new voucher key", tx.hash);
-      const stale = await agent(c);
-      check(stale.code === 1 && /install the new voucher key/.test(stale.out), `with the old key, pnpm agent exited ${stale.code}: ${stale.out.trim()}`);
-      const file = secretsFile("vouchers");
-      copyFileSync(file, `${file}.prev-${Date.now()}`);
-      writeFileSync(file, readFileSync(file, "utf8").replace(/^COMMITMENT_SECRET_HEX=.*$/m, `COMMITMENT_SECRET_HEX=${next.secretHex}`), { mode: 0o600 });
+      await rotateKey({
+        file: secretsFile("vouchers"),
+        secretHex: next.secretHex,
+        publicHex: next.publicHex,
+        async pin() {
+          // There is no owner command for this: the same call the owner commands make, by hand.
+          const tx = await c.owner.sb.invoke(dep.channelGuard, "set_commitment_key", [xdr.ScVal.scvBytes(Buffer.from(next.publicHex, "hex")), xdr.ScVal.scvU32(dep.agentRuleId), new Address(dep.pepeAccount).toScVal()], c.owner.owner);
+          c.tx("the owner pins a new voucher key", tx.hash);
+        },
+        async between() {
+          const stale = await agent(c);
+          check(stale.code === 1 && /install the new voucher key/.test(stale.out), `with the old key, pnpm agent exited ${stale.code}: ${stale.out.trim()}`);
+        },
+        pinned: async () => Buffer.from((await readParams(c.owner)).commitment_key).toString("hex"),
+      });
       c.a = loadActors();
       const x = await answer(c);
       check(x.channel && x.channel !== old.channel, "Pepe did not open a new channel");
@@ -796,21 +915,25 @@ async function main(argv: string[]): Promise<number> {
     refused: (what) => void refusals.push(what),
   };
   const runs: Run[] = [];
+  catchSignals();
   const s = await status(c);
+  for (const x of leftovers(s, a.dep)) console.log(`warning: ${x}. An earlier run that was killed may have left it so`);
   const left = s.params.daily_limit - s.spentToday;
   if (left < NEEDS) console.log(`warning: ${left > 0n ? usdc(left) : "0"} USDC is left of today's budget and a whole run needs about ${usdc(NEEDS)}: cases may be refused with #4105 until 00:00 UTC, or until the owner raises the limit`);
   try {
     for (const x of CASES) {
       if (only && !only.has(x.id)) continue;
+      if (stopped) break;
       txs = [];
       refusals = [];
       const t0 = Date.now();
       let r: Run;
       try {
-        r = { id: x.id, title: x.title, expected: x.expected, result: "passed", observed: await x.run(c), refusals, txs };
+        r = { id: x.id, title: x.title, expected: x.expected, result: "passed", observed: await Promise.race([x.run(c), stopping]), refusals, txs };
       } catch (e) {
         r = { id: x.id, title: x.title, expected: x.expected, result: "failed", observed: failure(e, c.a.dep.channelGuard), refusals, txs };
       }
+      await Promise.allSettled(changing);
       r.txs = await Promise.all(txs.map(onHorizon));
       r = settle(r);
       runs.push(r);
@@ -824,8 +947,9 @@ async function main(argv: string[]): Promise<number> {
   const { dep } = c.a;
   writeFileSync(out, `${JSON.stringify({ at: new Date().toISOString(), network: dep.network, channelGuard: dep.channelGuard, pepeAccount: dep.pepeAccount, provider: dep.provider, provider2: dep.provider2, merchant: dep.merchants?.[0], runs }, null, 2)}\n`);
   const failed = runs.filter((r) => r.result !== "passed");
+  if (stopped) console.log(`\n${stopped.message}: the other cases did not run. The settings this run changed are back, unless a line above says that failed.`);
   console.log(`\n${runs.length - failed.length} of ${runs.length} cases passed; ${runs.reduce((n, r) => n + r.txs.length, 0)} transactions checked on Horizon testnet. Results: ${out}`);
-  return failed.length ? 1 : 0;
+  return failed.length || stopped ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
