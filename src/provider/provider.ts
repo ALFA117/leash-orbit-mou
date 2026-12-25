@@ -421,8 +421,13 @@ export class Provider {
     let closing: boolean;
     try {
       // Asked twice before a paid answer is cut: one RPC request that times out (10 s) says nothing about the
-      // channel. No text goes out meanwhile, and both fit in the 30 s Pepe waits for a silent provider.
-      closing = await this.closing(s.channel).catch(() => (s.abort.signal.aborted ? false : this.closing(s.channel)));
+      // channel. No text goes out meanwhile. A slow first try is not repeated: Pepe waits 30 s for a silent provider.
+      const asked = Date.now();
+      closing = await this.closing(s.channel).catch((e: unknown) => {
+        if (s.abort.signal.aborted) return false;
+        if (Date.now() - asked > 12_000) throw e;
+        return this.closing(s.channel);
+      });
     } catch (e) {
       // No credit without a fresh look at the channel.
       s.end("could not check the channel on-chain", e);

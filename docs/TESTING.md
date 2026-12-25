@@ -30,7 +30,7 @@ No keys are needed for the first seven rows. Times are rough.
 | Contract tests | 149: channel-guard 112, pepe-account 9, and 28 that came with the vendored channel and factory | `contracts/*/src/test*.rs` |
 | Random thief against a model of the rules | 2 seeds of 1,000 steps on every run; 50 seeds of 2,000 steps once, with no disagreement | [`test_model.rs`](../contracts/channel-guard/src/test_model.rs) |
 | Bugs planted in our contracts | 126 small changes, 122 make a test fail, and the other 4 change no result | [contracts.md](evidence/testing/contracts.md#mutation-testing) |
-| TypeScript tests | 600 in 42 files | `test/*.test.ts` |
+| TypeScript tests | 600 in 46 files | `test/*.test.ts` |
 | Bugs planted in the payment code | 86. The tests we had missed 37. With 26 new tests, 85 are caught and the last one changes nothing a caller can see | [`mutation-gaps.test.ts`](../test/mutation-gaps.test.ts) |
 | Protocol attacks over real WebSockets | 54 tests: random messages, hostile peers, processes killed halfway, full disks | `test/protocol-*.test.ts` |
 | HTTP attacks | 17 tests, plus 10,000 random requests to the try box in two runs | [`http-attacks.test.ts`](../test/http-attacks.test.ts), [`try-attacks.test.ts`](../test/try-attacks.test.ts) |

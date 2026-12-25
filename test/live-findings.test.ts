@@ -64,7 +64,7 @@ test("with a daily limit above Pepe's balance, the over-budget attack still reac
   // Pepe holds less than what is left: no amount over the budget reaches the guard, and it says what to do
   const poor = await run(10_000_000n, 0n);
   assert.equal(poor.r.blocked, false);
-  assert.match(poor.r.by, /Pepe holds less USDC than its daily budget\. Set a lower daily limit/);
+  assert.match(poor.r.by, /Pepe holds too little USDC to go over what is left of its daily budget\. Set a lower daily limit/);
 });
 
 test("pnpm reclaim takes the money back from every provider, not only the first", async () => {

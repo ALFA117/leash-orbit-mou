@@ -6,13 +6,13 @@
 | Transactions | 2 | 2 |
 | Fees over value | 10.92% | **3.37%** |
 | Same answers with one x402 payment each, calculated | 18.76% | 18.70% |
-| Pepe's account | first open ever: pays the rent of its own records | had opened a channel before |
+| What the open created | 5 ledger entries, and rent for 3 older ones | 4 ledger entries |
 
 Both runs are here because the difference matters: this account's first open cost 669,228 stroops and its second 322,356.
 
 ## Second run: 60,017 tokens, 2 transactions
 
-Same setup, price ($2 per million output tokens) and contracts as the first run below, with the same smart account and a new channel. Target: 60,000 tokens.
+Same model, price ($2 per million output tokens) and contracts as the first run below, with the same smart account and a new channel. Target: 60,000 tokens.
 
 | | |
 |---|---:|
@@ -28,7 +28,7 @@ Same setup, price ($2 per million output tokens) and contracts as the first run 
 
 The channel cost 18% of what 161 separate x402 payments would have cost; those payments were not made. With these fees the break-even is 30 answers, and fees drop under 5% at 40,442 tokens. Under 1% is still only calculated ([COSTS.md](../../COSTS.md)).
 
-Between the two runs we changed one thing in the provider: when one RPC request about the channel times out, it asks again before it cuts a paid answer. In the first run such time-outs cut 3 answers.
+The second run used newer code: the other changes of 25 December were merged in between ([CHANGELOG](../../../CHANGELOG.md)). The one that matters here is in the provider: when one check of the channel fails, it asks again before it cuts a paid answer. In the first run 3 answers were cut because the provider could not check the channel; the log does not keep the cause, but other requests in that run failed with 10 s RPC time-outs.
 
 Log: [run-2.json](run-2.json). Saved close: [close-2.json](close-2.json).
 
@@ -65,7 +65,7 @@ There was no top-up and no third transaction: the script lists everything the tw
 
 The channel cost 58% of what 100 separate x402 payments would have cost. With these fees the break-even is 59 answers. Fees are Horizon `fee_charged`. The x402 figure uses the payment recorded in [COSTS.md](../../COSTS.md) (11,888 stroops); those 100 payments were not made. Dollars use the same XLM price as COSTS.md ($0.117294, 2026-12-24) and 1 USDC = $1.
 
-**Why the share is above 5%.** COSTS.md calculated about 44,000 tokens for fees under 5%, from an open of 353,023 stroops. This open cost 669,228, of which 643,983 was rent. It was the first open of a new account: it created 5 ledger entries, against 4 in the other open. Both extended 3. The other open paid 327,765 stroops of rent. We did not measure how the rent splits between entries. At this run's fees, 5% needs 81,126 tokens, so the full 45,000 would not have reached it either.
+**Why the share is above 5%.** COSTS.md calculated about 44,000 tokens for fees under 5%, from an open of 353,023 stroops. This open cost 669,228, of which 643,983 was rent. It created 5 ledger entries and extended 3 older ones. The second run's open created 4, extended none and paid 297,104 stroops of rent. The headline open of 24 December (`c42a14e8…`, 353,023) created 4, extended 3 and paid 327,765. At this run's fees, 5% needs 81,126 tokens, so the full 45,000 would not have reached it either.
 
 ### Check it
 
@@ -93,7 +93,9 @@ MAX_PRICE_PER_TOKEN=20 DEPOSIT_USDC=0.1 PORT=8797 GATEWAY_PORT=8798 pnpm gateway
 pnpm exec tsx scripts/market-run.ts --provider http://127.0.0.1:8797 --gateway http://127.0.0.1:8798 --tokenizer http://127.0.0.1:8080/tokenize
 ```
 
-This run took 28 minutes on a laptop that was busy with other work.
+That repeats the first run. For the second, stop the provider and the gateway, set `LEASH_DATA_DIR` to a new empty folder in every terminal, start both again with `DEPOSIT_USDC=0.15` on the gateway, and add `--tokens 60000` to the last command.
+
+The first run took 28 minutes and the second 17, on a laptop that was busy with other work.
 
 ## Limits
 

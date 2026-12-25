@@ -1,5 +1,5 @@
 {
-  "note": "A close transaction and what pnpm verify-close read with it from testnet (Horizon and Soroban RPC). Raw XDR, as the network returned it. test/verify-close.test.ts checks it offline.",
+  "note": "A close transaction and what pnpm verify-close read with it from testnet (Horizon and Soroban RPC). Raw XDR, as the network returned it. test/market-run.test.ts checks it offline.",
   "fetchedAt": "2026-12-25T17:49:04.757Z",
   "rpcUrl": "https://soroban-testnet.stellar.org",
   "horizonUrl": "https://horizon-testnet.stellar.org",

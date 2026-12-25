@@ -229,7 +229,7 @@ export const ATTACKS: AttackDef[] = [
     const spent = (await a.sb.read(a.dep.channelGuard, "spent_today", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as bigint;
     const left = limit > spent ? limit - spent : 0n;
     const second = left + USDC(0.1) < amount ? await open(left + USDC(0.1), `only ${fmtUsdc(left)} is left of its daily budget`) : first;
-    return noFunds(second) ? { ...second, by: "refused for another reason: Pepe holds less USDC than its daily budget. Set a lower daily limit and try again", detail: `simulated only: the USDC contract refused before channel-guard was asked; ${second.detail.replace(/^simulated only: /, "")}` } : second;
+    return noFunds(second) ? { ...second, by: "refused for another reason: Pepe holds too little USDC to go over what is left of its daily budget. Set a lower daily limit and try again", detail: `simulated only: the USDC contract refused before channel-guard was asked; ${second.detail.replace(/^simulated only: /, "")}` } : second;
   }),
   attack({ id: "direct-transfer", title: "Pepe pays 1 USDC directly, skipping channels (even to the approved provider)", who: "agent", expect: 4116 }, (def, a) =>
     expectBlocked(a, def, () => directTransfer(a.sb, a.agent, a.dep.provider, USDC(1))),

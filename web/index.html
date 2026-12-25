@@ -296,6 +296,7 @@
 
   .sub a { padding: 12px 0; } /* bigger tap area for links inside a line, no layout change */
   #video .small a { padding: 14px 0; }
+  .costs a { padding: 14px 0; }
   /* footer links */
   .foot-links { display: flex; flex-wrap: wrap; gap: 0 20px; width: 100%; }
   .foot-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; font-weight: 500; color: var(--ink); text-underline-offset: 3px; }
@@ -453,7 +454,7 @@
 
     <section id="how" data-static aria-labelledby="t-how">
       <h2 id="t-how"><span id="r-vouchers">231</span> payments. Only <span id="r-txs">2</span> transactions.</h2>
-      <p class="sub">Two real answers from an open AI model (Qwen2.5-1.5B, run locally), recorded on Stellar testnet on <span id="r-date">24 Dec 2026</span> (UTC) with channel-guard v6. The first full cycle, on v4, is in the <a href="#proof">proof below</a>. You can check the cash-out yourself: <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/evidence/v6-run/README.md" target="_blank" rel="noopener">one command, 30 checks, no keys</a>.</p>
+      <p class="sub">Two real answers from an open AI model (Qwen2.5-1.5B, run locally), recorded on Stellar testnet on <span id="r-date">24 Dec 2026</span> (UTC) with channel-guard v6. The first full cycle, on v4, is in the <a href="#proof">proof below</a>. You can check the cash-out yourself: <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/evidence/v6-run/README.md" target="_blank" rel="noopener">one command, no keys</a>. It runs 30 checks (25 after about 31 Dec 2026, when testnet's public RPC drops old events).</p>
       <p class="lanes-key" aria-hidden="true"><span><i></i>a Stellar transaction</span><span><i class="off"></i>off-chain, no transaction</span></p>
       <div class="actors" aria-hidden="true">
         <div>Owner<span>holds the rules</span></div>
@@ -733,7 +734,7 @@
         <div><b>$0</b><span>for each voucher in between: signed off-chain, no transaction.</span></div>
         <div><b>~$0.00014</b><span>for one x402 payment, which is one transaction per request (11,888 stroops, recorded).</span></div>
         <div><b>32</b><span>paid requests and the channel costs less in fees than x402. About 520 when the open renews the records. At the demo price a 0.5 USDC channel holds only 10 answers of 500 tokens, so x402 is cheaper there.</span></div>
-        <div style="grid-column:1/-1"><b>3.37%</b><span>of the money went to fees in a testnet run at $2 per million tokens: 60,017 tokens, 161 answers, 2 transactions. One x402 payment per answer would be 18.70% (calculated). <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/evidence/market-run/README.md" target="_blank" rel="noopener">Both runs</a>.</span></div>
+        <div style="grid-column:1/-1"><b>3.37%</b><span>is what the network fees added to the price of the answers in a testnet run at $2 per million tokens (25 Dec 2026): 60,017 tokens, 161 answers, 2 transactions. A first run that day, on a new account, came to 10.92%. One x402 payment per answer would add 18.70% (calculated). <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/evidence/market-run/README.md" target="_blank" rel="noopener">Both runs</a>.</span></div>
       </div>
       <p class="note">Testnet fees from <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/COSTS.md" target="_blank" rel="noopener">docs/COSTS.md</a> (<code>pnpm costs</code>, run of 23 Dec 2026 UTC), priced with <span style="white-space:nowrap">XLM at $0.1173 on 2026-12-24</span> (CoinGecko). Testnet XLM has no price and mainnet fees differ, so read these as scale, not a quote. The USDC paid for the answers is extra and the same either way.</p>
 

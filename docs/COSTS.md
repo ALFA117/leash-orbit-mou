@@ -105,7 +105,7 @@ The headline figure (375,469 stroops) is one open and one close. The runs of 202
 - **A normal channel** (median open + close): 344,803 stroops, about $0.0040 at the price in [Economics](#economics-at-real-prices). Break-even against x402 at 11,888: 30 payments.
 - **The provider vanishes** (median open + `close_start` + refund): 349,980 stroops, about $0.0041.
 - **The one dearer open** (430,291) created 5 ledger entries; the other 29 created 4.
-- Fresh deployments, so no open here renewed old account records (RPC `getTransaction`: 0 entries extended in all 30). The 2026-12-22 open that did cost 6,172,595. The 2 repeat closes that moved nothing (2,802 each) are left out.
+- No open here renewed old account records (RPC `getTransaction`: 0 entries extended in all 30). The 2026-12-22 open that did cost 6,172,595, and the first [market-price open](evidence/market-run/README.md) of 2026-12-25, 669,228. The 2 repeat closes that moved nothing (2,802 each) are left out.
 
 375,469 stays the basis everywhere else in this sheet.
 
@@ -182,7 +182,7 @@ Checks against recorded and simple cases:
 - a 0.5 USDC channel spent to the end at 2 base units (2,500,000 tokens): fees = 0.88%
 ```
 
-`test/costs.test.ts` checks the same numbers. One recorded run passed the 5% line: on 2026-12-25 one channel carried 60,017 tokens at 20 base units ($2 per million), 0.120034 USDC, in 2 transactions, with fees of 344,785 stroops, **3.37%** of the value ([evidence](evidence/market-run/README.md)). An earlier run that day carried 37,161 tokens and paid 10.92%: it was the first open of a new account, and that open cost about twice as much (669,228 stroops against 322,356). No recorded run has reached 1%. The runs in `web/proof.json` list 31 to 308 tokens each. At a market-like price, fees under 1% need about 2.2 million tokens ($0.20 per million) or 220,000 ($2 per million) through one channel. Testnet fees and the XLM price move, so run it again with `pnpm costs:volume --fee <stroops> --xlm-usd <price>`.
+`test/costs.test.ts` checks the same numbers. One recorded run passed the 5% line: on 2026-12-25 one channel carried 60,017 tokens at 20 base units ($2 per million), 0.120034 USDC, in 2 transactions, with fees of 344,785 stroops, **3.37%** of the value ([evidence](evidence/market-run/README.md)). An earlier run that day carried 37,161 tokens and paid 10.92%: its open cost about twice as much (669,228 stroops against 322,356), because it created one more ledger entry and paid rent for 3 older ones. No recorded run has reached 1%. The runs in `web/proof.json` list 31 to 308 tokens each. At a market-like price, fees under 1% need about 2.2 million tokens ($0.20 per million) or 220,000 ($2 per million) through one channel. Testnet fees and the XLM price move, so run it again with `pnpm costs:volume --fee <stroops> --xlm-usd <price>`.
 
 ### Fees in dollars
 
