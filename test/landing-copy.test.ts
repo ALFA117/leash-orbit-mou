@@ -16,7 +16,10 @@ test("the hero says why this is hard, under the subtitle and above the buttons",
   const sub = hero.indexOf('<p class="sub">'), hard = hero.indexOf('<p class="hard">'), row = hero.indexOf('<div class="row">');
   assert.ok(sub > 0 && sub < hard && hard < row, "subtitle, then the why-hard line, then the buttons");
   const line = text(hero.slice(hard, row));
-  for (const w of ["already exist", "payment channel", "new address", "channel-guard", "before it exists"]) assert.ok(line.includes(w), `the why-hard line says "${w}"`);
+  // Worded like card 1: the address is not known in advance, so no list can hold it.
+  for (const w of ["listed in advance", "payment channel", "new address", "channel-guard", "first"]) assert.ok(line.includes(w), `the why-hard line says "${w}"`);
+  assert.doesNotMatch(line, /already exist/, "a list can hold an address that does not exist yet");
+  assert.ok(line.split(" ").filter(Boolean).length <= 32, "one short line, not a paragraph");
 });
 
 test("the budget case names public Pepe's real daily limit, and asks for more than it", () => {
@@ -168,4 +171,14 @@ test("a hash or a link into a closed <details> opens it and scrolls there", () =
   for (const f of s.on.wheel ?? []) f();
   for (const f of s.docOn["proof-drawn"] ?? []) f({});
   assert.equal(s.proof.scrolled, 0, "no jump once the visitor has scrolled");
+});
+
+test("the three run commands stay visible, and a reload keeps the reader's place", () => {
+  const end = page.match(/<section class="end"[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.match(end, /<pre class="code"[^>]*>git clone /);
+  assert.doesNotMatch(end, /<details/, "the commands are not behind a tap");
+  // The landing re-lands on the URL hash once proof.json is drawn, but not after a reload or back/forward.
+  assert.match(page, /getEntriesByType\("navigation"\)\[0\]/);
+  assert.match(page, /const restored = !!nav && nav\.type !== "navigate";/);
+  assert.match(page, /if \(restored\) \{ if \(savedY > 0\) scrollTo/, "a reload goes back to the saved place, not the hash");
 });
