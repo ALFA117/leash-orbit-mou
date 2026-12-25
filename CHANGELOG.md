@@ -15,7 +15,9 @@ We attacked our own project on seven fronts and fixed what broke. The summary, w
 - **Live:** `scripts/use-cases.ts` runs 20 user journeys on a fresh testnet deployment (`9aba4ae`, `233e7e3`). 20 of 20 passed, twice; 119 transactions with the checks by hand (`c2cac16`, `9a1f217`). From what they found: `pnpm attacks` reads the owner's rules from the chain and never locks money in attack 2, `pnpm reclaim` covers every provider, the gateway checks the provider before it opens a channel, and a second `/close` is refused (`e5e3827`).
 - **Simulated visitors:** an AI played nine kinds of visitor; no real people (`7fedf86`). The landing no longer waits for the font server or the animation script, and input errors, keyboard focus, contrast and screen reader messages are fixed (`3b5457b`).
 - **Infrastructure:** GitHub Actions pinned to commits, a 15-minute limit on CI jobs (`39b9a5b`), `run.sh` works with an older pnpm (`34279e5`), and 27 tests for money-path checks that no test held (`701e641`, `2681bee`).
-- **Tests:** 149 contract tests, 121 ours (channel-guard 112, pepe-account 9), and 543 TypeScript tests.
+- **`pnpm rescue`, for a stolen agent key.** With the owner's key only: freezes Pepe, removes the agent's rule, and closes and refunds every channel, the thief's too. Run twice on testnet against a thief ([rescue.md](docs/evidence/testing/rescue.md)).
+- **A second review of the merged fixes** found seven more problems in the payment code and seven on the demo page and the scripts, all fixed. The worst: a big close that started while small ones were being cashed was seen too late, and the demo page said *Blocked* when the RPC did not answer ([protocol.md](docs/evidence/testing/protocol.md)).
+- **Tests:** 149 contract tests, 121 ours (channel-guard 112, pepe-account 9), and 570 TypeScript tests.
 
 ### 2026-12-25 (final review fixes)
 

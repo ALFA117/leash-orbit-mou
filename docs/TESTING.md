@@ -12,7 +12,7 @@ No keys are needed for the first seven rows. Times are rough.
 
 | Time | Command | What you should see |
 |---|---|---|
-| 1 min | `pnpm install && pnpm test` | 543 TypeScript tests pass, none skipped |
+| 1 min | `pnpm install && pnpm test` | 570 TypeScript tests pass, none skipped |
 | 2 min | `cargo test --locked --workspace` (needs Rust) | 149 contract tests pass, 121 of ours |
 | seconds | `pnpm verify-close 7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020` | 30 of 30 checks on a real cash-out, from public data only |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) in the browser | channel-guard refusing on testnet, with a key that is public on purpose |
@@ -30,7 +30,7 @@ No keys are needed for the first seven rows. Times are rough.
 | Contract tests | 149: channel-guard 112, pepe-account 9, and 28 that came with the vendored channel and factory | `contracts/*/src/test*.rs` |
 | Random thief against a model of the rules | 2 seeds of 1,000 steps on every run; 50 seeds of 2,000 steps once, with no disagreement | [`test_model.rs`](../contracts/channel-guard/src/test_model.rs) |
 | Bugs planted in our contracts | 126 small changes, 122 make a test fail, and the other 4 change no result | [contracts.md](evidence/testing/contracts.md#mutation-testing) |
-| TypeScript tests | 543 in 41 files | `test/*.test.ts` |
+| TypeScript tests | 570 in 42 files | `test/*.test.ts` |
 | Bugs planted in the payment code | 86. The tests we had missed 37. With 26 new tests, 85 are caught and the last one changes nothing a caller can see | [`mutation-gaps.test.ts`](../test/mutation-gaps.test.ts) |
 | Protocol attacks over real WebSockets | 54 tests: random messages, hostile peers, processes killed halfway, full disks | `test/protocol-*.test.ts` |
 | HTTP attacks | 17 tests, plus 10,000 random requests to the try box in two runs | [`http-attacks.test.ts`](../test/http-attacks.test.ts), [`try-attacks.test.ts`](../test/try-attacks.test.ts) |
@@ -112,11 +112,11 @@ The ones that mattered most. The rest are in the seven pages.
 
 ## What is still open
 
-- **A stolen agent key can delay refunds.** Each `close_start` starts the refund wait again, also while Pepe is frozen, and channels opened on different days add up. No money is lost. It ends when the owner removes the agent's rule, or when the provider closes the channel. A fix needs new contract code ([SECURITY.md](../SECURITY.md#known-limits-not-vulnerabilities-on-their-own)).
+- **A stolen agent key can delay refunds.** Each `close_start` starts the refund wait again, also while Pepe is frozen, and channels opened on different days add up. No money is lost. It ends when the owner runs `pnpm rescue`, which removes the agent's rule and takes the money back ([testnet run against a thief](evidence/testing/rescue.md)), or when the provider closes the channel. A fix needs new contract code ([SECURITY.md](../SECURITY.md#known-limits-not-vulnerabilities-on-their-own)).
 - **A signed payment that never runs still uses budget.** The other known v6 gap ([Honest notes](../README.md#honest-notes)).
 - **Pepe learns the price after it opens the channel.** If the price is too high it pays nothing, but the deposit waits for `pnpm reclaim`.
 - **Many channels closed at once** can be more than a provider cashes in time: one fee account cashes about one channel per ledger.
-- **A dishonest approved provider can invent up to 32 unpaid tokens per channel** (0.0032 USDC at the list price), because after a crash Pepe cannot know what it received last. Asked for more, Pepe leaves that channel. The next channel has the same limit, inside the daily budget.
+- **A dishonest approved provider can invent up to 32 unpaid tokens per channel** (0.0032 USDC at the list price), because after a crash Pepe cannot know what it received last. Asked for more, Pepe leaves that channel, at most once a day for each provider. The next channel has the same limit, inside the daily budget.
 - **Two Pepe processes that top up at the same moment** both land. The money stays in Pepe's channel.
 - **`ws://` is not encrypted.** Put TLS in front of a provider that others reach.
 - **No recorded testnet run since the fixes:** the new key proof, `pnpm attacks` as it is now, the 20 journeys and the rewritten `pnpm prove-hidden-call`. The fixes are tested on a fake chain.
