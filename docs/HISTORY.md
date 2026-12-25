@@ -2,7 +2,7 @@
 
 The current deployment is v6. Its contract IDs and key transactions are in the [README](../README.md#proof-on-v6). This page keeps what was built in the period, the older versions and their transactions. Every one is still on Stellar testnet, and `pnpm verify-live` checks every transaction and contract linked here. The voucher log of the v6 run and the check of its last voucher against the chain are in [evidence/v6-run](evidence/v6-run/README.md). The same check works on older cash-outs, for example the v4 cycle below: `pnpm verify-close 5fbdc112bc71492c884f902bfc186a93432c7d5a579cb29d2b2c5d22cfed77ef --open 510a6ec63c420659bcd729838eb69cc0e5194ac4db25cd451e04e4a918e3eb18`.
 
-The [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) was recorded on v5. Everything recorded on v1 to v5 below stays valid history: those contracts are still on testnet.
+The [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) was recorded on v5. Everything recorded on v1 to v5 below stays valid history: those contracts are still on testnet. The original plan, written in Spanish on 13 December before the period, is kept as a record in [PLAN.md](PLAN.md).
 
 <a id="built-during-the-submission-period"></a>
 
@@ -32,17 +32,17 @@ The period opened on 14 December 2026, 10:00 (UTC-6). Git records when code was 
 | Three new attacks (6 on v5, 7 and 8 on v6; 8 to 11 in all), a control payment, the public try box and its real capped send (live on the hosted site since 2026-12-24 21:20 UTC, first send [`7d4a535e…`](https://stellar.expert/explorer/testnet/tx/7d4a535e07a1e645d50fe7f3cb4209ac40176d72ef7c4700953f4b16a1c70764)) | 18 to 24 Dec | `src/demo/attacks.ts`, `src/live` |
 | The no-Rust deploy (`--wasm-hash`), the fresh-deploy workflow and the prompt-injection test | 19 to 24 Dec | `scripts/deploy-testnet.sh`, `.github/workflows`, `src/demo/injection.ts` |
 
-In numbers: channel-guard went from v1 to v6 and from 16 to 87 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 336; the attacks went from 8 to 11. [CHANGELOG.md](../CHANGELOG.md) has the details and the commits.
+In numbers: channel-guard went from v1 to v6 and from 16 to 88 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 336; the attacks went from 8 to 11. [CHANGELOG.md](../CHANGELOG.md) has the details and the commits.
 
 ## Versions
 
-channel-guard cannot be upgraded in place, so each version is a new deployment with a new account. Earlier transactions stay on testnet:
+channel-guard cannot be upgraded in place, so each version is a new deployment with a new account. Earlier transactions stay on testnet. The full contract IDs of each version are in `deployments/testnet.v1.json` to [`testnet.v5.json`](../deployments/testnet.v5.json):
 
 | Version | channel-guard | Pepe's account | What ran on it |
 |---|---|---|---|
 | v1 | [`CDZX7P…BZXD`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD) | [`CCCMMY…6A3Z`](https://stellar.expert/explorer/testnet/contract/CCCMMYNK547KDFQJRUJ5YHYEXHEXUG5SE4UKPRKTB5CL7A5CVLLW6A3Z) | the full cycle, Provider B, reclaim, fair close, the daily limit |
 | v2 | [`CBDU66…33ZP`](https://stellar.expert/explorer/testnet/contract/CBDU66XEHS7Z4YABQRANQWNCBKVKLUDR645O2PVWENACQZWRJDB333ZP) | [`CANCCR…LHBE`](https://stellar.expert/explorer/testnet/contract/CANCCRGWXQJLPJKM6DVYQ3R5YLMCEJYWWRMXIN42P7YTPCNRHVRDLHBE) | the limit for each provider |
-| v3 | [`CCPOFG…QLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) | [`CAOWSL…7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) | the removed provider, the emergency stop |
+| v3 | [`CCPOFG…QLJT`](https://stellar.expert/explorer/testnet/contract/CCPOFGYQ6EZULQ2Y5HZYIJ3TY3KOND6SBQUJKGH76SMMYCXU2B2XQLJT) | [`CAOWSL…7XBR`](https://stellar.expert/explorer/testnet/contract/CAOWSLZK6CJBAMLKHYCD2WNRFQEQ2CPKPAYI3C75W2Z2J4IELYLD7XBR) | the removed provider, the emergency stop ([`testnet.v3.json`](../deployments/testnet.v3.json)) |
 | v4 | [`CB7XM6…6K54`](https://stellar.expert/explorer/testnet/contract/CB7XM6RBV7XFTNJU77RLPRVJOFST2MKDP2N74NADK2R2ELMKRIKP6K54) | [`CDTPMH…3RUH`](https://stellar.expert/explorer/testnet/contract/CDTPMHO3SDJA2V2A2GNVX4AJKA56Y4OUTQVSQF7MC5KM4HU2WRJA3RUH) | the hidden-call fix and the run with a real model |
 | v4, clean clone | [`CDQ245…EHXH`](https://stellar.expert/explorer/testnet/contract/CDQ245MNGY2FOUMMORLB3XIUJTDPOAQI4VAP2HNPQDG4UX6IMZ3HEHXH) | [`CCXG67…MIUS`](https://stellar.expert/explorer/testnet/contract/CCXG67RO35WXYRK2VL42SKP52QTYBBU4BNBTRNZTYZEPNPVNCUHBMIUS) | a second deployment from a clean clone, used for the earlier v4 video |
 | v5 | [`CCRPOT…TGZG`](https://stellar.expert/explorer/testnet/contract/CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG) | [`CAER4I…EYWU`](https://stellar.expert/explorer/testnet/contract/CAER4IQ77MFMEAFTNLNFX5T3BOSOTJWGZVUFQ5K5TN6QQVBBHHY3EYWU) | the freeze flag, the pinned voucher key, the video, the MPP SDK runs and the first Smart Account Kit run. Public Pepe on v5: [`CAUV3X…SJX4`](https://stellar.expert/explorer/testnet/contract/CAUV3XJBHG6FWWFWWRCJ6LWJ5MQYHZZ6JRCKQ6IFUWZODXOIVAZYSJX4) (`deployments/*.v5.json`) |
