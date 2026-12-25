@@ -32,7 +32,7 @@ test("a link that shows the start of a hash or an ID opens that same hash or ID"
 });
 
 test("every ID a visitor can copy is the ID its Open link shows", () => {
-  const rows = [...markup.matchAll(/<dd class="id">([^<]+)<\/dd><dd class="act"><button[^>]*data-copy="([^"]+)"[^>]*>Copy<\/button><a href="([^"]+)"/g)];
+  const rows = [...markup.matchAll(/<dd class="id"[^>]*>([^<]+)<\/dd><dd class="act"><button[^>]*data-copy="([^"]+)"[^>]*>Copy<\/button><a href="([^"]+)"/g)];
   assert.equal(rows.length, 4);
   for (const [, shown, copied, href] of rows) {
     assert.equal(copied, shown);
@@ -48,6 +48,14 @@ test("the numbers in the HTML, seen without JavaScript, are the ones of the reco
   assert.deepEqual(
     ["r-vouchers", "r-txs", "r-tokens", "r-paid", "r-dep", "r-ms", "total-s", "score-s"].map(span),
     [r.vouchers, r.txs.length, r.tokens, r.paidUsdc, r.depositUsdc, r.avgSignMs, proof.attacks.length, blocked].map(String),
+  );
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  assert.equal(span("atk-date"), day(proof.recordedAt), "the day the attacks were recorded");
+  assert.equal(span("r-date"), day(`${r.date}T12:00:00Z`), "the day of the recorded run");
+  assert.deepEqual(
+    ["s-fz-by", "s-ol-by", "s-rv-by", "s-pl-by", "s-hc-by"].map(span),
+    [proof.freeze.openBlockedBy, proof.ownerLimit.agentTried.by, proof.revoke.topUpBlockedBy, proof.providerLimit.blockedOpen.by, proof.hiddenCall.blockedBy],
+    "the recorded refusals in the cases",
   );
 });
 
