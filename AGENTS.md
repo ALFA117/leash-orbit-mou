@@ -64,7 +64,8 @@ Every variable the code reads. [.env.example](.env.example) has the same list wi
 | `ALLOWED_HOSTS` | none | `src/lib/same-site.ts`: extra host names (comma-separated, port optional) the demo and the provider's local routes accept in `Host` | no |
 | `LEASH_IDLE_MS` | `30000` | Pepe (agent, gateway): how long a silent provider is waited for | no |
 | `GATEWAY_PORT` | `8788` | gateway | no |
-| `PROVIDER_URL` | `ws://localhost:8787` | agent, gateway, attacks | no |
+| `PROVIDER_URL` | `ws://localhost:${PORT:-8787}` | agent, gateway, attacks (agent and attacks check it answers before they open a channel) | no |
+| `VERBOSE` | none | `1`: the CLIs (agent, attacks, reclaim, injection, predict-channel, the owner's commands) print the full stack after their one-line error; `deploy-testnet.sh` with `LEASH_BUILD=1` shows cargo's full build output | no |
 | `DEPOSIT_USDC` | `0.5` | agent, gateway | no |
 | `MAX_TOKENS` | `300` | agent | no |
 | `PRICE_PER_TOKEN` | `1000` (0.0001 USDC, a demo price) | `src/provider/server.ts`, `src/demo/server.ts` via `src/lib/price.ts`: USDC base units, or USDC with a decimal point (`0.0001`; `2.0` is 2 USDC), asked per output token. Above 0.01 USDC (`100000`) is refused at start. The `Provider` class itself defaults to 1000 and ignores the shell | no |
@@ -77,6 +78,7 @@ Every variable the code reads. [.env.example](.env.example) has the same list wi
 | `MERCHANTS` | `deploy-testnet.sh`: a new `lom-merchant` identity (friendbot, USDC trustline); `none` (any case), or `MAX_PAYMENT=0` with `MERCHANTS` unset, turns direct payments off. Public Pepe: empty (no merchants) | `deploy-testnet.sh`, `deploy-public-pepe.sh`: comma-separated addresses the agent may pay directly (channel-guard v6); an explicit list wins, and `scripts/merchant-plan.ts` plus a Horizon check (account and USDC trustline) stop a bad one before any transaction | no |
 | `MAX_PAYMENT` | `deploy-testnet.sh`: `1000000` (0.1 USDC, or `DAILY_LIMIT` if smaller) with merchants, `0` without; `0` with merchants is refused. Public Pepe: `0` (direct payments off) | `deploy-testnet.sh`, `deploy-public-pepe.sh`: largest single direct payment, in base units, at most `DAILY_LIMIT` | no |
 | `LEASH_BUILD` | none: deploy the contract code already on testnet, by wasm hash (no Rust) | `run.sh`, `deploy-testnet.sh`: `1` builds the 5 contracts from source (`stellar contract build --locked`, needs Rust) and deploys what it built | no |
+| `LEASH_ID_PREFIX` | `lom` | `deploy-testnet.sh`, `src/owner/approve-provider.ts`: names the Stellar identities (`lom-deployer`, `lom-provider-2`, ...); lowercase letters, digits, `-` or `_`. Only the identities: one checkout still holds one deployment | no |
 | `PNPM` | `pnpm`, else `npx -y pnpm@12.23.0` | `run.sh` sets it for `deploy-testnet.sh` | no |
 | `XDG_CONFIG_HOME` | `~/.config` | the Stellar CLI (identities in `$XDG_CONFIG_HOME/stellar`), not our code | no, but the identities' keys live there |
 | `DEMO_URL` | `http://localhost:8787` | `scripts/record-proof.mjs` | no |
