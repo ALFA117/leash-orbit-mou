@@ -30,13 +30,15 @@ Also in scope: a provider cashing more than Pepe signed, Pepe losing money when 
 
 ## Known limits, not vulnerabilities on their own
 
-These are documented in the README under [*Honest notes*](README.md#honest-notes):
+These are documented in the README, mostly under [*Honest notes*](README.md#honest-notes):
 
 - The demo loads every key on one machine.
 - The channel factory has an admin, who can change the code of future channels.
 - Blocked attacks leave no transaction hash, because they fail in simulation.
+- The budget is a UTC calendar day. It resets at 00:00 UTC, so up to twice the daily limit can leave within seconds around midnight UTC.
 - A thief with Pepe's agent key alone can pay the approved merchants directly, up to `max_payment` each time and inside the daily budget. A thief with both the agent key and the voucher key can also open channels with approved providers, up to the daily budget. In both cases they cannot pay anyone else, go over the budget, or keep the money.
-- **Known gap in v6: a hidden open that carries its own deposit.** Pepe's key can hide a complete `factory.open` (the constructor and the deposit transfer) under another call it signs. The guard accepts it. No money moves and no channel is created, but the deposit is charged to today's budget, the salt is recorded, and `ChannelApproved` is published for a channel that does not exist. A hidden `top_up` with its transfer is charged the same way. The `known_gap_*` tests in `contracts/channel-guard/src/test.rs` pin this behaviour. A fix needs a new guard. A report that turns this gap into lost money, or into a payment to someone the owner did not approve, is in scope.
+- **Known gap in v6: a payment is charged when it is authorized, even if the transaction never runs it.** Pepe's key can hide any payment it could make under another call it signs: an `open` with its deposit, a `top_up` with its deposit, or a direct payment to an approved merchant. If the hidden payment passes the guard's checks, it is charged to today's budget (and, for a channel payment, to that provider's share). No money moves and nothing can be stolen; it can only burn Pepe's own daily budget. A hidden `open` also records its salt and publishes `ChannelApproved` for a channel that does not exist. The four `known_gap_*` tests in `contracts/channel-guard/src/test.rs` pin this behaviour. A fix needs new contracts. A report that turns this gap into lost money, or into a payment to someone the owner did not approve, is in scope.
+- **Rust advisories.** On 2026-12-25 the OSV API listed advisories for 5 of the 219 registry crates in `Cargo.lock`: chrono, crypto-bigint, curve25519-dalek, heapless and paste. Only heapless 0.8.0 is in the dependency tree of the deployed wasm (`cargo tree --target wasm32v1-none -e normal`), through soroban-sdk 28 and stellar-strkey 0.0.16, which uses only its `String` and `Vec` of bytes, not the parts the advisories affect.
 
 ## Rules
 
