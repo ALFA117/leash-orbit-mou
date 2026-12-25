@@ -21,6 +21,9 @@ import { sameSite } from "../lib/same-site.ts";
 /** Pays for one answer. Streams its text through `onText`. */
 export type Pay = (messages: ChatMessage[], maxTokens: number, onText: (text: string) => void, signal: AbortSignal) => Promise<AskResult>;
 
+/** For this long after a good answer the provider counts as reachable. */
+const CHECK_AGAIN_MS = 10_000;
+
 /**
  * Pays through Pepe: makes sure its channel to the provider can cover the answer,
  * then asks. An app that hung up while the channel was being opened or topped up
@@ -34,14 +37,19 @@ export function payWithPepe(
   /** Fails when no provider answers at the address. Asked first, so no money is locked for an answer nobody will give. */
   check: (url: string) => Promise<void> = async () => {},
 ): Pay {
+  let answeredAt = -Infinity;
   return async (messages, maxTokens, onText, signal) => {
-    await check(url);
+    // An answer a moment ago shows as much, and each check uses one of the connections the provider allows per minute.
+    if (performance.now() - answeredAt > CHECK_AGAIN_MS) await check(url);
+    answeredAt = -Infinity;
     // Enough for the whole answer at the price the provider last asked (Pepe's cap before the first
     // answer), plus the prompt if the provider charges for it.
     const atLeast = BigInt(maxTokens) * pepe.expectedPrice() + (pepe.expectedInputCost?.(messages) ?? 0n);
     const c = await pepe.ensureChannel(deposit, undefined, log, atLeast);
     if (signal.aborted) throw new CancelledError();
-    return pepe.ask(url, c, messages, maxTokens, { onText, signal });
+    const r = await pepe.ask(url, c, messages, maxTokens, { onText, signal });
+    answeredAt = performance.now();
+    return r;
   };
 }
 
@@ -133,7 +141,7 @@ const digest = (s: string) => createHash("sha256").update(s).digest();
 const usdc = (amount: bigint) => Number(amount) / 1e7;
 
 export function createGateway(o: GatewayOptions): Server {
-  const total = { answers: 0, tokens: 0, vouchers: 0, paid: 0n };
+  const total = { answers: 0, tokens: 0, vouchers: 0, paid: 0n, settled: 0n };
   /** One payment at a time: true while an answer is being paid. */
   let paying = false;
   /** The apps waiting for their turn, in order of arrival. */
@@ -190,6 +198,7 @@ export function createGateway(o: GatewayOptions): Server {
       total.tokens += r.tokens;
       total.vouchers += r.vouchers;
       total.paid += r.paid;
+      total.settled += r.settled ?? 0n;
       o.onPaid?.(r);
     };
     await myTurn(gone.signal);
@@ -198,7 +207,7 @@ export function createGateway(o: GatewayOptions): Server {
       r = await o.pay(q.messages, q.maxTokens, onText, gone.signal);
     } catch (e) {
       // The app hung up or the answer failed: what already arrived was paid for, so it still counts.
-      if ((e instanceof CancelledError || e instanceof PartlyPaidError) && (e.partial.paid > 0n || e.partial.tokens > 0)) count(e.partial);
+      if ((e instanceof CancelledError || e instanceof PartlyPaidError) && (e.partial.paid > 0n || e.partial.tokens > 0 || e.partial.settled)) count(e.partial);
       throw e;
     } finally {
       endTurn();
@@ -207,7 +216,8 @@ export function createGateway(o: GatewayOptions): Server {
 
     // Only output is paid for, so the input counts as 0.
     const usage = { prompt_tokens: 0, completion_tokens: r.tokens, total_tokens: r.tokens };
-    const leash = { paid_usdc: usdc(r.paid), vouchers: r.vouchers };
+    // `settled_usdc`: tokens an earlier answer left unpaid, which this answer's vouchers paid too.
+    const leash = { paid_usdc: usdc(r.paid), settled_usdc: usdc(r.settled ?? 0n), vouchers: r.vouchers };
     if (!q.stream) {
       const message = { role: "assistant", content: r.text, refusal: null };
       return json(res, 200, { ...base, object: "chat.completion", model: r.model, choices: [{ index: 0, message, finish_reason: r.finish, logprobs: null }], usage, leash });
@@ -229,12 +239,12 @@ export function createGateway(o: GatewayOptions): Server {
       const path = URL.parse(req.url ?? "/", "http://x")?.pathname ?? req.url;
       if (req.method === "POST" && path === "/v1/chat/completions") return chat(req, res);
       if (req.method === "GET" && path === "/v1/models") return json(res, 200, { object: "list", data: [{ id: "leash", object: "model", created: 0, owned_by: "leash-orbit-mou" }] });
-      if (req.method === "GET" && path === "/leash") return json(res, 200, { answers: total.answers, tokens: total.tokens, vouchers: total.vouchers, paid_usdc: usdc(total.paid) });
+      if (req.method === "GET" && path === "/leash") return json(res, 200, { answers: total.answers, tokens: total.tokens, vouchers: total.vouchers, paid_usdc: usdc(total.paid), settled_usdc: usdc(total.settled) });
       throw new HttpError(404, `no such endpoint: ${req.method} ${path}`);
     })().catch((e: unknown) => {
       if (res.destroyed) return;
       const { status, message } = e instanceof HttpError ? e : (o.describe?.(e) ?? { status: 502, message: (e as Error).message });
-      const paid = e instanceof PartlyPaidError ? ` (${usdc(e.partial.paid)} USDC was already paid for the part that arrived)` : "";
+      const paid = e instanceof PartlyPaidError ? ` (${usdc(e.partial.paid)} USDC was already paid for the part that arrived${e.partial.settled ? `, and ${usdc(e.partial.settled)} USDC for earlier unpaid tokens` : ""})` : "";
       const error = { message: message + paid, type: status === 402 ? "insufficient_quota" : status < 500 ? "invalid_request_error" : "api_error", param: null, code: null };
       // A failed answer may be partly paid. Do not let the app's SDK repeat it by itself.
       if (!res.headersSent) return json(res.setHeader("x-should-retry", "false"), status, { error });

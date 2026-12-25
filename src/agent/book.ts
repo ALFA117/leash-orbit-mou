@@ -45,6 +45,8 @@ export interface SavedChannel {
   deposited?: string;
   /** What Pepe paid here because the provider said earlier connections left it unpaid. Limited per channel. */
   carried?: string;
+  /** When Pepe stopped using the channel because the provider claimed too much old debt (ms since 1970). */
+  left?: string;
   /** Only while closed: true if only a "not found" says the open never landed, false once that is certain. */
   unproven?: boolean;
 }
@@ -59,7 +61,7 @@ const RANK: Record<ChannelStatus, number> = { pending: 0, open: 1, closing: 2, c
 const max = (a: string, b: string) => (BigInt(a) >= BigInt(b) ? a : b);
 const maxOf = (a?: string, b?: string) => (a === undefined ? b : b === undefined ? a : max(a, b));
 /** Fields added later: left out of a record that does not have them. */
-const LATER = ["deposited", "carried"] as const;
+const LATER = ["deposited", "carried", "left"] as const;
 
 /**
  * Two versions of one record become one: the larger `signed`, the later status

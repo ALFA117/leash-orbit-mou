@@ -339,6 +339,24 @@ test("P6: closes that come together are cashed in the order that loses least, an
   assert.ok(r.most > 1, "one slow read does not hold the others");
 });
 
+test("P6: a big close that starts while small ones are cashed goes next", async () => {
+  const f = fakeRpc({ ledger: 100 });
+  const cashed: string[] = [];
+  const w = world({ events: { onCashed: (ch) => void cashed.push(ch) }, options: { soroban: { server: f.server, pollMs: 1 } } });
+  const ids = [0, 1, 2, 3].map((i) => StrKey.encodeContract(Buffer.alloc(32, 60 + i)));
+  const big = ids[3]!;
+  writeFileSync(join(w.dir, "provider-vouchers.json"), JSON.stringify(Object.fromEntries(ids.map((id) => [id, voucher(w.signer, id, id === big ? 900_000n : 1_000n)]))));
+  w.rpc.read = async (id) => ({
+    channel: id, token: w.dep.usdc, from: "C", to: w.key.publicKey(), commitmentKey: w.signer.publicHex, refundWaitingPeriod: 12, wasmHash: "code", deposited: DEPOSIT, withdrawn: 0n, balance: DEPOSIT,
+    // The payer closes the big one only after the first small one was cashed.
+    closeEffectiveAt: id === big && cashed.length === 0 ? undefined : 110,
+  });
+  await w.provider().p.check();
+  assert.equal(cashed.indexOf(big), 1);
+  assert.equal(cashed.length, 4, "each once");
+  w.close();
+});
+
 test("V2: after the refund wait the voucher is still cashed, until the channel is empty", async () => {
   assert.equal((await cashAll([{ amount: 200_000n, closeAt: 90 }], 100)).sent, 1);
   assert.equal((await cashAll([{ amount: 200_000n, closeAt: 90 }], 100, 0n)).sent, 0);
@@ -671,5 +689,78 @@ test("V3: a client that vanishes after 'done' gives the channel back in about a 
   await sleep(1_300);
   pepe.book.raiseSigned(c.channel, 5_000n);
   assert.equal((await pepe.ask(srv.url, pepe.current()!, "x", 5)).tokens, 5);
+  w.close();
+});
+
+test("R2: a provider that keeps inventing old debt costs one extra deposit a day, and one that lowered its price is still served", async () => {
+  const w = world();
+  const pepe = w.pepe();
+  const liar = fakeProvider((send, open) => send(ready(BigInt(open.resume?.amount ?? 0), { unpaid: "32001" })));
+  for (let i = 0; i < 6; i++) await assert.rejects(pepe.ask(liar.url, await pepe.ensureChannel(DEPOSIT), "x", 5), /more than Pepe accepts/);
+  assert.equal(w.chain.invokes.filter((x) => x.method === "open").length, 2);
+  assert.equal(liar.vouchers().length, 0, "nothing is signed for it");
+  liar.close();
+  w.close();
+
+  // Five tokens stay unpaid at the old price. The provider restarts ten times cheaper: Pepe pays them and stays.
+  const v = world();
+  const old = v.provider();
+  const p2 = v.pepe();
+  const c = await p2.ensureChannel(DEPOSIT);
+  const gone = await client(old.url);
+  gone.say({ type: "open", channel: c.channel, prompt: "x", maxTokens: 5 });
+  await gone.until("done");
+  gone.ws.terminate();
+  await sleep(50);
+  old.kill();
+  const cheap = v.provider({ options: { pricePerToken: 100n } });
+  assert.equal((await p2.ask(cheap.url, c, "x", 5)).settled, 5_000n);
+  assert.equal(p2.book.get(c.channel)?.status, "open");
+  v.close();
+});
+
+test("R5: a channel with only enough for an old debt pays it, and the next request tops up and is served", async () => {
+  const w = world();
+  const srv = w.provider();
+  const pepe = w.pepe();
+  const c = await pepe.ensureChannel(40_000n);
+  await pepe.ask(srv.url, c, "x", 9);
+  const gone = await client(srv.url);
+  gone.say({ type: "open", channel: c.channel, prompt: "x", maxTokens: 31 });
+  await gone.until("done");
+  gone.ws.terminate();
+  await sleep(50);
+  const ask = async () => pepe.ask(srv.url, await pepe.ensureChannel(40_000n, undefined, () => {}, 5_000n), "x", 5);
+  await assert.rejects(ask(), /no balance left/);
+  for (let i = 0; i < 2; i++) assert.equal((await ask()).tokens, 5);
+  w.close();
+});
+
+test("R6: one wrong 'balance 0' does not make the provider refuse a healthy channel", async () => {
+  const w = world();
+  const srv = w.provider();
+  const pepe = w.pepe();
+  const c = await pepe.ensureChannel(DEPOSIT);
+  await pepe.ask(srv.url, c, "x", 5);
+  const real = w.rpc.read;
+  w.rpc.read = async (id) => ({ ...(await real(id)), balance: 0n });
+  await srv.p.check();
+  w.rpc.read = real;
+  await srv.p.check();
+  assert.equal((await pepe.ask(srv.url, await pepe.ensureChannel(DEPOSIT), "x", 5)).tokens, 5);
+  w.close();
+});
+
+test("R7: a second provider process on the same data starts from the voucher the first one took", async () => {
+  const w = world();
+  const [a, b] = [w.provider(), w.provider()];
+  const pepe = w.pepe();
+  const c = await pepe.ensureChannel(DEPOSIT);
+  await pepe.ask(a.url, c, "x", 40);
+  const twice = await client(b.url, { signer: w.signer, channel: c.channel });
+  twice.say({ type: "open", channel: c.channel, prompt: "x", maxTokens: 40 });
+  await twice.until("done");
+  await sleep(50);
+  assert.equal(w.cash(a.p.bestVoucher(c.channel)!) + w.cash(b.p.bestVoucher(c.channel)!), 80_000n, "80 tokens delivered, 80 paid");
   w.close();
 });

@@ -85,6 +85,8 @@ const CLOCK_ERROR_MS = 10 * 60_000;
  * crash Pepe cannot know what it received last, so it takes the provider's word for this much and no more.
  */
 const MAX_CARRIED_TOKENS = 32n;
+/** A claim above that makes Pepe change channel, but only once per provider in this time: each new channel locks a deposit of the daily budget. */
+const LEAVE_AGAIN_MS = 24 * 60 * 60_000;
 /** The wait Pepe asks for when it opens a channel (ledgers). */
 const REFUND_WAIT = 12;
 
@@ -452,7 +454,8 @@ export class Pepe {
       );
     }
     const passphrase = this.a.sb.passphrase;
-    const totalMs = ev.totalMs ?? Math.max(10 * 60_000, maxTokens * 1_000);
+    // setTimeout takes at most 2^31 - 1 ms (24 days), and fires at once above it.
+    const totalMs = Math.min(ev.totalMs ?? Math.max(10 * 60_000, maxTokens * 1_000), 2 ** 31 - 1);
     const idleMs = ev.idleMs ?? (Number(process.env.LEASH_IDLE_MS) || 30_000);
     // Twice maxTokens at the accepted price: Pepe counts tokens from the text, which can run above the model's count.
     const capPerRequest = 2n * BigInt(maxTokens) * this.maxPricePerToken;
@@ -580,10 +583,15 @@ export class Pepe {
             if (asked > this.maxPricePerToken) return stop(`the provider asks ${asked} per token, more than the ${this.maxPricePerToken} Pepe accepts`);
             if (BigInt(msg.paid) !== start) return stop(`the provider says ${msg.paid} is paid, but Pepe signed ${start}`);
             const unpaid = BigInt(msg.unpaid ?? 0);
-            if (unpaid + BigInt(latest?.carried ?? 0) > MAX_CARRIED_TOKENS * asked) {
+            // At Pepe's own maximum price: the debt may be from before the provider lowered its price.
+            if (unpaid + BigInt(latest?.carried ?? 0) > MAX_CARRIED_TOKENS * this.maxPricePerToken) {
+              const why = `the provider says ${unpaid} is unpaid from earlier answers, more than Pepe accepts on one channel`;
+              if (this.channels(c.provider).some((x) => x.left !== undefined && Date.now() - Number(x.left) < LEAVE_AGAIN_MS)) {
+                return stop(`${why}; Pepe already changed channel for this in the last 24 hours, so it keeps this one and opens no other`);
+              }
               // The next request opens another channel; `pnpm reclaim` takes this one's money back.
-              this.book.patch(c.channel, { status: "closing" });
-              return stop(`the provider says ${unpaid} is unpaid from earlier answers, more than Pepe accepts on one channel; Pepe stops using this channel (pnpm reclaim takes the rest back)`);
+              this.book.patch(c.channel, { status: "closing", left: Date.now().toString() });
+              return stop(`${why}; Pepe stops using this channel (pnpm reclaim takes the rest back)`);
             }
             if (msg.inputPricePerToken !== undefined && msg.inputTokens !== undefined) {
               const inputPrice = BigInt(msg.inputPricePerToken);

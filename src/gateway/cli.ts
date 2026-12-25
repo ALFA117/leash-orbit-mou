@@ -40,7 +40,7 @@ await runCli(
         if (e instanceof ProviderDownError || (e as { code?: string }).code === "ECONNREFUSED") return { status: 502, message: `no provider at ${url}: run \`pnpm demo\` first` };
         return { status: 502, message: (e as Error).message.split("\n")[0]! };
       },
-      onPaid: (r) => console.log(`paid ${Number(r.paid) / 1e7} USDC for ${r.tokens} tokens, ${r.vouchers} vouchers (${r.model})`),
+      onPaid: (r) => console.log(`paid ${Number(r.paid) / 1e7} USDC for ${r.tokens} tokens${r.settled ? ` and ${Number(r.settled) / 1e7} USDC for earlier unpaid ones` : ""}, ${r.vouchers} vouchers (${r.model})`),
     }).listen(port, "127.0.0.1", () => console.log(`OpenAI-style API on http://127.0.0.1:${port}/v1, paid per token by ${a.dep.pepeAccount.slice(0, 6)}…`));
   },
   { guard: () => loadDeployment().channelGuard },

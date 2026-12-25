@@ -50,7 +50,7 @@ export async function runAgent(o: AgentRun): Promise<AskResult> {
       onVoucher: (_a, _t, ms) => (signTotal += ms),
     })
     .catch((e: unknown) => {
-      if (e instanceof PartlyPaidError) log(`\n· the answer failed after ${e.partial.tokens} tokens; ${Number(e.partial.paid) / 1e7} USDC was paid for them`);
+      if (e instanceof PartlyPaidError) log(`\n· the answer failed after ${e.partial.tokens} tokens; ${Number(e.partial.paid) / 1e7} USDC was paid for them${e.partial.settled ? ` and ${Number(e.partial.settled) / 1e7} USDC for earlier unpaid tokens` : ""}`);
       throw e;
     });
   const secs = (performance.now() - t0) / 1000;

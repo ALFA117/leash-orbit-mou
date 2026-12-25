@@ -12,6 +12,7 @@ import { createGateway, payWithPepe, type Pay } from "../src/gateway/gateway.ts"
 import type { AgentActors } from "../src/lib/actors.ts";
 import { CommitmentSigner } from "../src/lib/channel.ts";
 import type { AgentMsg, ProviderMsg } from "../src/lib/protocol.ts";
+import { fakeProvider, world } from "./protocol-harness.ts";
 
 process.env.LEASH_DATA_DIR = mkdtempSync(join(tmpdir(), "leash-robust-"));
 const hi = [{ role: "user" as const, content: "hi" }];
@@ -146,4 +147,29 @@ test("a provider that goes silent is dropped after the idle time, and the next r
     delete process.env.LEASH_IDLE_MS;
     q.close();
   }
+});
+
+test("the gateway shows the old debt it paid apart, and after a good answer it does not check the provider again at once", async () => {
+  const w = world();
+  const pepe = w.pepe();
+  const p = fakeProvider((send, open) => {
+    const s = BigInt(open.resume?.amount ?? 0);
+    const first = s === 0n;
+    for (const m of [{ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "m", paid: String(s), unpaid: first ? "20000" : "0" }, { type: "tokens", text: "abcde", tokens: 1, owed: String(s + (first ? 21_000n : 1_000n)) }, { type: "done", outputTokens: 1, owed: "0" }]) send(m);
+  });
+  let checks = 0;
+  const g = createGateway({ pay: payWithPepe(pepe, p.url, 5_000_000n, () => {}, async () => void checks++) });
+  await new Promise<void>((r) => g.listen(0, "127.0.0.1", r));
+  const u = `http://127.0.0.1:${(g.address() as AddressInfo).port}`;
+  const ask = async () => (await (await fetch(`${u}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ max_tokens: 5, messages: [{ role: "user", content: "x" }] }) })).json()) as { leash: Record<string, string> };
+  const { leash } = await ask();
+  assert.equal(Number(leash.paid_usdc), 0.0001);
+  assert.equal(Number(leash.settled_usdc), 0.002);
+  await ask();
+  assert.equal(checks, 1, "one check for two answers in a row");
+  const all = (await (await fetch(`${u}/leash`)).json()) as Record<string, string>;
+  assert.equal(Number(all.paid_usdc) + Number(all.settled_usdc), Number(pepe.current()?.signed) / 1e7, "what it shows is what Pepe signed");
+  g.close();
+  p.close();
+  w.close();
 });

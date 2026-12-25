@@ -448,6 +448,11 @@ export class Provider {
     this.live.set(msg.channel, s);
     s.book = book;
     if (this.unsaved.size > 0 && !this.save()) return s.end("the provider cannot save vouchers right now, try again later");
+    try {
+      this.catchUp(book);
+    } catch (e) {
+      return s.end("the provider cannot read its vouchers right now, try again later", e);
+    }
     const best = book.best?.amount ?? 0n;
     // What was already withdrawn is paid, even if the voucher that did it is lost. A voucher at or below it pays nothing.
     s.paid = best > book.state.withdrawn ? best : book.state.withdrawn;
@@ -467,7 +472,10 @@ export class Provider {
 
     const affordable = Number((book.state.deposited - s.owed - inputCost) / this.pricePerToken);
     const maxTokens = Math.min(msg.maxTokens, affordable);
-    if (maxTokens < 1) return s.end("channel has no balance left; top it up");
+    const empty = () => s.end("channel has no balance left; top it up");
+    // With an old debt, the channel may still hold enough to pay that. Pepe's own count then shows it needs a top-up.
+    const debtOnly = maxTokens < 1;
+    if (debtOnly && (carried <= 0n || s.owed > book.state.deposited)) return empty();
     // A model started after the provider is picked up here, so "ready" names the one that answers.
     await this.llm.refresh?.();
     if (s.abort.signal.aborted) return;
@@ -475,7 +483,7 @@ export class Provider {
     // Pepe pays it with the first voucher of this answer.
     if (carried > 0n) ready.unpaid = carried.toString();
     // Sent only when the prompt is charged, so a provider with free input speaks exactly as before.
-    send(ws, this.inputPricePerToken > 0n ? { ...ready, inputTokens: promptTokens, inputPricePerToken: this.inputPricePerToken.toString() } : ready);
+    send(ws, this.inputPricePerToken > 0n ? { ...ready, inputTokens: debtOnly ? 0 : promptTokens, inputPricePerToken: this.inputPricePerToken.toString() } : ready);
 
     let answer = "";
     let streamed = 0;
@@ -493,9 +501,9 @@ export class Provider {
     // The prompt is paid before the model sees it, so an agent cannot hang up after "ready" and
     // get the prompt read for free. A debt that fills the whole credit window is paid first too.
     // A "tokens" message with no text asks for it.
-    if (inputCost > 0n || carried >= credit) {
-      s.owed += inputCost;
-      s.inputUnpaid = inputCost;
+    if (inputCost > 0n || carried >= credit || debtOnly) {
+      s.inputUnpaid = debtOnly ? 0n : inputCost;
+      s.owed += s.inputUnpaid;
       send(ws, { type: "tokens", text: "", tokens: 0, owed: s.owed.toString() });
       if (!(await this.paidUntil(s, () => s.paid >= s.owed))) {
         // The model never ran, so nothing is left owed for the prompt.
@@ -506,8 +514,9 @@ export class Provider {
         if (s.abort.signal.aborted) return;
         const old = s.owed - s.paid;
         if (old >= credit) return s.end(`${old / this.pricePerToken} tokens are still unpaid on this channel`);
-        return s.end("payment stopped: the prompt was not paid within 5 s");
+        return s.end(debtOnly ? "channel has no balance left; top it up" : "payment stopped: the prompt was not paid within 5 s");
       }
+      if (debtOnly) return empty();
     }
     try {
       const result = await this.llm.stream(
@@ -588,42 +597,53 @@ export class Provider {
    * A close (or an empty channel) ends the live answer at once. After Pepe's
    * close_start, the best voucher is cashed. One fee account sends one transaction
    * per ledger, so with many closes at once the order matters: channels still inside
-   * their refund wait first, then the largest amounts.
+   * their refund wait first, then the largest amounts, with a new look at every channel
+   * before each transaction.
    */
   async check(): Promise<void> {
     if (this.unsaved.size > 0) this.save();
-    const books = [...this.books.values()].filter((b) => !b.cashing && (b.emptyReads ?? 0) < EMPTY_READS && (b.best || this.live.has(b.state.channel)));
-    const due: { b: ChannelBook; best: Voucher; state: ChannelState }[] = [];
-    const look = async (b: ChannelBook) => {
-      const channel = b.state.channel;
-      try {
-        const state = await this.read(channel);
-        b.emptyReads = state.balance === 0n ? (b.emptyReads ?? 0) + 1 : 0;
-        if (isClosing(state)) this.markClosing(channel);
-        if (b.best && shouldCash(state, b.best)) due.push({ b, best: b.best, state });
-      } catch {
-        /* channel gone or a transient RPC error: try again next pass */
-      }
-    };
-    for (let i = 0; i < books.length; i += READS_AT_ONCE) await Promise.all(books.slice(i, i + READS_AT_ONCE).map(look));
-    if (due.length === 0) return;
-    // Only the order depends on it: with no answer, the largest goes first.
-    const ledger = due.length > 1 ? await this.sb.server.getLatestLedger().then((l) => l.sequence, () => 0) : 0;
-    const late = (d: (typeof due)[number]) => (d.state.closeEffectiveAt! > ledger ? 0 : 1);
-    const pays = (d: (typeof due)[number]) => d.best.amount - d.state.withdrawn;
-    due.sort((x, y) => late(x) - late(y) || (pays(y) > pays(x) ? 1 : pays(y) < pays(x) ? -1 : 0));
-    for (const d of due) {
-      if (d.b.cashing) continue;
+    // One transaction, then a new look: a bigger close may have started while the last one was cashed.
+    // One try per channel and pass, so a close that always fails cannot hold up the others.
+    const tried = new Set<ChannelBook>();
+    for (;;) {
+      const [d] = await this.due(tried);
+      if (!d) return;
+      tried.add(d.b);
       d.b.cashing = true;
       try {
         const tx = await settleWith(this.sb, "close", d.best);
-        this.events.onCashed?.(d.b.state.channel, pays(d), tx);
+        this.events.onCashed?.(d.b.state.channel, d.best.amount - d.state.withdrawn, tx);
       } catch {
         /* refused, or a transient RPC error: try again next pass */
       } finally {
         d.b.cashing = false;
       }
     }
+  }
+
+  /** Reads every channel the watcher looks after. Returns the ones to cash now, but not those in `tried`, in order. */
+  private async due(tried: ReadonlySet<ChannelBook>): Promise<{ b: ChannelBook; best: Voucher; state: ChannelState }[]> {
+    const books = [...this.books.values()].filter((b) => !tried.has(b) && !b.cashing && (b.emptyReads ?? 0) < EMPTY_READS && (b.best || this.live.has(b.state.channel)));
+    const due: { b: ChannelBook; best: Voucher; state: ChannelState }[] = [];
+    const look = async (b: ChannelBook) => {
+      const channel = b.state.channel;
+      try {
+        const state = await this.read(channel);
+        b.emptyReads = state.balance === 0n ? (b.emptyReads ?? 0) + 1 : 0;
+        // One "balance 0" can be a wrong answer: it ends the live answer, but only a second one closes the channel for good.
+        if (state.closeEffectiveAt !== undefined || b.emptyReads >= EMPTY_READS) this.markClosing(channel);
+        else if (state.balance === 0n) this.live.get(channel)?.end("channel is closing");
+        if (b.best && shouldCash(state, b.best)) due.push({ b, best: b.best, state });
+      } catch {
+        /* channel gone or a transient RPC error: try again next pass */
+      }
+    };
+    for (let i = 0; i < books.length; i += READS_AT_ONCE) await Promise.all(books.slice(i, i + READS_AT_ONCE).map(look));
+    // Only the order depends on it: with no answer, the largest goes first.
+    const ledger = due.length > 1 ? await this.sb.server.getLatestLedger().then((l) => l.sequence, () => 0) : 0;
+    const late = (d: (typeof due)[number]) => (d.state.closeEffectiveAt! > ledger ? 0 : 1);
+    const pays = (d: (typeof due)[number]) => d.best.amount - d.state.withdrawn;
+    return due.filter((d) => !d.b.cashing).sort((x, y) => late(x) - late(y) || (pays(y) > pays(x) ? 1 : pays(y) < pays(x) ? -1 : 0));
   }
 
   /**
@@ -645,6 +665,15 @@ export class Provider {
         });
     }, intervalMs);
     return () => clearInterval(id);
+  }
+
+  /** Takes over a higher voucher that another process on the same file saved for the channel. Only before an answer: a live one has its own count. */
+  private catchUp(book: ChannelBook): void {
+    const { channel } = book.state;
+    const v = readJson<Record<string, SavedVoucher>>(this.file)?.[channel];
+    if (!v || BigInt(v.amount) <= (book.best?.amount ?? 0n)) return;
+    book.best = { channel, amount: BigInt(v.amount), sig: v.sig };
+    book.unpaid = BigInt(v.unpaid ?? 0);
   }
 
   private load(): void {
