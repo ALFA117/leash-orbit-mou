@@ -17,9 +17,10 @@ cd "$(dirname "$0")/.."
 NET=testnet
 HORIZON=https://horizon-testnet.stellar.org
 EXPLORER=https://stellar.expert/explorer/testnet
-# pnpm, or the version package.json pins, through npx (Node 25+ no longer ships corepack). run.sh passes its choice.
+# pnpm 11 or newer, or the version package.json pins, through npx (an older pnpm fails in this repository, and
+# Node 25+ no longer ships corepack). run.sh passes its choice.
 if [ -z "${PNPM:-}" ]; then
-  if command -v pnpm >/dev/null; then PNPM=pnpm; else PNPM="npx -y $(sed -n 's/.*"packageManager": *"\(pnpm@[^"]*\)".*/\1/p' package.json)"; fi
+  if [ "$(pnpm --version 2>/dev/null | cut -d. -f1)" -ge 11 ] 2>/dev/null; then PNPM=pnpm; else PNPM="npx -y $(sed -n 's/.*"packageManager": *"\(pnpm@[^"]*\)".*/\1/p' package.json)"; fi
 fi
 # The last step runs TypeScript: fail now rather than after every contract is deployed.
 [ -x node_modules/.bin/tsx ] || { echo "npm packages missing: run  $PNPM install --frozen-lockfile  first (./scripts/run.sh does it)"; exit 1; }
@@ -391,7 +392,7 @@ elif [ -d data ]; then
   mv data "data.prev-$STAMP"
 fi
 
-trap 'echo "deploy stopped at line $LINENO: $BASH_COMMAND" >&2; echo "The contracts are deployed. To finish, run: pnpm approve-provider" >&2' ERR
+trap 'echo "deploy stopped at line $LINENO: $BASH_COMMAND" >&2; echo "The contracts are deployed. To finish, run: $PNPM approve-provider" >&2' ERR
 say "The owner approves a second provider (same daily budget for both)"
 $PNPM -s approve-provider
 

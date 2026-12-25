@@ -2,8 +2,8 @@
 # One command: install, deploy your own copy to testnet if needed, start the demo.
 #   ./scripts/run.sh            -> http://localhost:8787
 # It checks every prerequisite first and lists everything missing at once, each with the
-# command that installs it. Node 22.12+ and pnpm are always needed (without pnpm, the
-# version package.json pins runs through npx). Only the first run deploys contracts, so
+# command that installs it. Node 22.12+ and pnpm 11+ are always needed (with no pnpm, or an
+# older one, the version package.json pins runs through npx). Only the first run deploys contracts, so
 # only it needs the Stellar CLI 30+ and curl. It deploys the contract code already on testnet
 # (by wasm hash), so it needs no Rust. LEASH_BUILD=1 builds the contracts from source first,
 # which also needs Rust with the wasm32v1-none target.
@@ -40,13 +40,15 @@ else
   at_least "$NODE_V" 22.12.0 || missing "node 22.12 or newer (found $NODE_V): https://nodejs.org (or: brew upgrade node)"
 fi
 
-# pnpm: the one on PATH if it reads this lockfile (9+), else the version package.json pins, through npx.
+# pnpm: the one on PATH if it is 11 or newer, else the version package.json pins, through npx. pnpm 9 cannot read
+# this lockfile, and several pnpm 10 versions fail to switch to the pinned one: there `pnpm --version` itself fails.
 # Node 25+ no longer ships corepack, so corepack is not used.
 PNPM_PIN=$(sed -n 's/.*"packageManager": *"\(pnpm@[^"]*\)".*/\1/p' package.json)
-if has pnpm && at_least "$(pnpm --version 2>/dev/null || echo 0)" 9.0.0; then
+if has pnpm && at_least "$(pnpm --version 2>/dev/null || echo 0)" 11.0.0; then
   PNPM=pnpm
 elif has npx; then
   PNPM="npx -y $PNPM_PIN"
+  echo "No pnpm 11 or newer here: using  $PNPM  instead. Type it in place of pnpm for the other commands too, for example:  $PNPM attacks"
 else
   missing "pnpm: npm install -g $PNPM_PIN (or see https://pnpm.io/installation)"
 fi
