@@ -32,7 +32,7 @@ The period opened on 14 December 2026, 10:00 (UTC-6). Git records when code was 
 | Three new attacks (6 on v5, 7 and 8 on v6; 8 to 11 in all), a control payment, the public try box and its real capped send (live on the hosted site since 2026-12-24 21:20 UTC, first send [`7d4a535e…`](https://stellar.expert/explorer/testnet/tx/7d4a535e07a1e645d50fe7f3cb4209ac40176d72ef7c4700953f4b16a1c70764)) | 18 to 24 Dec | `src/demo/attacks.ts`, `src/live` |
 | The no-Rust deploy (`--wasm-hash`), the fresh-deploy workflow and the prompt-injection test | 19 to 24 Dec | `scripts/deploy-testnet.sh`, `.github/workflows`, `src/demo/injection.ts` |
 
-In numbers: channel-guard went from v1 to v6 and from 16 to 88 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 336; the attacks went from 8 to 11. [CHANGELOG.md](../CHANGELOG.md) has the details and the commits.
+In numbers: channel-guard went from v1 to v6 and from 16 to 88 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 368; the attacks went from 8 to 11. [CHANGELOG.md](../CHANGELOG.md) has the details and the commits.
 
 ## Versions
 

@@ -32,7 +32,7 @@ Also in scope: a provider cashing more than Pepe signed, Pepe losing money when 
 
 These are documented in the README, mostly under [*Honest notes*](README.md#honest-notes):
 
-- The demo loads every key on one machine.
+- The demo loads every key on one machine. Its routes that spend answer only `POST`, and other sites are refused.
 - The channel factory has an admin, who can change the code of future channels.
 - Blocked attacks leave no transaction hash, because they fail in simulation.
 - The budget is a UTC calendar day. It resets at 00:00 UTC, so up to twice the daily limit can leave within seconds around midnight UTC.

@@ -181,7 +181,7 @@ The comparisons below use the cheaper x402 payment (11,888), which favours x402.
 
 ### What one channel carries
 
-Pepe opens channels with 0.5 USDC (`DEPOSIT_USDC`). The provider's price per output token is `PRICE_PER_TOKEN`, and Pepe refuses any provider above `MAX_PRICE_PER_TOKEN` before it pays for a single token. Both default to 1,000 base units. Write either base units (`2`) or USDC with a decimal point (`0.0000002`). A decimal point always means USDC, so `2.0` would be 2 USDC per token. Any value above 0.01 USDC per token (100,000 base units) is refused at start as a likely mistake, and each program logs the price it read. The gateway sizes top-ups at the price the provider last asked (at `MAX_PRICE_PER_TOKEN` before the first answer).
+Pepe opens channels with 0.5 USDC (`DEPOSIT_USDC`). The provider's price per output token is `PRICE_PER_TOKEN`, and Pepe refuses any provider above `MAX_PRICE_PER_TOKEN` before it pays for a single token. Both default to 1,000 base units. Write either base units (`2`) or USDC with a decimal point (`0.0000002`). A decimal point always means USDC, so `2.0` would be 2 USDC per token. Any value above 0.01 USDC per token (100,000 base units) is refused at start as a likely mistake, and each program logs the price it read. The gateway sizes top-ups at the price the provider last asked (at `MAX_PRICE_PER_TOKEN` before the first answer). `pnpm agent` tops up once when less than one full answer at `MAX_PRICE_PER_TOKEN` is left, never by more than one `DEPOSIT_USDC`.
 
 | Price per output token | Per million tokens | Tokens in 0.5 USDC | 500-token answers in 0.5 USDC |
 |---|---:|---:|---:|
