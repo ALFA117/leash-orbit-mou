@@ -216,7 +216,7 @@ async function serve(s: Setup, channel: string, store: Store.AtomicStore, http: 
       // Paid: the SDK verified the voucher against the channel's on-chain key and state.
       credentials.push(req.headers.get("authorization") ?? "");
       let text = "";
-      await s.llm.stream((url.searchParams.get("q") ?? "").slice(0, 200), MAX_TOKENS, async (c) => void (text += c.text), AbortSignal.timeout(60_000));
+      await s.llm.stream((url.searchParams.get("q") ?? "").slice(0, 200), MAX_TOKENS, async (c) => { text += c.text; }, AbortSignal.timeout(60_000));
       return paid.withReceipt(Response.json({ answer: text, model: s.llm.name }));
     }),
   );

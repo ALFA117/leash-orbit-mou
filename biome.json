@@ -13,7 +13,7 @@
   },
   "overrides": [
     {
-      "includes": ["src/gateway/gateway.ts", "test/llm.test.ts", "interop/mpp/run.ts"],
+      "includes": ["src/gateway/gateway.ts", "test/llm.test.ts"],
       "linter": { "rules": { "suspicious": { "noAssignInExpressions": "off" } } }
     },
     {

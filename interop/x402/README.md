@@ -1,8 +1,9 @@
 # x402 on Stellar testnet: a seller, a facilitator, a G payer and a leashed payer
 
 **Stellar testnet only. Test money, test data.** Every hash below came from a run of
-these scripts and was checked on Horizon testnet (`successful: true`). The full
-record, public data only, is in [`result-testnet.json`](result-testnet.json).
+these scripts and was checked on Horizon testnet (`successful: true`). The record,
+public data only, is in [`result-testnet.json`](result-testnet.json), except for two of the
+three 2026-12-25 runs (`8e933596…` and `e1f16f24…`), which are only in the table below.
 Settlement hashes in it were looked up on Horizon by the script that recorded them;
 setup hashes (friendbot, trustlines, DEX swap) are the hashes returned on submit,
 and were checked on Horizon by hand.

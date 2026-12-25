@@ -286,6 +286,11 @@ test("a settlement whose answer was lost is found on Horizon by its signed entry
     calls = 0;
     assert.equal((await findBySignedEntry("GX", mine, 3, 0))?.hash, "ours");
     assert.equal(calls, 2);
+    // Horizon down is not "no payment": it must not look like one
+    globalThis.fetch = (async () => new Response("busy", { status: 503 })) as typeof fetch;
+    await assert.rejects(findBySignedEntry("GX", mine, 2, 0), /did not answer/);
+    globalThis.fetch = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
+    await assert.rejects(findBySignedEntry("GX", mine, 2, 0), /did not answer/);
   } finally {
     globalThis.fetch = realFetch;
   }

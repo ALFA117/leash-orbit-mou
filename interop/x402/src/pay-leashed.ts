@@ -244,12 +244,18 @@ export async function payLeashed(file = leashFile()) {
     }
     // The seller answered but reported no settlement. The facilitator may still have settled and lost its answer.
     let lost: HorizonTx | undefined;
-    if (!flow.settled && flow.status !== undefined && sim.ok && signedEntry) {
+    let unknown = false;
+    if (!flow.settled && flow.status !== undefined && signedEntry) {
       say("no settlement reported; looking for this signed payment on Horizon");
-      lost = await findBySignedEntry(merchant, signedEntry);
-      say(lost ? `found: ${lost.hash} successful=${lost.successful}, ${expertTx(lost.hash)}` : "not found: no money moved so far");
+      try {
+        lost = await findBySignedEntry(merchant, signedEntry);
+        say(lost ? `found: ${lost.hash} successful=${lost.successful}, ${expertTx(lost.hash)}` : "not found on Horizon yet; it can still settle until the signature expires (about 60 s), so check before running again");
+      } catch {
+        unknown = true;
+        say(`could not check Horizon: the payment may have settled. Look at ${leash.account} on stellar.expert before running again`);
+      }
     }
-    const check = lost?.successful ? lostAnswer(leash, lost.hash) : matchesExpectation(leash, flow.settled && horizon?.successful === true, verdict);
+    const check = unknown ? { ok: false, why: "outcome unknown: the seller reported no settlement and Horizon did not answer" } : lost?.successful ? lostAnswer(leash, lost.hash) : matchesExpectation(leash, flow.settled && horizon?.successful === true, verdict);
     console.log(`\n${check.ok ? "As expected" : "NOT as expected"}: ${check.why}`);
 
     recordResult(`leashed_${basename(leash.file, ".json")}`, {

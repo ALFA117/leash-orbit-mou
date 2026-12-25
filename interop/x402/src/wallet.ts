@@ -128,16 +128,25 @@ export async function horizonTx(hash: string, tries = 20): Promise<HorizonTx> {
  * The transaction that carries this signed auth entry, among the newest ones that touched `account`.
  * A facilitator can settle and still answer with an error (we saw a 504), so its answer alone does not
  * say whether money moved. The entry holds a random nonce and a signature: only our payment contains it.
+ * Throws if Horizon never answered: then nobody knows, and "not found" would be false.
  */
 export async function findBySignedEntry(account: string, signedEntryXdr: string, tries = 10, waitMs = 2000): Promise<HorizonTx | undefined> {
   const entry = Buffer.from(signedEntryXdr, "base64");
+  let answered = false;
   for (let i = 0; i < tries; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, waitMs));
-    const res = await fetch(`${HORIZON_URL}/accounts/${account}/transactions?order=desc&limit=20&include_failed=true`);
-    if (res.status !== 200) continue;
-    const page = (await res.json()) as { _embedded: { records: (HorizonTx & { envelope_xdr: string })[] } };
+    let page: { _embedded: { records: (HorizonTx & { envelope_xdr: string })[] } };
+    try {
+      const res = await fetch(`${HORIZON_URL}/accounts/${account}/transactions?order=desc&limit=20&include_failed=true`);
+      if (res.status !== 200) continue;
+      page = (await res.json()) as typeof page;
+    } catch {
+      continue;
+    }
+    answered = true;
     const tx = page._embedded.records.find((t) => Buffer.from(t.envelope_xdr, "base64").includes(entry));
     if (tx) return tx;
   }
+  if (!answered) throw new Error("Horizon did not answer");
   return undefined;
 }

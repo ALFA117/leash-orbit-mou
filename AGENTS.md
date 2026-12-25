@@ -76,6 +76,9 @@ Every variable the code reads. [.env.example](.env.example) has the same list wi
 | `MAX_TOKENS` | `300` | agent | no |
 | `PRICE_PER_TOKEN` | `1000` (0.0001 USDC, a demo price) | `src/provider/server.ts`, `src/demo/server.ts` via `src/lib/price.ts`: USDC base units, or USDC with a decimal point (`0.0001`; `2.0` is 2 USDC), asked per output token. Above 0.01 USDC (`100000`) is refused at start. The `Provider` class itself defaults to 1000 and ignores the shell | no |
 | `MAX_PRICE_PER_TOKEN` | `1000` | agent, gateway, demo and attacks CLIs via `src/lib/price.ts`: Pepe refuses a provider whose `ready` asks more, before it pays for a single token. Same format and limit. The `Pepe` class itself defaults to 1000 and ignores the shell | no |
+| `MAX_INPUT_TOKENS` | `4000` | provider and demo: the longest prompt they serve | no |
+| `INPUT_PRICE_PER_TOKEN` | `0` | provider and demo: what they ask per prompt token, paid before the model runs. Same format as `PRICE_PER_TOKEN` | no |
+| `MAX_INPUT_PRICE_PER_TOKEN` | `0` | agent, gateway and demo: the most Pepe pays per prompt token | no |
 | `LEASH_GATEWAY_KEY` | none (no key required) | gateway, `examples/openai-app.ts` | yes |
 | `OPENAI_BASE_URL` | `http://127.0.0.1:8788/v1` | `examples/openai-app.ts` | no |
 | `DAILY_LIMIT` | `50000000` (5 USDC); public Pepe `5000000` | `deploy-testnet.sh`, `deploy-public-pepe.sh` | no |
@@ -120,7 +123,7 @@ Every variable the code reads. [.env.example](.env.example) has the same list wi
 - `src/live`: the landing's try-it box (a Vercel function that simulates with public Pepe's published key, and sends one capped case for real on `POST ...&send=real` with the header `x-leash-send: real`; see docs/OPERATIONS.md).
 - `interop/mpp`, `interop/x402`, `interop/sak`: separate packages, each with its own lockfile and install, that run channel-guard with the MPP SDK, x402 and Smart Account Kit on testnet. See each README (`docs/MPP-INTEROP.md` for MPP) and `result-testnet.json` (for `interop/sak` the v6 run is `result-testnet.v6.json`; `result-testnet.json` is the v5 run).
 - `scripts`: `run.sh` and the deploys, the checks of the public record (`verify-live.ts`, `verify-close.ts`, `check-wasm.sh`), the cost sheet, the user journeys (`use-cases.ts`).
-- `test`: the TypeScript tests. `protocol-fixes`, `live-findings` and `mutation-gaps` hold tests for problems we found by attacking the project ([protocol.md](docs/evidence/testing/protocol.md), [live.md](docs/evidence/testing/live.md), [infra.md](docs/evidence/testing/infra.md)).
+- `test`: the TypeScript tests. `protocol-fixes` and `live-findings` hold tests for problems we found by attacking the project ([protocol.md](docs/evidence/testing/protocol.md), [live.md](docs/evidence/testing/live.md)); `mutation-gaps` holds checks the suite lacked, found by planting bugs by hand ([infra.md](docs/evidence/testing/infra.md)).
 - `deployments/testnet.json`, `deployments/public-pepe.json`: the current (v6) contracts; `*.v1.json` to `*.v5.json` keep the earlier ones.
 
 ## Rules

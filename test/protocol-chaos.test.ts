@@ -112,8 +112,12 @@ test("the provider is killed (SIGKILL) in the middle of an answer: the next one 
     const second = await run();
     const r = await w.pepe().ask(second.url, c, "again", 10);
     assert.equal(r.tokens, 10);
-    for (let i = 0; i < 100 && second.vouchers.at(-1) !== signed + 10_000n; i++) await sleep(10);
-    assert.equal(second.vouchers.at(-1), signed + 10_000n, "the first voucher of the new run settled the rest");
+    // what the killed run delivered but Pepe had not signed yet: 0 or up to one credit window, by timing
+    const settled = r.settled ?? 0n;
+    assert.ok(settled <= BigInt(CREDIT_TOKENS) * LIST_PRICE);
+    const due = signed + settled + 10_000n;
+    for (let i = 0; i < 100 && second.vouchers.at(-1) !== due; i++) await sleep(10);
+    assert.equal(second.vouchers.at(-1), due, "the first voucher of the new run settled the rest");
     second.p.kill("SIGKILL");
   } finally {
     w.close();

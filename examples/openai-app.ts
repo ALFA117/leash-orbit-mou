@@ -33,7 +33,11 @@ try {
     if (part.usage && leash) console.log(`\n\n${part.usage.completion_tokens} tokens, ${leash.paid_usdc} USDC, ${leash.vouchers} vouchers`);
   }
 } catch (e) {
-  if (!(e instanceof OpenAI.APIError)) throw e;
+  if (!(e instanceof OpenAI.APIError)) {
+    if (!(e instanceof TypeError && e.message === "terminated")) throw e;
+    console.error("\nThe gateway closed the connection before the answer ended");
+    process.exit(1);
+  }
   process.exitCode = 1;
   if (e instanceof OpenAI.APIConnectionError && !(e instanceof OpenAI.APIConnectionTimeoutError)) {
     console.error(`No gateway at ${baseURL}: run pnpm demo, then pnpm gateway`);
