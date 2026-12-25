@@ -64,6 +64,8 @@ function setup(over: Partial<ChannelState> = {}, o: Setup = {}) {
     const say = (m: AgentMsg | Record<string, unknown>) => ws.send(JSON.stringify(m));
     ws.on("message", (r) => {
       const m = JSON.parse(String(r)) as ProviderMsg;
+      // As Pepe does: prove who holds the voucher key before anything else.
+      if (m.type === "challenge") return say({ type: "proof", sig: signer.prove(channel, m.nonce, Networks.TESTNET) });
       got.push(m);
       if (opts.pay && m.type === "tokens") say({ type: "voucher", amount: m.owed, sig: signer.sign(channel, BigInt(m.owed), Networks.TESTNET).sig });
     });
@@ -79,7 +81,12 @@ function setup(over: Partial<ChannelState> = {}, o: Setup = {}) {
     const tokens = () => got.reduce((n, m) => n + (m.type === "tokens" ? m.tokens : 0), 0);
     return { ws, got, say, until, tokens };
   };
-  return { provider, signer, state, connect, reads: () => reads, close: () => { for (const c of wss.clients) c.terminate(); wss.close(); } };
+  /** "done" does not wait for the last voucher: this does. */
+  const paid = async (n: number) => {
+    for (let i = 0; i < 200 && provider.bestVoucher(channel)?.amount !== BigInt(n) * 1_000n; i++) await sleep(10);
+    assert.equal(provider.bestVoucher(channel)?.amount, BigInt(n) * 1_000n);
+  };
+  return { provider, signer, state, connect, paid, reads: () => reads, close: () => { for (const c of wss.clients) c.terminate(); wss.close(); } };
 }
 const reason = (m: ProviderMsg) => (m as { reason: string }).reason;
 const open = { type: "open", channel, prompt: "hi", maxTokens: 400 };
@@ -91,8 +98,11 @@ test("a malformed voucher is refused and does not crash the provider", async () 
       const c = await s.connect();
       c.say(open);
       await c.until("tokens");
+      const closed = new Promise<void>((x) => c.ws.once("close", () => x()));
       c.say({ type: "voucher", ...bad });
-      await c.until("error");
+      assert.equal(reason(await c.until("error")), "malformed message");
+      await closed;
+      await sleep(20);
     }
   } finally {
     s.close();
@@ -175,7 +185,7 @@ test("a contract that only pretends to be a channel is refused", async () => {
 });
 
 test("free credit is per channel: hanging up and coming back does not refill it", async () => {
-  const s = setup();
+  const s = setup({}, { options: { voucherMs: 200 } });
   try {
     const a = await s.connect();
     a.say({ ...open, maxTokens: 32 });
@@ -185,8 +195,9 @@ test("free credit is per channel: hanging up and coming back does not refill it"
 
     const b = await s.connect();
     b.say({ ...open, maxTokens: 32 });
+    assert.equal(((await b.until("ready")) as { unpaid?: string }).unpaid, "32000", "the debt is asked for first");
     assert.match(((await b.until("error")) as { reason: string }).reason, /32 tokens are still unpaid/);
-    assert.equal(b.got.filter((m) => m.type === "tokens").length, 0);
+    assert.equal(b.tokens(), 0);
     await new Promise((r) => setTimeout(r, 50));
 
     // Paying the debt with the resume voucher opens the window again.
@@ -296,7 +307,7 @@ test("an RPC that does not answer is not remembered as a refusal", async () => {
   try {
     const a = await s.connect();
     a.say(open);
-    assert.equal(reason(await a.until("error")), "channel rejected: fetch failed");
+    assert.equal(reason(await a.until("error")), "channel rejected: could not read the channel on-chain");
     await sleep(50);
     const b = await s.connect();
     b.say({ ...open, maxTokens: 5 });
@@ -345,7 +356,7 @@ test("no credit without a fresh look: a failed check ends the answer", async () 
   try {
     const c = await s.connect({ pay: true });
     c.say({ ...open, maxTokens: 100 });
-    assert.equal(reason(await c.until("error")), "could not check the channel on-chain: fetch failed");
+    assert.equal(reason(await c.until("error")), "could not check the channel on-chain");
     assert.equal(c.tokens(), CREDIT_TOKENS);
   } finally {
     s.close();
@@ -382,6 +393,7 @@ test("a close the network refuses leaves the channel usable", async () => {
     const c = await s.connect({ pay: true });
     c.say({ ...open, maxTokens: 10 });
     await c.until("done");
+    await s.paid(10);
     c.ws.close();
     await sleep(50);
     await assert.rejects(s.provider.close(channel), /send failed: txBadSeq/);
@@ -403,6 +415,7 @@ test("the watcher cashes the best voucher during Pepe's refund wait", async () =
     const c = await s.connect({ pay: true });
     c.say({ ...open, maxTokens: 10 });
     await c.until("done");
+    await s.paid(10);
     s.state.closeEffectiveAt = 1_005; // Pepe's close_start: effective in 5 ledgers
     await s.provider.check();
     assert.deepEqual(cashed, [10_000n]);
@@ -425,6 +438,7 @@ test("a settle whose follow-up check fails leaves the channel served", async () 
     const c = await s.connect({ pay: true });
     c.say({ ...open, maxTokens: 10 });
     await c.until("done");
+    await s.paid(10);
     c.ws.close();
     await sleep(50);
     const tx = await s.provider.close(channel, "settle");
@@ -446,6 +460,7 @@ test("a settle that finds a close started marks the channel closing", async () =
     const c = await s.connect({ pay: true });
     c.say({ ...open, maxTokens: 10 });
     await c.until("done");
+    await s.paid(10);
     c.ws.close();
     await sleep(50);
     closed = true;

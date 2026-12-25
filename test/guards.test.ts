@@ -90,20 +90,20 @@ test("an allowed Host still needs a matching Origin when one is sent", () => {
 const v = (amount: bigint) => ({ amount });
 
 test("the provider cashes during the waiting period when its voucher pays more", () => {
-  assert.equal(shouldCash({ withdrawn: 0n, closeEffectiveAt: 110 }, v(120_000n), 100), true);
+  assert.equal(shouldCash({ withdrawn: 0n, closeEffectiveAt: 110, balance: 500_000n }, v(120_000n)), true);
 });
 
 test("the provider does nothing while the channel is open", () => {
-  assert.equal(shouldCash({ withdrawn: 0n, closeEffectiveAt: undefined }, v(120_000n), 100), false);
+  assert.equal(shouldCash({ withdrawn: 0n, closeEffectiveAt: undefined, balance: 500_000n }, v(120_000n)), false);
 });
 
-test("the provider does nothing once the waiting period is over", () => {
-  assert.equal(shouldCash({ withdrawn: 0n, closeEffectiveAt: 110 }, v(120_000n), 110), false);
+test("the provider does nothing once the channel is empty", () => {
+  assert.equal(shouldCash({ withdrawn: 0n, closeEffectiveAt: 110, balance: 0n }, v(120_000n)), false);
 });
 
 test("the provider does not cash twice or without a voucher", () => {
-  assert.equal(shouldCash({ withdrawn: 120_000n, closeEffectiveAt: 110 }, v(120_000n), 100), false);
-  assert.equal(shouldCash({ withdrawn: 0n, closeEffectiveAt: 110 }, undefined, 100), false);
+  assert.equal(shouldCash({ withdrawn: 120_000n, closeEffectiveAt: 110, balance: 380_000n }, v(120_000n)), false);
+  assert.equal(shouldCash({ withdrawn: 0n, closeEffectiveAt: 110, balance: 500_000n }, undefined), false);
 });
 
 const GUARD = "CGUARD";

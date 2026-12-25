@@ -181,3 +181,17 @@ test("full WebSocket slots do not lock this machine out of its routes", async ()
     await s.stop();
   }
 });
+
+test("a request for an address that is not a URL gets a 400, and the provider lives on", { timeout: 5_000 }, async () => {
+  const s = await start();
+  try {
+    const answer = await new Promise<string>((resolve) => {
+      const sock = connect(s.port, "127.0.0.1", () => sock.write(`GET // HTTP/1.1\r\nHost: 127.0.0.1:${s.port}\r\nConnection: close\r\n\r\n`));
+      sock.once("data", (d) => resolve(String(d)));
+    });
+    assert.match(answer, /^HTTP\/1\.1 400/);
+    assert.equal((await fetch(`http://127.0.0.1:${s.port}/channels`)).status, 200);
+  } finally {
+    await s.stop();
+  }
+});

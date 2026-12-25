@@ -2,11 +2,19 @@
  * Pay-per-token streaming protocol over a WebSocket.
  *
  *   agent  -> provider  {type:"open", channel, prompt, maxTokens, resume?}   (prompt: text, or a list of chat messages)
- *   provider -> agent   {type:"ready", pricePerToken, creditTokens, model, paid, inputTokens?, inputPricePerToken?}
+ *   provider -> agent   {type:"challenge", nonce}
+ *   agent  -> provider  {type:"proof", sig}                      (the voucher key's signature over the nonce)
+ *   provider -> agent   {type:"ready", pricePerToken, creditTokens, model, paid, unpaid?, inputTokens?, inputPricePerToken?}
  *   provider -> agent   {type:"tokens", text, tokens, owed}      (repeated)
  *   agent  -> provider  {type:"voucher", amount, sig}            (one per "tokens")
  *   provider -> agent   {type:"done", outputTokens, owed, finish?}
  *   either             {type:"error", reason}
+ *
+ * A channel's address is public, and so is a voucher once it is cashed. So neither proves who is
+ * calling: the provider gives credit, and holds the channel for one client, only after the proof.
+ *
+ * `unpaid` is what earlier connections left owed on the channel (a crash, a dropped network). The
+ * vouchers of this answer pay it too. Pepe accepts at most one credit window of it per channel.
  *
  * `inputTokens` and `inputPricePerToken` come together, only from a provider that charges for
  * the prompt. Their product is then asked right after "ready", by a "tokens" message with no
@@ -35,10 +43,12 @@ export const LIST_PRICE = 1_000n;
 
 export type AgentMsg =
   | { type: "open"; channel: string; prompt: Prompt; maxTokens: number; resume?: { amount: string; sig: string } }
+  | { type: "proof"; sig: string }
   | { type: "voucher"; amount: string; sig: string };
 
 export type ProviderMsg =
-  | { type: "ready"; pricePerToken: string; creditTokens: number; model: string; paid: string; inputTokens?: number; inputPricePerToken?: string }
+  | { type: "challenge"; nonce: string }
+  | { type: "ready"; pricePerToken: string; creditTokens: number; model: string; paid: string; unpaid?: string; inputTokens?: number; inputPricePerToken?: string }
   | { type: "tokens"; text: string; tokens: number; owed: string }
   | { type: "done"; outputTokens: number; owed: string; finish?: Finish }
   | { type: "error"; reason: string };
@@ -69,9 +79,11 @@ const isAmount = (v: unknown): v is string => typeof v === "string" && /^\d{1,39
 /** A count of tokens. */
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 
+const isSig = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{128}$/i.test(v);
+
 const isVoucher = (v: unknown): v is { amount: string; sig: string } => {
   const x = v as { amount?: unknown; sig?: unknown } | null;
-  return isAmount(x?.amount) && typeof x?.sig === "string" && /^[0-9a-f]{128}$/i.test(x.sig);
+  return isAmount(x?.amount) && isSig(x?.sig);
 };
 
 function parseObject(raw: string): Partial<Record<string, unknown>> | undefined {
@@ -83,8 +95,18 @@ function parseObject(raw: string): Partial<Record<string, unknown>> | undefined 
   }
 }
 
+/**
+ * Text from the other side, made safe for a terminal: no control codes (which can clear the screen or
+ * rewrite a line) and no marks that reverse the reading order. New lines and tabs stay.
+ */
+export function printable(text: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: removing them is the point
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "");
+}
+
 /** Long enough for any model name or reason; anything longer is cut. */
 const MAX_LABEL = 500;
+const label = (s: string) => printable(s.slice(0, MAX_LABEL));
 
 /**
  * The agent's side of `parseAgentMsg`: checks every field of what the provider
@@ -94,9 +116,13 @@ const MAX_LABEL = 500;
 export function parseProviderMsg(raw: string): ProviderMsg | undefined {
   const m = parseObject(raw);
   switch (m?.type) {
+    case "challenge":
+      return typeof m.nonce === "string" && /^[0-9a-f]{64}$/.test(m.nonce) ? { type: "challenge", nonce: m.nonce } : undefined;
     case "ready": {
       if (!isAmount(m.pricePerToken) || !isCount(m.creditTokens) || typeof m.model !== "string" || !isAmount(m.paid)) return undefined;
-      const ready: ProviderMsg = { type: "ready", pricePerToken: m.pricePerToken, creditTokens: m.creditTokens, model: m.model.slice(0, MAX_LABEL), paid: m.paid };
+      if (m.unpaid !== undefined && !isAmount(m.unpaid)) return undefined;
+      const ready: Extract<ProviderMsg, { type: "ready" }> = { type: "ready", pricePerToken: m.pricePerToken, creditTokens: m.creditTokens, model: label(m.model), paid: m.paid };
+      if (m.unpaid !== undefined) ready.unpaid = m.unpaid;
       if (m.inputTokens === undefined && m.inputPricePerToken === undefined) return ready;
       // Both or neither: a price without a count (or the reverse) cannot be checked.
       if (!isCount(m.inputTokens) || !isAmount(m.inputPricePerToken)) return undefined;
@@ -112,7 +138,7 @@ export function parseProviderMsg(raw: string): ProviderMsg | undefined {
       return m.finish === undefined ? done : { ...done, finish: m.finish };
     }
     case "error":
-      return typeof m.reason === "string" ? { type: "error", reason: m.reason.slice(0, MAX_LABEL) } : undefined;
+      return typeof m.reason === "string" ? { type: "error", reason: label(m.reason) } : undefined;
     default:
       return undefined;
   }
@@ -126,6 +152,7 @@ export function parseAgentMsg(raw: string): AgentMsg | undefined {
   } catch {
     return undefined;
   }
+  if (m?.type === "proof") return isSig(m.sig) ? { type: "proof", sig: m.sig } : undefined;
   if (m?.type === "voucher" && isVoucher(m)) return { type: "voucher", amount: m.amount, sig: m.sig };
   const prompt = m?.type === "open" ? parsePrompt(m.prompt) : undefined;
   if (

@@ -48,6 +48,18 @@ export class CommitmentSigner {
     const sig = this.kp.sign(commitmentBytes(channel, amount, passphrase));
     return { channel, amount, sig: Buffer.from(sig).toString("hex") };
   }
+  /** Answers a provider's challenge: proof, for this one connection, of who holds the channel's voucher key. */
+  prove(channel: string, nonce: string, passphrase: string): string {
+    return Buffer.from(this.kp.sign(proofBytes(channel, nonce, passphrase))).toString("hex");
+  }
+}
+
+/**
+ * What `prove` signs. Plain text, so it can never be read as a voucher: a voucher's bytes are XDR and
+ * start with a zero byte.
+ */
+function proofBytes(channel: string, nonce: string, passphrase: string): Buffer {
+  return Buffer.from(`leash-orbit-mou voucher key proof\n${passphrase}\n${channel}\n${nonce}`);
 }
 
 /** DER prefix of an ed25519 SubjectPublicKeyInfo; the 32 raw key bytes follow. */
@@ -85,16 +97,25 @@ function isSmallOrderEncoding(point: Buffer): boolean {
  * Malformed input yields false.
  */
 export function verifyVoucher(v: Voucher, commitmentKeyHex: string, passphrase: string): boolean {
+  return verifyStrict(() => commitmentBytes(v.channel, v.amount, passphrase), v.sig, commitmentKeyHex);
+}
+
+/** Checks the answer to a challenge, with the same rules as a voucher. */
+export function verifyProof(channel: string, nonce: string, sig: string, commitmentKeyHex: string, passphrase: string): boolean {
+  return verifyStrict(() => proofBytes(channel, nonce, passphrase), sig, commitmentKeyHex);
+}
+
+function verifyStrict(bytes: () => Buffer, sigHex: string, commitmentKeyHex: string): boolean {
   const key = Buffer.from(commitmentKeyHex, "hex");
-  const sig = Buffer.from(v.sig, "hex");
-  if (key.length !== 32 || sig.length !== 64 || !/^[0-9a-f]{128}$/i.test(v.sig)) return false;
+  const sig = Buffer.from(sigHex, "hex");
+  if (key.length !== 32 || sig.length !== 64 || !/^[0-9a-f]{128}$/i.test(sigHex)) return false;
   if (isSmallOrderEncoding(key) || isSmallOrderEncoding(sig.subarray(0, 32))) return false;
   let s = 0n;
   for (let i = 63; i >= 32; i--) s = (s << 8n) | BigInt(sig[i]!);
   if (s >= ED25519_L) return false;
   try {
     const pub = createPublicKey({ key: Buffer.concat([ED25519_SPKI_PREFIX, key]), format: "der", type: "spki" });
-    return cryptoVerify(null, commitmentBytes(v.channel, v.amount, passphrase), pub, sig);
+    return cryptoVerify(null, bytes(), pub, sig);
   } catch {
     return false;
   }
