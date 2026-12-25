@@ -73,6 +73,6 @@ Run them with `node --import tsx --test test/protocol-*.test.ts`. The fuzz seed 
 ## Not tested here
 
 - The real contracts and testnet. The contract's side is a model of `close` and `settle` in `test/protocol-harness.ts`. That a late close still pays (V2) comes from reading the contract's own tests, `test_close_after_close_start_effective` in `contracts/channel/src/test.rs`.
-- The fixes together with a live deployment: Pepe and the provider must both have this version, because the provider now asks for the proof.
+- The fixes together with a live deployment: a provider with this version needs a Pepe that has it too, because the provider now asks for the proof.
 - A real full disk, and a power cut. The files are not flushed with `fsync`, but we did not test what a power cut leaves.
 - Floods from many addresses. This machine has one.

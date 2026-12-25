@@ -2,7 +2,7 @@
 
 Run on 2026-12-25 on the v6 contracts, whose five wasm still match testnet byte for byte. The attacker is a thief who holds Pepe's agent key and signs anything. Everything here ran in the local Soroban test host; no transaction was sent. The limits listed in [SECURITY.md](../../../SECURITY.md) were known before and are not repeated.
 
-The attacks took no money, passed no spending limit and paid nobody the owner had not approved. One of them breaks a rule SECURITY.md lists: a thief with the agent key can keep Pepe's money locked for longer than the refund window (rows 11 and 12). The deployed contracts still behave this way; a fix needs new contract code. A smaller point: `AgentIsOwner` does not see one key used under two verifier contracts (row 20).
+The attacks took no money, passed no spending limit and paid nobody the owner had not approved. One of them broke a rule SECURITY.md listed, and is now named there as a known gap: a thief with the agent key can keep Pepe's money locked for longer than the refund window (rows 11 and 12). The deployed contracts still behave this way; a fix needs new contract code. A smaller point: `AgentIsOwner` does not see one key used under two verifier contracts (row 20).
 
 Files: `attacks` is [`test_attacks.rs`](../../../contracts/channel-guard/src/test_attacks.rs), `model` is [`test_model.rs`](../../../contracts/channel-guard/src/test_model.rs), `account` is [`pepe-account/src/test.rs`](../../../contracts/pepe-account/src/test.rs). Run one test with `cargo test --locked -p channel-guard <name>`.
 

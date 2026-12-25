@@ -28,6 +28,7 @@ const DOCS = [
   "docs/OPERATIONS.md",
   "docs/DESIGN.md",
   "docs/FIXES.md",
+  "docs/TESTING.md",
   "docs/MAINNET.md",
   "docs/SELL-PER-TOKEN.md",
   "docs/evidence/v6-run/README.md",

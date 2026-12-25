@@ -36,7 +36,7 @@ Give your account two rules: one for the owner's key with no policy, and one for
 
 Install refuses invalid parameters with 4111 and creates the rule's day counter, so that a direct payment never creates a storage entry.
 
-**The agent's key must not be in any other rule.** A second rule without channel-guard would be a way around it. pepe-account refuses an agent key that is also an owner (`AgentIsOwner`, 4200), comparing keys the way the verifier canonicalizes them.
+**The agent's key must not be in any other rule.** A second rule without channel-guard would be a way around it. pepe-account refuses an agent key that is also an owner (`AgentIsOwner`, 4200), comparing keys the way the verifier canonicalizes them. It compares only keys of the same verifier contract, so give the owner and the agent different keys, whatever the verifier.
 
 ### Settle approvals in the same signed tree
 

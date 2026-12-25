@@ -78,7 +78,7 @@ test("the fee cards follow from the stroops and the XLM price the page prints", 
 test("every pnpm command the landing, README and OPERATIONS name exists", () => {
   const scripts = JSON.parse(read("package.json")).scripts as Record<string, string>;
   // pnpm's own commands. The docs name `pnpm owner` only to say it is not ours.
-  const builtIn = new Set(["install", "owner"]);
+  const builtIn = new Set(["install", "exec", "owner"]);
   let seen = 0;
   for (const f of ["web/index.html", "README.md", "docs/OPERATIONS.md"]) {
     for (const m of read(f).matchAll(/(?:`|<code>|&& |amp; |0\.0\.0\.0 )pnpm (run )?([a-z][a-z:-]*)/g)) {

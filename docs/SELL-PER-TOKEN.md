@@ -14,6 +14,7 @@ A guide for providers: put our provider in front of any model server that speaks
 
 - **Paid while you stream.** The agent signs an off-chain voucher for every batch of tokens. Your provider checks it locally (ed25519, no blockchain call) and keeps the best one.
 - **No accounts.** The agent first locks USDC in a payment channel to your address. Your provider checks it on-chain before serving: known channel code, pays you, in USDC, not closing, refund wait of at least 6 ledgers (`refusal`, `MIN_REFUND_WAIT` in `src/provider/provider.ts`).
+- **Proof before credit.** Before it serves, your provider asks the agent to sign a random number with the channel's voucher key, so a stranger who only knows the channel's address gets nothing. Put TLS in front of the provider if agents reach it over the internet. The step was added on 2026-12-25: a Pepe older than that cannot pay a provider that asks for it.
 - **One transaction to cash.** The best voucher pays you everything it covers, and the rest of the deposit goes back to the agent. Recorded closes by the provider cost 28,752 to 87,312 stroops (0.003 to 0.009 XLM, [COSTS.md](COSTS.md)). On testnet our provider cashed 0.0031 USDC for 31 tokens this way, for 63,618 stroops ([`1ef18c39…`](https://stellar.expert/explorer/testnet/tx/1ef18c39c38ffb09a3f2c736e5f56444952d49c4f0feef8c7edcf5d64f8cdf32)).
 
 ## What you risk
@@ -23,6 +24,7 @@ A guide for providers: put our provider in front of any model server that speaks
 - **Tokens are estimated.** Both sides count 5 characters of delivered text as one token, so they agree. Your upstream's count can differ.
 - **The price is a setting, and the agent has a ceiling.** You set `PRICE_PER_TOKEN` (and `INPUT_PRICE_PER_TOKEN`). Pepe refuses, before it pays for a single token, a provider that asks more than its `MAX_PRICE_PER_TOKEN` (default `LIST_PRICE`) or more per input token than its `MAX_INPUT_PRICE_PER_TOKEN` (default 0). So a Pepe agent must raise its ceiling before you can charge it for prompts, and you cannot raise a price on it silently (`test/price.test.ts`, `test/input-tokens.test.ts`). The smallest price is 1 base unit per token, $0.10 per million ([COSTS.md](COSTS.md#our-list-price-against-open-model-apis)).
 - **Stay online during a close.** If the agent starts a close alone, you have its refund wait (Pepe uses 12 ledgers, about a minute) to cash your best voucher. After that the agent can take the whole balance back.
+- **Many closes at once.** One fee account cashes about one channel per ledger (about 5 s), and Pepe's refund wait is 12 ledgers. A payer with many used channels can close them together, and you may not cash them all in time. The largest amounts go first. Cash often if you hold many channels.
 
 ## Input tokens
 
@@ -36,8 +38,8 @@ Both sides count input tokens as they count output: 5 characters of the prompt's
 
 ## How to cash, and when
 
-- **Any time:** from the provider's own machine, `curl -s http://127.0.0.1:8787/channels` lists each channel with `paid` and `deposited` in base units (10,000,000 = 1 USDC). `curl -s -X POST "http://127.0.0.1:8787/close?channel=C..."` cashes the best voucher on-chain and prints the transaction. It closes the channel; the agent opens a new one next time. Only this machine may call these two routes (`src/provider/listen.ts`).
-- **Automatically:** every 5 seconds the watcher reads each channel it holds a voucher for. When it sees the agent's `close_start`, it cashes the best voucher before the wait ends (`watch` and `shouldCash` in `src/provider/provider.ts`).
+- **Any time:** from the provider's own machine, `curl -s http://127.0.0.1:8787/channels` lists each channel with `paid` and `deposited` in base units (10,000,000 = 1 USDC). `curl -s -X POST "http://127.0.0.1:8787/close?channel=C..."` cashes the best voucher on-chain and prints the transaction. It closes the channel; the agent opens a new one next time. A channel that is already closed is refused, because a second close would pay nothing and cost a fee. `/channels` still lists closed channels, and after a restart it shows `deposited` 0 for each one until it is used again. Only this machine may call these two routes (`src/provider/listen.ts`).
+- **Automatically:** every 5 seconds the watcher reads each channel it holds a voucher for. When it sees the agent's `close_start`, it cashes the best voucher, and keeps trying after the wait until the channel is empty. Only the wait is sure: after it, the agent can take the money back at any moment (`watch` and `shouldCash` in `src/provider/provider.ts`).
 - **Keep the voucher file.** The best vouchers are saved in `data/provider-vouchers*.json` (or `$LEASH_DATA_DIR`). If it is lost, Pepe sends its best voucher again at the start of its next request on that channel. If the agent never comes back, that voucher is gone.
 
 You pay the close fee in XLM from the provider's account, which also needs a USDC trustline.

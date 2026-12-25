@@ -17,7 +17,7 @@ The full list behind the README's [FIX_NOTES](../README.md#fix_notes).
 - Some texts claimed too much: that every attack is a transaction, and that the contracts stop all eight. Attacks are refused in simulation, and the provider stops the eighth. Texts and video now say so.
 - Long labels in the proof lists pushed the transaction chip out of its card at 320 px. The label now wraps and the chip keeps its size.
 - When channel-guard refused an open (for example `#4112`), the demo page showed the raw host error. It now names the guard error, the same way the attack cards do.
-- **Cancelled answers could lock Pepe out of its channel.** When an app hung up, Pepe did not sign for the last tokens on their way, and the provider counted text it could no longer deliver. After enough cancels, the provider stopped serving the channel. Pepe now settles before it lets go, and undelivered text is not debt. A test cancels 40 answers in a row.
+- **Cancelled answers could lock Pepe out of its channel.** When an app hung up, Pepe did not sign for the last tokens on their way, and the provider counted text it could no longer deliver. After enough cancels, the provider stopped serving the channel. Pepe now settles before it lets go, and undelivered text is not debt. A test cancels 40 answers in a row. This covers apps that hang up on the gateway. Ctrl-C on `pnpm agent` was a separate problem, fixed on 25 December (below).
 - **Pepe paid about 40% too much with a real model.** Each piece of text was rounded up to a whole token, and models stream one short word at a time. The mock text had hidden it. Both sides now count the whole answer so far.
 - `run.sh` stopped with "missing: cargo" when rustup's `~/.cargo/bin` was not on PATH. Both scripts now add it, and only the first run, which deploys, asks for Rust and the Stellar CLI.
 - A fresh deployment now approves the second provider itself. It moves the old `data/` folder aside, because channels saved for an earlier deployment belong to another account.
@@ -36,3 +36,26 @@ The full list behind the README's [FIX_NOTES](../README.md#fix_notes).
 - The transaction and contract links, and the channel link, were 30 px tall. They are now 44 px tap targets.
 - The budget meter animates with `transform` instead of `width`.
 - The static landing page on Vercel has a canonical URL, absolute share-image URLs, a sitemap and `robots.txt`. It says that the data is a recorded testnet run, and links each number to its transaction.
+
+## From the testing round of 25 December
+
+What we attacked and how: [TESTING.md](TESTING.md). The full lists are in [evidence/testing](evidence/testing/).
+
+- **Security: a stranger could lock Pepe's channel.** A channel's address is public, and the provider gave 32 tokens of credit to anyone who named it. Now it sends a random number first, and the client must sign it with the channel's voucher key.
+- **A deposit could be forgotten.** When an RPC node was behind and answered "not found", Pepe marked the channel closed and made a second deposit. Now only the chain's own clock closes an open whose result is unknown, and a channel that turns up later is open again.
+- **A provider could be paid for text sent after `done`.** Pepe signed for it and did not report it. Now nothing counts after `done`.
+- **Interrupted answers locked the channel.** Each Ctrl-C or kill on `pnpm agent` left a few tokens unpaid, and at 32 the provider refused the channel. Now the provider says what is unpaid and Pepe's next answer settles it, up to 32 tokens in the life of a channel.
+- **One failed disk write ended the provider.** Now it ends that answer only, and nothing new is served until a write works.
+- **An RPC that never answers held Pepe and the watcher.** Each request now ends after 10 seconds.
+- **The watcher stopped cashing when the refund wait ended.** It now goes on until the channel is empty.
+- **`GET //` ended the demo and the provider.** It is now a 400. A web page on another local port could also take all 8 of the provider's connections; now it gets none.
+- **A misspelt request turned the freeze off or removed a limit** on the demo server, with the owner's key. Now only exact values are accepted.
+- **Text from an RPC error could run as a script on the demo page.** The page now escapes it.
+- **Money paid for an answer that then failed was missing from the gateway's total.** It is counted now, and the error says how much.
+- **The gateway opened a channel with no provider listening.** It now checks first.
+- **`pnpm attacks` could open a real 6 USDC channel** if the owner's limit allowed it, and read the merchants from a file. It now reads the rules from the chain and only simulates that attack.
+- **`pnpm reclaim` left the second provider's channel open** without saying so. It now covers every provider.
+- **A second `/close` on a channel cost a fee and paid nothing.** It is refused now.
+- **A model server's bad data broke paid answers:** early ends, wrong token counts, text that is not text, very long lines. Each is now a clear error or is ignored.
+- **The landing stayed blank if the font server did not answer,** and the try box needed the animation script. Neither blocks the page now. Input errors, keyboard focus and screen reader messages were fixed too.
+- **Tests that missed bugs.** With the provider's voucher signature check removed, every test still passed. 27 new tests cover the gaps we found.
