@@ -471,14 +471,28 @@ test("owner-cli help says `pnpm run owner`, never a bare `pnpm owner`", async ()
 
 test("deploy-testnet.sh gives the owner a funded fee payer before it runs approve-provider", () => {
   const sh = readFileSync(join(ROOT, "scripts", "deploy-testnet.sh"), "utf8");
-  const funded = sh.indexOf("OWNER_FEES=$(identity lom-owner-fees)");
-  const written = sh.indexOf("FEE_PAYER_SECRET=$(stellar keys show lom-owner-fees)");
+  const funded = sh.indexOf("OWNER_FEES=$(identity $ID-owner-fees)");
+  const written = sh.indexOf("FEE_PAYER_SECRET=$(stellar keys show $ID-owner-fees)");
   const approve = sh.indexOf("$PNPM -s approve-provider");
   assert.ok(funded > 0 && written > funded && approve > written, `${funded} ${written} ${approve}`);
   // It goes into the owner's file, and not into Pepe's.
   const ownerFile = sh.slice(sh.indexOf("cat > .env.testnet.owner"), sh.indexOf("cat > .env.testnet.provider"));
   assert.match(ownerFile, /FEE_PAYER_SECRET=/);
-  assert.doesNotMatch(sh.slice(sh.indexOf("cat > .env.testnet <<"), sh.indexOf("cat > .env.testnet.vouchers")), /lom-owner-fees/);
+  assert.doesNotMatch(sh.slice(sh.indexOf("cat > .env.testnet <<"), sh.indexOf("cat > .env.testnet.vouchers")), /-owner-fees/);
+});
+
+test("deploy-testnet.sh: identities take LEASH_ID_PREFIX (default lom), checked before the first one is made", () => {
+  const sh = readFileSync(join(ROOT, "scripts", "deploy-testnet.sh"), "utf8");
+  const prefix = sh.indexOf("ID=$" + "{LEASH_ID_PREFIX:-lom}");
+  const checked = sh.indexOf('[[ "$ID" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]]');
+  const exported = sh.indexOf("export LEASH_ID_PREFIX=$ID");
+  const firstId = sh.indexOf("identity $ID-deployer");
+  assert.ok(prefix > 0 && checked > prefix && exported > checked && firstId > exported, `${prefix} ${checked} ${exported} ${firstId}`);
+  // No identity name is fixed outside comments, so two prefixes never share a key.
+  const code = sh.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+  assert.doesNotMatch(code, /\blom-(deployer|submitter|provider|funder|owner-fees|merchant)\b/);
+  // approve-provider.ts names the second provider with the same prefix.
+  assert.match(readFileSync(join(ROOT, "src", "owner", "approve-provider.ts"), "utf8"), /`\$\{process\.env\.LEASH_ID_PREFIX \|\| "lom"\}-provider-2`/);
 });
 
 test("deploy-testnet.sh approves a new merchant by default; MERCHANTS=none turns it off; an explicit list wins", () => {
@@ -486,14 +500,14 @@ test("deploy-testnet.sh approves a new merchant by default; MERCHANTS=none turns
   // The plan is decided (and checked) before the first transaction.
   const planned = sh.indexOf("node --import tsx scripts/merchant-plan.ts");
   const checked = sh.indexOf('usdc_line "$m" ||');
-  const firstTx = sh.indexOf("identity lom-deployer");
+  const firstTx = sh.indexOf("identity $ID-deployer");
   // The merchant gets an account and a USDC trustline before Pepe's account is deployed with it.
-  const created = sh.indexOf("MERCHANTS=$(identity lom-merchant)");
+  const created = sh.indexOf("MERCHANTS=$(identity $ID-merchant)");
   const trusted = sh.indexOf('for k in $TRUSTERS; do trustline "$k"; done');
   const deployed = sh.indexOf('\\"merchants\\":$MERCHANTS_JSON');
   assert.ok(planned > 0 && checked > planned && firstTx > checked, `${planned} ${checked} ${firstTx}`);
   assert.ok(created > firstTx && trusted > created && deployed > trusted, `${created} ${trusted} ${deployed}`);
-  assert.match(sh, /TRUSTERS="\$TRUSTERS lom-merchant"/);
+  assert.match(sh, /TRUSTERS="\$TRUSTERS \$ID-merchant"/);
   assert.match(sh, /DAILY_LIMIT="\$DAILY_LIMIT" node --import tsx scripts\/merchant-plan\.ts \|\| echo FAIL/);
   // Both land in the deployment file.
   assert.match(sh, /"merchants": \$MERCHANTS_JSON,\n {2}"maxPayment": "\$MAX_PAYMENT"/);
