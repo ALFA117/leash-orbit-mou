@@ -779,7 +779,21 @@ fn tree(rng: &mut Rng, m: &Model) -> V<(usize, Call)> {
         4 => {
             let i = at(rng, n);
             if let Call::Transfer { amount, .. } = &mut calls[i].1 {
-                *amount = amount.wrapping_add(1);
+                *amount = amount.wrapping_add(if rng.below(2) == 0 { 1 } else { -1 });
+            }
+        }
+        5 | 6 => {
+            // Announce one channel and use another: the deposit, or the constructor.
+            let other = at(rng, m.channels.len() + 2);
+            for (_, c) in calls.iter_mut().rev() {
+                match c {
+                    Call::Transfer { to, .. } => *to = To::Chan(other),
+                    Call::Constructor(s) => *s = other,
+                    _ => continue,
+                }
+                if rng.below(2) == 0 {
+                    break;
+                }
             }
         }
         _ => {}

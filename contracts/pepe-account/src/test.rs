@@ -292,3 +292,16 @@ fn a_guarded_rule_is_found_anywhere_in_a_mixed_tree() {
         assert_eq!(s.settled_calls(), n as u32 + 1, "{ids:?}");
     }
 }
+
+/// PINNED LIMIT (v6, deployed): `AgentIsOwner` compares keys of the same verifier only. One key
+/// given to the owner under one verifier contract and to the agent under another is accepted,
+/// although whoever holds it can sign as the owner. Use different keys for the owner and Pepe.
+#[test]
+fn one_key_under_two_verifiers_is_not_recognised_as_the_same_signer() {
+    let s = setup();
+    let other_verifier = s.e.register(MockVerifier, ());
+    let agent = Signer::External(other_verifier, Bytes::from_slice(&s.e, &[1; 32]));
+    let account = s.account(vec![&s.e, s.key(&[1; 32])], agent);
+    let client = MultisigContractClient::new(&s.e, &account);
+    assert_eq!(client.leash().unwrap().agent_rule_id, 1);
+}

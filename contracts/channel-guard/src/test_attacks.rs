@@ -456,6 +456,59 @@ fn attack_reuse_or_reorder_an_approval_inside_one_tree() {
     assert_eq!(t.spent(), USDC);
 }
 
+/// An approval is for one channel and one amount. The thief announces a deposit into the
+/// channel of one provider and sends it to another provider's (which would get around that
+/// provider's cap), or sends less, or arms the approval with another channel's constructor.
+#[test]
+fn attack_use_an_approval_for_another_channel_or_amount() {
+    let t = T::new();
+    let second = Address::generate(&t.e);
+    t.owner_sets(vec![&t.e, t.provider.clone(), second.clone()]);
+    let a = t.open(USDC);
+    let b = t.open_with(&t.token.address, &second, USDC, 10);
+    t.owner_caps(&second, USDC); // the second provider's share is used up
+    let top_up = |ch: &Address| t.ctx(ch, "top_up", (USDC,));
+    let send = |to: &Address, amount: i128| {
+        t.ctx(
+            &t.token.address,
+            "transfer",
+            (t.account.clone(), to.clone(), amount),
+        )
+    };
+    let go = |calls: &[Context]| t.check(&std::vec![1; calls.len()], calls);
+    let err = |e: GuardError| Err(e as u32);
+    use GuardError::*;
+    let over_the_cap = go(&[top_up(&b), send(&b, USDC)]);
+    assert_eq!(over_the_cap, err(ProviderBudgetExceeded));
+    let redirected = go(&[top_up(&a), send(&b, USDC)]);
+    assert_eq!(redirected, err(MerchantNotApproved));
+    for amount in [USDC - 1, USDC + 1, 0, -USDC] {
+        let r = go(&[top_up(&a), send(&a, amount)]);
+        assert_eq!(r, err(UnexpectedTransfer), "{amount}");
+    }
+
+    let salt = t.next_salt();
+    let new = t.guard.channel_address(&t.factory, &t.account, &salt);
+    let open = t.ctx(
+        &t.factory,
+        "open",
+        (
+            salt,
+            t.token.address.clone(),
+            t.account.clone(),
+            t.commitment_key.clone(),
+            t.provider.clone(),
+            USDC,
+            10u32,
+        ),
+    );
+    let ctor = |ch: &Address| t.ctx(ch, "__constructor", ());
+    let r = go(&[open.clone(), ctor(&a), send(&new, USDC)]);
+    assert_eq!(r, err(UnexpectedTransfer));
+    assert_eq!(t.spent(), 2 * USDC);
+    assert_eq!(go(&[open, ctor(&new), send(&new, USDC)]), Ok(()));
+}
+
 // ------------------------------------------------------------------ look-alikes
 
 /// A token or factory that only looks like the real one, the real ones under a wrong function
