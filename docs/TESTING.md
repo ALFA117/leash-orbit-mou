@@ -89,7 +89,7 @@ We deployed a fresh copy of everything and ran 20 journeys on it with a real mod
 - **The money adds up.** After the second full run Pepe was missing 0.41105 USDC, and the providers and the merchant held exactly 0.41105 USDC.
 - **Three to open:** a cash-out where the provider gets 0.0296 USDC and Pepe the other 0.0204 ([`60b82cc5…`](https://stellar.expert/explorer/testnet/tx/60b82cc51ac8fbbce4de26318777224ab155653b3de884bd374aeffc933351d6)); Pepe's refund when the provider vanished ([`3ecd94da…`](https://stellar.expert/explorer/testnet/tx/3ecd94dab30eef77956673dd21f2c5eb28220242ac0ecbbd83bb0260948febcf)); the owner's freeze ([`004275c9…`](https://stellar.expert/explorer/testnet/tx/004275c97f41c2af40afc9ef2f2d9fce1754f52cef6d0c72f80a7e9d1284974b)).
 
-These runs used the code from before the fixes below.
+Those runs used the code from before the fixes below. **With the fixes merged, we ran all 20 again on another fresh deployment:** 19 passed at once, and the one where the provider vanishes passed after we fixed what it found, `pnpm reclaim` giving up when the public RPC was busy or down for a moment. The 11 attacks and `pnpm prove-hidden-call` were blocked in that run too ([with the merged fixes](evidence/testing/live.md#with-the-merged-fixes)).
 
 ## Simulated user tests
 
@@ -119,6 +119,5 @@ The ones that mattered most. The rest are in the seven pages.
 - **A dishonest approved provider can invent up to 32 unpaid tokens per channel** (0.0032 USDC at the list price), because after a crash Pepe cannot know what it received last. Asked for more, Pepe leaves that channel, at most once a day for each provider. The next channel has the same limit, inside the daily budget.
 - **Two Pepe processes that top up at the same moment** both land. The money stays in Pepe's channel.
 - **`ws://` is not encrypted.** Put TLS in front of a provider that others reach.
-- **No recorded testnet run since the fixes:** the new key proof, `pnpm attacks` as it is now, the 20 journeys and the rewritten `pnpm prove-hidden-call`. The fixes are tested on a fake chain.
 - **Not tested:** real users, Firefox and Safari, a power cut, a flood from many addresses, the real network's archive and restore.
 - **Not audited.**
