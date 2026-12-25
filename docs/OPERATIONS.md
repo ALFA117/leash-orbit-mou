@@ -5,7 +5,9 @@ The long version of the README's [Run it](../README.md#run-it) section: every st
 ## How to run, step by step
 
 1. **Install the tools.** Node 22.12+ and pnpm (without pnpm, `run.sh` uses `npx -y pnpm@12.23.0`). The first run deploys your own copy of every contract to testnet, so it also needs Stellar CLI 30+ and curl. It deploys from the code already installed on testnet (`stellar contract deploy --wasm-hash`), so it needs no Rust. `LEASH_BUILD=1 ./scripts/run.sh` builds from source first and needs Rust through rustup: `rust-toolchain.toml` pins Rust 1.100.1 with the `wasm32v1-none` target, and rustup installs it on first use. If one of the 5 code entries is no longer live on testnet, the deploy builds from source too; that fallback has not been tested against an expired entry. `run.sh` checks all of this first and lists everything missing at once, each with the command that installs it.
-2. **Optional: start a model.** In another terminal, `pnpm llm` runs Qwen2.5-1.5B with llama.cpp (`brew install llama.cpp`; the first run downloads 1.1 GB). It is free and needs no account. A running Ollama is found too, and `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` point to any other server with an OpenAI-style API. With no model running, the provider uses mock text and labels it in every answer. Start `pnpm llm` before `./scripts/run.sh` for real answers. If the model comes up later, the provider looks for it again when you ask or the page refreshes, with at most 10 seconds between looks, and switches from the mock without a restart. A question asked right after the model starts may still get the mock once.
+
+   **Linux / WSL:** the scripts are bash and need no Mac tools; CI runs the whole deploy on `ubuntu-latest`. On Linux, take the Stellar CLI from its release tarball (`run.sh` prints the link for your CPU) and Node from nodejs.org or your package manager. On Windows, clone and run everything inside WSL2 (Ubuntu), not in PowerShell or Git Bash.
+2. **Optional: start a model.** In another terminal, `pnpm llm` runs Qwen2.5-1.5B with llama.cpp (`brew install llama.cpp` on a Mac; on Linux or WSL2, a build from [its releases](https://github.com/ggml-org/llama.cpp/releases) or your package manager, with `llama-server` on your PATH; the first run downloads 1.1 GB). It is free and needs no account. A running Ollama is found too, and `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` point to any other server with an OpenAI-style API. With no model running, the provider uses mock text and labels it in every answer. Start `pnpm llm` before `./scripts/run.sh` for real answers. If the model comes up later, the provider looks for it again when you ask or the page refreshes, with at most 10 seconds between looks, and switches from the mock without a restart. A question asked right after the model starts may still get the mock once.
 3. **Optional: settings.** Nothing is required. Every variable the code reads is listed, with its default and without secrets, in [.env.example](../.env.example) and in [AGENTS.md](../AGENTS.md#environment). The deploy writes the keys itself, one gitignored `.env.testnet*` file per role. A fresh deploy approves one merchant for direct payments: a new `lom-merchant` identity, funded by friendbot with a USDC trustline, with `MAX_PAYMENT` 0.1 USDC. `MERCHANTS=G...,G...` approves your own merchants instead (each needs a testnet account with a USDC trustline; the deploy checks this and stops before sending anything if one is missing). `MERCHANTS=none`, or `MAX_PAYMENT=0` with `MERCHANTS` unset, turns direct payments off. `MAX_PAYMENT` is capped at `DAILY_LIMIT`.
 4. **Run one command.**
 
@@ -20,18 +22,19 @@ The long version of the README's [Run it](../README.md#run-it) section: every st
 
 ### Clean up afterwards
 
-The deploy creates local Stellar identities named `lom-*` and gitignored secrets files, and it replaces `deployments/testnet.json` with your deployment. `data/` (or your `LEASH_DATA_DIR`) keeps Pepe's local channel records.
+The deploy creates local Stellar identities named `lom-*` (or `$LEASH_ID_PREFIX-*`) and gitignored secrets files, and it replaces `deployments/testnet.json` with your deployment. `data/` (or your `LEASH_DATA_DIR`) keeps Pepe's local channel records. `LEASH_ID_PREFIX=audit ./scripts/run.sh` names the identities `audit-deployer`, `audit-provider` and so on, so a second deployment does not reuse the first one's keys.
 
-The command below removes all of that without asking: `stellar keys rm` asks once per identity unless you pass `--force`. Do not run it on a machine whose `lom-*` identities hold keys you want to keep, for example the machine that runs the live demo. `lom-provider-2` only exists if the owner approved the second provider (`approve-provider.ts`); a missing identity is skipped quietly.
+The command below removes all of that without asking: `stellar keys rm` asks once per identity unless you pass `--force`. Run it with the same `XDG_CONFIG_HOME`, `LEASH_DATA_DIR` and `LEASH_ID_PREFIX` you deployed with (the same shell, or export them again first). The Stellar CLI keeps identities in `$XDG_CONFIG_HOME/stellar`, else `~/.config/stellar`, so without them the loop removes the default config's `lom-*` identities instead. Do not run it on a machine whose identities with that prefix hold keys you want to keep, for example the machine that runs the live demo. `lom-provider-2` only exists if the owner approved the second provider (`approve-provider.ts`); a missing identity is skipped quietly.
 
 ```bash
-for k in lom-deployer lom-submitter lom-provider lom-funder lom-owner-fees lom-merchant lom-provider-2; do stellar keys rm --force "$k" 2>/dev/null || true; done
+for k in deployer submitter provider funder owner-fees merchant provider-2; do stellar keys rm --force "${LEASH_ID_PREFIX:-lom}-$k" 2>/dev/null || true; done
 rm -f .env.testnet*
 git checkout deployments/testnet.json
-rm -rf data
+find "${LEASH_DATA_DIR:-data}" -maxdepth 1 \( -name pepe-channels.json -o -name 'provider-vouchers*.json' -o -name costs-payer.json -o -name 'prev-*' \) -exec rm -rf {} + 2>/dev/null; rmdir data 2>/dev/null; true
+find . -maxdepth 1 -name 'data.prev-*' -exec rm -rf {} +
 ```
 
-Each new deploy moves the older records to `data.prev-<timestamp>` (or to `prev-<timestamp>` inside `LEASH_DATA_DIR`); delete those too for a clean folder. Each line runs on its own, so it also works when pasted into zsh, which stops a line whose pattern matches no file.
+The `find` lines delete only the files this project writes, so a `LEASH_DATA_DIR` that holds other files keeps them. They also remove the older records each new deploy moves aside: `data.prev-<timestamp>`, or `prev-<timestamp>` inside `LEASH_DATA_DIR`. Each line runs on its own, so it also works when pasted into zsh, which stops a line whose pattern matches no file.
 
 ### Tests
 
