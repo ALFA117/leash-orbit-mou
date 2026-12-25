@@ -31,7 +31,7 @@ We attacked our own repository: the supply chain, secrets, tests, first run and 
 | Transactions in SUBMISSION.md | exist and succeeded | **Held.** All 10 linked transactions are successful, and the two fees of the headline run add up to 375,469 stroops | Horizon testnet, 2026-12-25 |
 | Dates, counts and video length in SUBMISSION.md | match git and the files | **Held.** 13 commits up to `3de1e6c`, then 11 TypeScript and 16 contract tests and 8 attacks. The video is 3:18. All 353 non-merge commits on main name the AI assistant | `git log`, `ffprobe docs/demo.mp4` |
 | The prompt-injection numbers in SUBMISSION.md | match the logs | **Broke, wording only.** 22 of 46 is right for the default prompt. The text does not say that, or that the plain prompt gave 11 of 20 | `docs/evidence/injection/README.md` |
-| Licences of what we publish | each notice travels with its code | **Broke.** The vendored contracts keep theirs. The site serves the `motion` library (MIT) as `/vendor/motion.js` with no notice | `scripts/build-site.mjs:27`, `node_modules/motion/LICENSE.md` |
+| Licences of what we publish | each notice travels with its code | **Broke.** The vendored contracts keep theirs. The site serves the `motion` library (MIT) as `/vendor/motion.js` with no notice | `scripts/build-site.mjs:24`, `node_modules/motion/LICENSE.md` |
 
 ## What these results do not show
 
