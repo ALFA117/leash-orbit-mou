@@ -93,9 +93,9 @@ On testnet (2026-12-23 UTC), with only the owner's file: `pnpm run owner freeze`
 
 1. `pnpm rescue` shows what it would do and sends nothing.
 2. `pnpm rescue --yes` does it and prints each transaction hash. If it stops halfway, run it again: it does only what is left.
-3. It reads the channels from Pepe's book (`pepe-channels.json` in `data/` or `LEASH_DATA_DIR`). A thief may have opened others: look for channel-guard's `channel_approved` events and add their ids, `pnpm rescue <C...> <C...> --yes`.
+3. It takes back the channels in Pepe's book (`pepe-channels.json` in `data/` or `LEASH_DATA_DIR`) and the ones in channel-guard's events, where a thief's channels show up too. The RPC keeps events for about 7 days. If a thief may have opened a channel before that, add its id: `pnpm rescue <C...> --yes`.
 
-After this Pepe cannot pay until you install a new agent rule with a new key. The money stays in Pepe's account, under the owner's key. A run on testnet, with a thief playing against it: [evidence/testing/rescue.md](evidence/testing/rescue.md).
+After this Pepe cannot pay until you install a new agent rule with a new key (`add_context_rule`, with channel-guard as its policy) and write its id and key in `deployments/<network>.json` (`agentRuleId`, `agentPublicKey`). `pnpm rescue` removes the rule named there, so keep it up to date. If the account has other rules, the command names them. The money stays in Pepe's account, under the owner's key. Two runs on testnet, with a thief playing against it: [evidence/testing/rescue.md](evidence/testing/rescue.md).
 
 **A second provider.** `pnpm approve-provider` creates a second testnet provider and has the **owner's** key add it to channel-guard (the owner's fee payer pays; see above). The demo page then shows a picker: Pepe can pay either one, and one daily budget covers both.
 
