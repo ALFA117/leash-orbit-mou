@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Networks, StrKey } from "@stellar/stellar-sdk";
 import { WebSocketServer } from "ws";
-import { Pepe, type SavedChannel } from "../src/agent/pepe.ts";
+import { CancelledError, maxProviderMessageBytes, Pepe, type SavedChannel } from "../src/agent/pepe.ts";
 import { CommitmentSigner, verifyVoucher } from "../src/lib/channel.ts";
 import type { Actors } from "../src/lib/actors.ts";
 import { fakeChain } from "./fake-chain.ts";
@@ -96,6 +96,104 @@ test("Pepe stops at its per-request cap even if the provider keeps streaming", a
   p.close();
   const last = p.got.filter((m) => m.type === "voucher").pop();
   assert.ok(last && BigInt(last.amount) <= 20_000n, "never signs above 2x the price of maxTokens");
+});
+
+test("Pepe refuses a second 'ready' in the same answer: the price it accepted is the price it pays", async () => {
+  const s = CommitmentSigner.random();
+  const p = provider((send) => {
+    send({ type: "ready", pricePerToken: "10", creditTokens: 32, model: "test", paid: "0" });
+    send({ type: "tokens", text: "x".repeat(50), tokens: 10, owed: "100" });
+    send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
+    send({ type: "tokens", text: "abcde", tokens: 1, owed: "11000" });
+    send({ type: "done", outputTokens: 11, owed: "11000" });
+  });
+  const c = saved(s);
+  const pepe = pepeWith(s);
+  await assert.rejects(pepe.ask(p.url, c, "hi", 100), /the provider sent a second ready/);
+  await new Promise((r) => setTimeout(r, 100));
+  p.close();
+  assert.deepEqual(p.got.filter((m) => m.type === "voucher").map((v) => v.amount), ["100"], "10 tokens at 10, nothing at the new price");
+  assert.equal(pepe.expectedPrice(c.provider), 10n, "the second price was not recorded");
+});
+
+test("Pepe refuses a price of 0, so a free 'ready' cannot open the way for a second one", async () => {
+  const s = CommitmentSigner.random();
+  const p = provider((send) => {
+    send({ type: "ready", pricePerToken: "0", creditTokens: 32, model: "test", paid: "0" });
+    send({ type: "tokens", text: "x".repeat(50), tokens: 10, owed: "0" });
+    send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
+    send({ type: "tokens", text: "abcde", tokens: 1, owed: "11000" });
+  });
+  await assert.rejects(pepeWith(s).ask(p.url, saved(s), "hi", 100), /invalid price/);
+  await new Promise((r) => setTimeout(r, 100));
+  p.close();
+  assert.equal(p.got.filter((m) => m.type === "voucher").length, 0);
+});
+
+test("after a cancel, Pepe pays nothing at a price it refused", async () => {
+  const s = CommitmentSigner.random();
+  for (const prices of [["2000"], ["0", "1000"]]) {
+    const cancel = new AbortController();
+    const p = provider((send) => {
+      cancel.abort(); // Pepe still reads what was on its way
+      for (const pricePerToken of prices) send({ type: "ready", pricePerToken, creditTokens: 32, model: "test", paid: "0" });
+      send({ type: "tokens", text: "abcde", tokens: 1, owed: "1000" });
+    });
+    await assert.rejects(pepeWith(s).ask(p.url, saved(s), "hi", 100, { signal: cancel.signal }), (e) => e instanceof CancelledError && e.partial.paid === 0n);
+    await new Promise((r) => setTimeout(r, 100));
+    p.close();
+    assert.equal(p.got.filter((m) => m.type === "voucher").length, 0, prices.join());
+  }
+});
+
+test("text Pepe refuses to pay for is never shown", async () => {
+  const s = CommitmentSigner.random();
+  for (const [text, owed, why] of [
+    ["x".repeat(105), "0", /per-request cap/], // 21 tokens, one above twice the maximum
+    ["hello", "900000", /refusing to pay/],
+  ] as const) {
+    const p = provider((send) => {
+      send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
+      send({ type: "tokens", text: "first", tokens: 1, owed: "1000" });
+      send({ type: "tokens", text, tokens: 1, owed });
+    });
+    const shown: string[] = [];
+    await assert.rejects(pepeWith(s).ask(p.url, saved(s), "hi", 10, { onText: (t) => shown.push(t) }), why);
+    p.close();
+    assert.deepEqual(shown, ["first"]);
+  }
+});
+
+test("a message too large to be an honest answer is refused by its size, before Pepe reads it", async () => {
+  const s = CommitmentSigner.random();
+  const p = provider((send) => {
+    send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "test", paid: "0" });
+    send({ type: "tokens", text: "z".repeat(4 * 1024 * 1024), tokens: 1, owed: "0" });
+  });
+  let shown = 0;
+  await assert.rejects(pepeWith(s).ask(p.url, saved(s), "hi", 10, { onText: (t) => (shown += t.length) }), /the provider sent a message above 66136 bytes/);
+  await new Promise((r) => setTimeout(r, 100));
+  p.close();
+  assert.equal(shown, 0);
+  assert.equal(p.got.filter((m) => m.type === "voucher").length, 0);
+});
+
+test("an honest answer always fits: the most Pepe pays for, in one message, with every character escaped", async () => {
+  const s = CommitmentSigner.random();
+  // 300 tokens asked, 600 delivered: exactly Pepe's per-request cap. JSON writes U+0001 as 6 bytes.
+  const text = "\u0001".repeat(3_000);
+  const p = provider((send) => {
+    send({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "m".repeat(500), paid: "0" });
+    send({ type: "tokens", text, tokens: 600, owed: "600000" });
+    send({ type: "done", outputTokens: 600, owed: "600000" });
+  });
+  const r = await pepeWith(s).ask(p.url, saved(s), "hi", 300);
+  p.close();
+  assert.equal(r.text, text);
+  assert.equal(r.paid, 600_000n);
+  assert.ok(JSON.stringify(text).length > 18_000);
+  // `ws` keeps the limit in 32 bits, where a huge MAX_TOKENS would wrap around to "no limit".
+  assert.equal(maxProviderMessageBytes(Number.MAX_SAFE_INTEGER), 100 * 1024 * 1024);
 });
 
 test("Pepe fails instead of waiting forever when the provider hangs up", async () => {

@@ -12,7 +12,7 @@ import { dataDir } from "../lib/config.ts";
 import type { AgentActors } from "../lib/actors.ts";
 import { channelAddress, closeStart, openChannel, readChannel, refund, topUp, type ChannelState } from "../lib/channel.ts";
 import { SorobanError } from "../lib/soroban.ts";
-import { estimateTokens } from "../lib/llm.ts";
+import { CHARS_PER_TOKEN, estimateTokens } from "../lib/llm.ts";
 import { inputTokens } from "../lib/price.ts";
 import { parseProviderMsg, send, type Finish, type Prompt, type ProviderMsg, LIST_PRICE } from "../lib/protocol.ts";
 import { ChannelBook, type SavedChannel } from "./book.ts";
@@ -63,6 +63,15 @@ export interface ReclaimResult {
 export const PENDING_MS = 180_000;
 /** The wait Pepe asks for when it opens a channel (ledgers). */
 const REFUND_WAIT = 12;
+
+/**
+ * The largest message Pepe takes from a provider. One "tokens" message may carry a whole answer, so this
+ * is twice the maximum answer (like the per-request cap) with every character escaped as \uXXXX (6 bytes),
+ * plus 64 KiB for the other fields. Never above the 100 MiB that `ws` allows by default.
+ */
+export function maxProviderMessageBytes(maxTokens: number): number {
+  return Math.min(64 * 1024 + 2 * maxTokens * CHARS_PER_TOKEN * 6, 100 * 1024 * 1024);
+}
 
 const notFound = (e: unknown) => (e as { code?: number }).code === 404;
 const usdc = (n: bigint) => Number(n) / 1e7;
@@ -369,7 +378,9 @@ export class Pepe {
     const idleMs = ev.idleMs ?? (Number(process.env.LEASH_IDLE_MS) || 30_000);
     // Twice maxTokens at the accepted price: Pepe counts tokens from the text, which can run above the model's count.
     const capPerRequest = 2n * BigInt(maxTokens) * this.maxPricePerToken;
+    // 0 until the provider's one "ready" is accepted. Pepe refuses a price of 0, so an accepted one is never 0.
     let price = 0n;
+    let gotReady = false;
     // What the prompt costs, once the provider's "ready" is accepted. Pepe counts the prompt's tokens itself.
     const promptTokens = inputTokens(prompt);
     let inputCost = 0n;
@@ -383,8 +394,10 @@ export class Pepe {
     let model = "";
     const partial = (): AskResult => ({ text, tokens: received, vouchers, paid: signed - start, model, finish: "stop" });
 
+    const maxPayload = maxProviderMessageBytes(maxTokens);
+
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(url);
+      const ws = new WebSocket(url, { maxPayload });
       let ended: string | undefined;
       let cancelled = false;
       let idle: NodeJS.Timeout | undefined;
@@ -395,7 +408,10 @@ export class Pepe {
         else reject(ended !== undefined ? new Error(ended) : (e ?? new Error("the provider hung up before finishing")));
       };
       // Both handlers come first: every path below may close the socket, even before it is open.
-      ws.on("error", (e) => fail(e));
+      ws.on("error", (e: Error & { code?: string }) => {
+        if (e.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH") return stop(`the provider sent a message above ${maxPayload} bytes`);
+        fail(e);
+      });
       // Without this, a provider that hangs up would leave Pepe waiting forever. No effect after "done".
       ws.on("close", () => fail());
       const stop = (reason: string) => {
@@ -442,11 +458,14 @@ export class Pepe {
       });
       const onMessage = (msg: ProviderMsg) => {
         switch (msg.type) {
-          case "ready":
-            price = BigInt(msg.pricePerToken);
+          case "ready": {
+            // One price per answer: a second "ready" would change what the tokens already received cost.
+            if (gotReady) return stop("the provider sent a second ready");
+            gotReady = true;
+            const asked = BigInt(msg.pricePerToken);
             model = msg.model;
-            if (price <= 0n) return stop("the provider sent an invalid price");
-            if (price > this.maxPricePerToken) return stop(`the provider asks ${price} per token, more than the ${this.maxPricePerToken} Pepe accepts`);
+            if (asked <= 0n) return stop("the provider sent an invalid price");
+            if (asked > this.maxPricePerToken) return stop(`the provider asks ${asked} per token, more than the ${this.maxPricePerToken} Pepe accepts`);
             if (BigInt(msg.paid) !== start) return stop(`the provider says ${msg.paid} is paid, but Pepe signed ${start}`);
             if (msg.inputPricePerToken !== undefined && msg.inputTokens !== undefined) {
               const inputPrice = BigInt(msg.inputPricePerToken);
@@ -456,25 +475,29 @@ export class Pepe {
               if (msg.inputTokens > promptTokens) return stop(`the provider counts ${msg.inputTokens} input tokens, but the prompt has ${promptTokens}`);
               inputCost = BigInt(msg.inputTokens) * inputPrice;
             }
+            // Set only now: after a cancel Pepe still reads messages, and must not pay a price it refused.
+            price = asked;
             this.quoted.set(c.provider, price);
             this.quotedInput.set(c.provider, msg.inputPricePerToken === undefined ? 0n : BigInt(msg.inputPricePerToken));
             return;
+          }
           case "tokens": {
             // Pepe counts the tokens itself from the text it actually received.
             if (price === 0n) return stop("tokens before a price");
-            text += msg.text;
-            const tokens = estimateTokens(text) - received;
-            received += tokens;
-            if (msg.text) ev.onText?.(msg.text);
+            const tokens = estimateTokens(text + msg.text) - received;
             // The prompt's price, once accepted on "ready", is part of every amount. A provider that
             // charges for it asks first with a "tokens" message with no text, before the model runs.
-            const amount = start + inputCost + BigInt(received) * price;
+            const amount = start + inputCost + BigInt(received + tokens) * price;
             if (BigInt(msg.owed) > amount) {
               return stop(`provider claims ${msg.owed} but only ${amount} was delivered; refusing to pay`);
             }
             if (amount - start > capPerRequest + inputCost) {
               return stop("per-request cap reached");
             }
+            // Only text Pepe agrees to pay for is kept and shown.
+            text += msg.text;
+            received += tokens;
+            if (msg.text) ev.onText?.(msg.text);
             if (amount === signed) return; // a few letters more, but not yet another token
             const t0 = performance.now();
             const v = signer.sign(c.channel, amount, passphrase);
