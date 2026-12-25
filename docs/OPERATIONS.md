@@ -22,7 +22,7 @@ The long version of the README's [Run it](../README.md#run-it) section: every st
 
 ### Clean up afterwards
 
-The deploy creates local Stellar identities named `lom-*` (or `$LEASH_ID_PREFIX-*`) and gitignored secrets files, and it replaces `deployments/testnet.json` with your deployment. `data/` (or your `LEASH_DATA_DIR`) keeps Pepe's local channel records. `LEASH_ID_PREFIX=audit ./scripts/run.sh` names the identities `audit-deployer`, `audit-provider` and so on, so a second deployment does not reuse the first one's keys.
+The deploy creates local Stellar identities named `lom-*` (or `$LEASH_ID_PREFIX-*`) and gitignored secrets files, and it replaces `deployments/testnet.json` with your deployment. `data/` (or your `LEASH_DATA_DIR`) keeps Pepe's local channel records. On a first run, `LEASH_ID_PREFIX=audit ./scripts/run.sh` names the identities `audit-deployer`, `audit-provider` and so on. The prefix only keeps the Stellar identities apart. One checkout holds one deployment: `run.sh` deploys only when `.env.testnet` is missing (with keys present it says the prefix has no effect), and a deploy writes `.env.testnet*` and `deployments/testnet.json`. For a second deployment, use a second clone with its own prefix; it can share the same `XDG_CONFIG_HOME`. If you run `scripts/deploy-testnet.sh` by hand in a checkout that already has keys, it first renames the old secrets files to `.env.testnet*.prev-<timestamp>`, so the earlier owner key is kept.
 
 The command below removes all of that without asking: `stellar keys rm` asks once per identity unless you pass `--force`. Run it with the same `XDG_CONFIG_HOME`, `LEASH_DATA_DIR` and `LEASH_ID_PREFIX` you deployed with (the same shell, or export them again first). The Stellar CLI keeps identities in `$XDG_CONFIG_HOME/stellar`, else `~/.config/stellar`, so without them the loop removes the default config's `lom-*` identities instead. Do not run it on a machine whose identities with that prefix hold keys you want to keep, for example the machine that runs the live demo. `lom-provider-2` only exists if the owner approved the second provider (`approve-provider.ts`); a missing identity is skipped quietly.
 
@@ -30,11 +30,11 @@ The command below removes all of that without asking: `stellar keys rm` asks onc
 for k in deployer submitter provider funder owner-fees merchant provider-2; do stellar keys rm --force "${LEASH_ID_PREFIX:-lom}-$k" 2>/dev/null || true; done
 rm -f .env.testnet*
 git checkout deployments/testnet.json
-find "${LEASH_DATA_DIR:-data}" -maxdepth 1 \( -name pepe-channels.json -o -name 'provider-vouchers*.json' -o -name costs-payer.json -o -name 'prev-*' \) -exec rm -rf {} + 2>/dev/null; rmdir data 2>/dev/null; true
-find . -maxdepth 1 -name 'data.prev-*' -exec rm -rf {} +
+if [ -z "${LEASH_DATA_DIR:-}" ]; then rm -rf data; elif [ -d "$LEASH_DATA_DIR" ]; then find "$LEASH_DATA_DIR" -maxdepth 1 \( -name 'pepe-channels.json*' -o -name 'provider-vouchers*.json*' -o -name 'costs-payer.json*' -o -name 'prev-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9]*' \) -exec rm -rf {} +; fi
+find . -maxdepth 1 -name 'data.prev-[0-9]*' -exec rm -rf {} +
 ```
 
-The `find` lines delete only the files this project writes, so a `LEASH_DATA_DIR` that holds other files keeps them. They also remove the older records each new deploy moves aside: `data.prev-<timestamp>`, or `prev-<timestamp>` inside `LEASH_DATA_DIR`. Each line runs on its own, so it also works when pasted into zsh, which stops a line whose pattern matches no file.
+`rm -f .env.testnet*` also removes the `.env.testnet*.prev-<timestamp>` copies a repeated deploy keeps. The default `data/` folder holds only this project's files, so it goes whole. In a `LEASH_DATA_DIR` of your own, only the files this project writes go, with their `.lock` and `.tmp` siblings, and the `prev-<timestamp>` folders each deploy moves old records into; other files stay. The last line removes the `data.prev-<timestamp>` folders a deploy leaves next to `data/`. Each line runs on its own, so it also works when pasted into zsh.
 
 ### Tests
 
