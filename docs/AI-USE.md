@@ -1,6 +1,6 @@
 # How AI was used to build Leash Orbit Mou
 
-Leash Orbit Mou was built by one person with heavy help from an AI coding assistant. We say it plainly because anyone can see it in the history: every non-merge commit carries the line `Co-Authored-By: Claude`, the assistant from Anthropic, used through Claude Code. Up to commit `fbada33` (24 December 2026) that is 260 of 277 commits; the other 17 are merge commits, which carry no trailer. New commits keep that line. Every commit is authored by Edgar's GitHub account (ALFA117).
+Leash Orbit Mou was built by one person with heavy help from an AI coding assistant. We say it plainly because anyone can see it in the history: every non-merge commit carries the line `Co-Authored-By: Claude`, the assistant from Anthropic, used through Claude Code. Up to commit `ba0e8e7` (24 December 2026) there are 316 commits: all 296 non-merge commits carry that line, and 2 of the 20 merge commits carry it too (`06396c9`, `8c844b1`). Check it with `git log --no-merges --format=%B | grep -c 'Co-Authored-By: Claude'`. New commits keep that line. Every commit is authored by Edgar's GitHub account (ALFA117).
 
 Two different things use AI here, and they are not the same:
 
@@ -17,7 +17,7 @@ Two different things use AI here, and they are not the same:
 | Area | What the AI produced | What Edgar (the author) did |
 |---|---|---|
 | Soroban contracts (`contracts/channel-guard`, the account constructor) | Most of the Rust code and its tests | Defined the rules, chose to reuse the OpenZeppelin smart account and the one-way channel, reviewed each rule against the attacks |
-| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 285 TypeScript tests | Set the scope, had every flow run on testnet from his own machine and accounts, decided what ships |
+| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 286 TypeScript tests | Set the scope, had every flow run on testnet from his own machine and accounts, decided what ships |
 | Security review | Adversarial reviews of the policy and the client; the holes in [the README](../README.md#the-hole-we-found-in-our-own-policy) were found during the build | Decided each fix and had the attacks run again on testnet after each change (8 at first, 11 now) |
 | Docs (README, SUBMISSION, CHANGELOG, this file) | First drafts | Decides what is published; every number comes from a run on testnet |
 | Design (landing, demo page, logo, icons) | Three directions drawn side by side, then the chosen one built | Picked the direction (black and yellow, planet and orbit) and rejected earlier versions that were hard to read |

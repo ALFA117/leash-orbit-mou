@@ -4,9 +4,15 @@ The current deployment is v6. Its contract IDs and key transactions are in the [
 
 The [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) was recorded on v5. Everything recorded on v1 to v5 below stays valid history: those contracts are still on testnet.
 
-## Built during the submission period
+<a id="built-during-the-submission-period"></a>
 
-channel-guard v1 was written on 13 December, the day before the period opened: address prediction, approved providers, the daily budget, money only into channels (errors #4102 and #4110) and a cap on the refund wait (#4108), with 16 contract tests and 11 TypeScript tests ([the 13 December commits](https://github.com/ALFA117/leash-orbit-mou/commits/3de1e6c), ending at `3de1e6c`). Everything below was built from 14 December ([compare](https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main)). Dates are Mexico City time.
+## Before and during the submission period
+
+The period opened on 14 December 2026, 10:00 (UTC-6). Git records when code was committed, not when it was written. Dates are Mexico City time.
+
+**Before the period (13 December, 13 commits ending at [`3de1e6c`](https://github.com/ALFA117/leash-orbit-mou/commits/3de1e6c)).** channel-guard v1: address prediction, approved providers, the daily budget, money only into channels (errors #4102 and #4110) and a cap on the refund wait (#4108), with 16 contract tests, deployed on testnet at 22:42 ([`CDZX7PFI…`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD)). The TypeScript client; the provider and Pepe paying per token with vouchers and the 32-token credit window (the provider then called a paid model API); 8 attacks; the demo page; the first landing on Vercel; a TypeScript suite of 11 tests. Pay per token is this pre-period mechanism, extended in the period.
+
+**In the period.** Everything below was built from 14 December ([compare](https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main)).
 
 | New in the period | When | Where |
 |---|---|---|
@@ -22,8 +28,11 @@ channel-guard v1 was written on 13 December, the day before the period opened: a
 | Provider and Pepe rewritten to survive a hostile peer | 14 to 21 Dec | `src/provider`, `src/agent` |
 | An OpenAI-style API, so existing apps can pay per token by changing one line | 16 Dec | `src/gateway`, `examples/` |
 | CI, a guide to reuse the policy, the video and the recorded proof | 14 to 22 Dec | `.github`, `docs/` |
+| An open local model (Qwen2.5-1.5B with llama.cpp) instead of the paid model API of 13 December | 14 Dec | `src/lib/llm.ts` |
+| Three new attacks (6 on v5, 7 and 8 on v6; 8 to 11 in all), a control payment, the public try box and its real capped send (live on the hosted site since 2026-12-24 21:20 UTC, first send [`7d4a535e…`](https://stellar.expert/explorer/testnet/tx/7d4a535e07a1e645d50fe7f3cb4209ac40176d72ef7c4700953f4b16a1c70764)) | 18 to 24 Dec | `src/demo/attacks.ts`, `src/live` |
+| The no-Rust deploy (`--wasm-hash`), the fresh-deploy workflow and the prompt-injection test | 19 to 24 Dec | `scripts/deploy-testnet.sh`, `.github/workflows`, `src/demo/injection.ts` |
 
-In numbers: channel-guard went from v1 to v6 and from 16 to 87 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 230. [CHANGELOG.md](../CHANGELOG.md) has the details and the commits.
+In numbers: channel-guard went from v1 to v6 and from 16 to 87 contract tests; pepe-account gained 6 tests of its own; the TypeScript tests went from 11 to 286 TypeScript tests; the attacks went from 8 to 11. [CHANGELOG.md](../CHANGELOG.md) has the details and the commits.
 
 ## Versions
 

@@ -2,13 +2,17 @@
 
 Copy each block into the matching field on DoraHacks. Everything here runs on Stellar **testnet**.
 
+**Three names, three roles.** **channel-guard** is the product: a Soroban policy for OpenZeppelin smart accounts. **Pepe** is our demo AI agent that pays through it. **Leash Orbit Mou** is the project. One leash covers both ways Pepe pays: deposits into payment channels (pay per token) and direct x402 payments to approved merchants, inside one daily budget. Pepe has two keys: the **agent key** signs its transactions, and a separate **voucher key**, pinned on-chain by the owner, signs the per-token vouchers. A thief with the agent key alone can pay approved merchants (at most 0.1 USDC each) or lock Pepe's money in channels to approved providers, inside the budget, or use up the day's budget with a hidden open that moves no money (a known v6 gap, see below). They cannot pay anyone else, spend the channel money, change the rules or lift a freeze.
+
+**What it is meant to be.** channel-guard is an open, MIT-licensed public-good primitive, meant to be proposed upstream as an OpenZeppelin stellar-accounts policy. A business could sit on top, such as a hosted gateway or managed keepers with a fee per channel; that is an idea, not a product.
+
 ## Judge review in 60 seconds
 
-1. **Try to break it, live:** [leash-orbit-mou.vercel.app/#try](https://leash-orbit-mou.vercel.app/#try). Tap "Channel to a stranger". channel-guard answers on testnet in about a second: Blocked, `#4104 ProviderNotApproved`. Nothing is sent.
+1. **Try to break it, live:** [leash-orbit-mou.vercel.app/#try](https://leash-orbit-mou.vercel.app/#try). Tap "Channel to a stranger": channel-guard answers on testnet in about a second, Blocked, `#4104 ProviderNotApproved`. Tap "Approved merchant, 0.01 USDC" and you can send it for real.
 2. **The contract, channel-guard v6:** [`CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X`](https://stellar.expert/explorer/testnet/contract/CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X) (testnet).
 3. **x402 settled through the leash:** the public x402.org facilitator settled 0.01 USDC from Pepe's leashed account to the approved merchant: [`709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e).
 4. **Named and proven in the Stellar Registry:** `unverified/channel-guard` 0.6.0, wasm hash `34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f`, the same as the deployed guard ([how to check](https://github.com/ALFA117/leash-orbit-mou#proof-on-v6)). Publish tx [`9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392`](https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392).
-5. **Pay per token, the v6 headline run (2026-12-24 UTC):** two Qwen answers, 308 tokens, 231 off-chain vouchers, 2 transactions. Cash-out [`7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020`](https://stellar.expert/explorer/testnet/tx/7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020); open [`c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c`](https://stellar.expert/explorer/testnet/tx/c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c).
+5. **Pay per token, the v6 headline run (2026-12-24 UTC):** two Qwen answers, 308 tokens, 231 off-chain vouchers, 2 transactions. Cash-out [`7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020`](https://stellar.expert/explorer/testnet/tx/7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020); open [`c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c`](https://stellar.expert/explorer/testnet/tx/c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c). Fees for both: 375,469 stroops (0.0375469 XLM, about $0.0044 at $0.1173 per XLM, CoinGecko, 2026-12-24).
 6. **Video (3:18, narrated):** [leash-orbit-mou.vercel.app/demo.mp4](https://leash-orbit-mou.vercel.app/demo.mp4). Recorded on v5 (9 attacks); v6 adds merchant payments (point 3) and two attacks.
 
 ## Name
@@ -21,7 +25,7 @@ Your AI agent pays per token. You set the limit, on-chain.
 
 ## Short description
 
-An AI agent that pays for each word (token) of an AI answer through Stellar payment channels, from a smart account whose on-chain rules it cannot break, even with a stolen key. Our Soroban policy, channel-guard, approves deposits into payment channels that do not exist yet, and 11 of 11 attacks we ran with real keys on testnet were stopped.
+channel-guard is a Soroban policy that puts an AI agent's smart account on a leash it cannot break, even with a stolen key. One budget covers both ways the agent pays: per-token payment channels and direct x402 payments to approved merchants. In the period we found and closed a hole where hidden signed calls left approvals for later (`assert_settled`), added a real freeze with a pinned voucher key, and made merchant payments quiet enough for x402.org to settle. 11 of 11 attacks with real keys on testnet were stopped. Pepe, our demo agent, pays for each token of an AI answer through it.
 
 ## Vision
 
@@ -33,9 +37,9 @@ stellar, soroban, ai-agents, payments, x402, mpp, smart-accounts
 
 ## Organizer ideas it covers
 
-- **Agent wallet with real limits.** Pepe pays from an OpenZeppelin smart account with channel-guard: approved providers and merchants, one daily budget, a cap per provider, a freeze and a pinned payment key. Proof: [the try box](https://leash-orbit-mou.vercel.app/#try), [11 of 11 attacks stopped](https://github.com/ALFA117/leash-orbit-mou#attacks-11-of-11-stopped) ([`web/proof.json`](https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json)), and a [clean-runner deploy that blocks all 11](https://github.com/ALFA117/leash-orbit-mou/actions/runs/51669048046). Prompt injection: the local Qwen2.5-1.5B obeyed hidden pay orders on injected pages, and channel-guard refused every call ([README](https://github.com/ALFA117/leash-orbit-mou#prompt-injection-on-testnet), [logs](https://github.com/ALFA117/leash-orbit-mou/tree/main/docs/evidence/injection)).
-- **Pay per token.** One channel, signed vouchers off-chain, one cash-out. Proof: [`7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020`](https://stellar.expert/explorer/testnet/tx/7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020) (308 tokens, 231 vouchers, 2 transactions).
-- **Name it and prove it.** channel-guard is published in the Stellar Registry as `unverified/channel-guard` 0.6.0, and its hash matches the deployed contract and a reproducible build. Proof: [publish tx `9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392`](https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392) and [the build check](https://github.com/ALFA117/leash-orbit-mou#proof-on-v6).
+- **Agent wallet with real limits.** The base is from 13 December, before the period: approved providers, one daily budget, money only into channels, a cap on the refund wait, 8 attacks. In the period: a cap per provider, the freeze and the pinned voucher key, approved merchants with a cap per payment, `assert_settled`, 3 new attacks, the public try box and a prompt-injection test (the local Qwen2.5-1.5B obeyed hidden pay orders, and channel-guard refused every call: [README](https://github.com/ALFA117/leash-orbit-mou#prompt-injection-on-testnet), [logs](https://github.com/ALFA117/leash-orbit-mou/tree/main/docs/evidence/injection)). Proof: [11 of 11 attacks stopped](https://github.com/ALFA117/leash-orbit-mou#attacks-11-of-11-stopped) and a [clean-runner deploy that blocks all 11](https://github.com/ALFA117/leash-orbit-mou/actions/runs/51669048046).
+- **Pay per token.** The mechanism is from 13 December: one channel, signed vouchers off-chain, one cash-out. In the period: an open local model instead of a paid API, a refund when the provider vanishes, the OpenAI-style gateway, hostile-peer hardening, vouchers proven byte for byte with the MPP SDK, and the v6 run: [`7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020`](https://stellar.expert/explorer/testnet/tx/7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020) (308 tokens, 231 vouchers, 2 transactions).
+- **Name it and prove it** (all in the period). channel-guard is published in the Stellar Registry as `unverified/channel-guard` 0.6.0, and its hash matches the deployed contract and a reproducible build that CI checks. Proof: [publish tx `9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392`](https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392) and [the build check](https://github.com/ALFA117/leash-orbit-mou#proof-on-v6).
 
 ## Links and images
 
@@ -48,42 +52,45 @@ stellar, soroban, ai-agents, payments, x402, mpp, smart-accounts
 
 ## Description
 
-**The problem.** Paying on-chain for every token costs more than the answer. An agent with a wallet can be prompt-injected, and then whoever controls it controls the money. Wallet rules today cap the amount or allow known addresses, but a payment channel is a new address every time, so they do not cover channels.
+**The problem.** Paying on-chain for every token costs more than the answer. An agent with a wallet can be prompt-injected, and then whoever controls it controls the money. The [OECD AI Incidents Monitor](https://oecd.ai/en/incidents/2026-05-04-4a73) lists an incident reported on 4 May 2026: a Morse-code prompt sent on X tricked the AI agents Grok and Bankrbot into transferring 3 billion DRB tokens, worth about $150,000 to $200,000 (OECD summary), from a verified wallet on Base. Wallet rules today cap the amount or allow known addresses, but a payment channel is a new address every time.
 
-**What we built.** Pepe is an AI agent that buys tokens from an LLM provider and pays for them as they stream in. It locks USDC once in a one-way payment channel, signs a voucher for each batch of tokens off-chain (about 1 ms), and the provider cashes the last voucher once. Pepe pays from an OpenZeppelin smart account. Our policy, channel-guard, runs inside its signature check. Even with Pepe's key, an attacker can only fund channels to providers the owner approved, or pay approved merchants up to a cap, all inside one daily budget. Only the owner can change the rules or freeze Pepe.
+**What we built.** Pepe buys tokens from an LLM provider and pays as they stream in. It locks USDC once in a one-way payment channel, signs a voucher for each batch of tokens off-chain (about 1 ms), and the provider cashes the last voucher once. Pepe can also pay an approved merchant directly over x402. Pepe pays from an OpenZeppelin smart account, and channel-guard runs inside its signature check. Only the owner can change the rules or freeze Pepe.
 
-**What already exists.** OpenZeppelin's spending_limit caps the amount only. Its recipient_guard (#1008, in the v0.9.0-rc.1 pre-release of 4 December 2026, not in a stable release yet) allows transfers to addresses known in advance. Every payment channel is a new address, so channel-guard predicts the address the channel factory will deploy. As far as we know, it is the first policy that guards channels that do not exist yet.
+**What is new.** A policy is asked about every call in a signed tree, even calls that never run. On our own v3 we used that to move 0.3 USDC past a freeze; since v6 the account calls the guard's `assert_settled`, so a tree that leaves an approval unused fails whole. A merchant payment through the guard emits no extra event and extends no TTL, so the public x402.org facilitator settles it. All of this builds on channel-guard v1 (13 December): it predicts the address the channel factory will deploy, so it can approve a deposit into a channel that does not exist yet. OpenZeppelin's spending_limit caps the amount only, and its recipient_guard (#1008, v0.9.0-rc.1 pre-release of 4 December 2026) allows addresses known in advance. As far as we know, no other policy guards channels that do not exist yet.
 
-**Who it is for.** People who run agents that buy inference, data or API calls; providers that sell by usage; Stellar developers, because channel-guard works with any OpenZeppelin smart account ([guide](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/USE-CHANNEL-GUARD.md)). No paying customers yet.
+**Who it is for.** Teams that ship agent frameworks and wallets and fear prompt-injection drains; inference providers that want to be paid per token; any OpenZeppelin smart account, through the [guide](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/USE-CHANNEL-GUARD.md). Full protection against hidden calls needs the account to call `assert_settled` (about 5 lines, guide section 2); pepe-account v6 does. No paying customers yet.
 
 **Works with existing apps.** `pnpm gateway` is an OpenAI-style API: an app using the OpenAI SDK changes its base URL and Pepe pays per token. If the leash refuses, the app gets HTTP 402 with the reason.
 
 ## How it works
 
 1. **The owner sets the rules** on channel-guard: approved providers and merchants, a daily budget, the longest refund wait and the key that signs vouchers.
-2. **Lock once (1 transaction).** channel-guard predicts the address the channel factory will deploy, during the signature check, and lets exactly one USDC deposit go there.
+2. **Lock once (1 transaction).** channel-guard predicts the channel's address during the signature check and lets exactly one USDC deposit go there.
 3. **Pay while it reads (0 transactions).** Pepe signs a voucher for what has arrived. The provider stops after 32 unpaid tokens.
 4. **Cash once (1 transaction).** The provider cashes the last voucher; the rest goes back to Pepe. If the provider vanishes, Pepe closes alone and takes the money back after 12 ledgers.
-
-Why it is hard: the rules must approve an address that does not exist yet; a smart account asks its policy about signed calls that never run; and x402 facilitators refuse a payment that emits any extra event. Details: [README, Why this is hard](https://github.com/ALFA117/leash-orbit-mou#why-this-is-hard).
 
 **Stack.** Soroban (Rust, soroban-sdk 28), OpenZeppelin stellar-accounts 0.8, stellar-experimental one-way channels, TypeScript with stellar-sdk 17, Node, WebSocket, and Qwen2.5-1.5B running locally with llama.cpp (labeled mock text when no model is running).
 
 ## What is new in the period
 
-channel-guard v1 (address prediction, approved providers, daily budget, money only into channels, a cap on the refund wait) was written on 13 December, the day before the period opened. Please judge v2 to v6: [every change since `3de1e6c`](https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main). Dates are Mexico City time; [CHANGELOG.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/CHANGELOG.md) has each one.
+The period opened on 14 December, 10:00 (UTC-6). Judge the second list: [every change since `3de1e6c`](https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main). Dates are Mexico City time; [CHANGELOG.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/CHANGELOG.md) has each commit. Git records when code was committed, not when it was written.
 
-- **The hidden-call hole, found and closed (14 Dec).** On our own v3 we hid a deposit approval in a signed call and moved 0.3 USDC past a freeze ([`87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15`](https://stellar.expert/explorer/testnet/tx/87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15)). v4 refuses it with `#4110`. This class of bug is known (the [Perch docs](https://github.com/stellar-registry/perch/blob/main/docs/DEFERRED.md) describe it); the exploit and the fix are ours.
-- **A real freeze and a pinned voucher key** (v5, 18 Dec, `#4114`, `#4115`).
-- **`assert_settled` in pepe-account v6** (19 Dec): a signed tree that leaves a deposit approval unused fails whole.
-- **Direct payments to approved merchants** (19 to 21 Dec, `#4116`, `#4117`), silent enough for the public x402.org facilitator to settle one.
-- **The Stellar Registry entry** (21 Dec), **Smart Account Kit and MPP SDK runs** (19 to 22 Dec), **the owner CLI** (22 Dec).
-- Earlier in the period: a cap per provider (v2), no new money for removed providers (v3), a second provider, the OpenAI-style API, hostile-peer hardening, CI and the video.
-- In numbers: channel-guard tests from 16 to 87, TypeScript tests from 11 to 285.
+**Before the period (13 December, 13 commits ending at [`3de1e6c`](https://github.com/ALFA117/leash-orbit-mou/commits/3de1e6c)):** channel-guard v1 with address prediction, approved providers, the daily budget, money only into channels and a cap on the refund wait (16 contract tests), deployed on testnet at 22:42 ([`CDZX7PFI…`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD)); the TypeScript client; the provider and Pepe paying per token with vouchers (the provider then called a paid model API); 8 attacks; the demo page; the first landing; a TypeScript suite of 11 tests.
+
+**In the period (14 to 29 December):**
+
+- **14 Dec: the hidden-call hole, found and closed.** On our own v3 we hid a deposit approval in a signed call and moved 0.3 USDC past a freeze ([`87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15`](https://stellar.expert/explorer/testnet/tx/87f84b9d8bad220f5efb2cfd9d7492add5d32e0a15791da4d1ea7446b6bcde15)); v4 refuses it with `#4110`. The bug class is known ([Perch docs](https://github.com/stellar-registry/perch/blob/main/docs/DEFERRED.md)); the exploit and the fix are ours. Same day: a cap per provider (v2), no new money for removed providers (v3), an open local model, Pepe's refund when the provider vanishes, hostile-peer hardening, CI.
+- **16 Dec:** the OpenAI-style gateway.
+- **18 Dec:** v5, a real freeze (`#4114`) and a pinned voucher key (`#4115`, attack 6); public Pepe and the try box.
+- **19 Dec:** [`assert_settled` in pepe-account v6](https://github.com/ALFA117/leash-orbit-mou/commit/d9519d4); the official MPP SDK closes channels Pepe opened through the guard.
+- **19 to 21 Dec:** direct payments to approved merchants (`#4116`, `#4117`), silent enough for x402.org to settle [`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e); v6 on testnet and the Registry entry (21 Dec); Smart Account Kit runs (21 and 22 Dec).
+- **22 Dec:** the [owner CLI](https://github.com/ALFA117/leash-orbit-mou/commit/4d65bff); attacks 7 and 8 and a control payment.
+- **24 Dec:** the [no-Rust deploy](https://github.com/ALFA117/leash-orbit-mou/commit/5fcaae4) and a [fresh-deploy run](https://github.com/ALFA117/leash-orbit-mou/actions/runs/51669048046) on a clean runner; the [prompt-injection test](https://github.com/ALFA117/leash-orbit-mou/commit/e8d8e94); the try box's real capped send; the v6 headline run.
+- In numbers: channel-guard tests from 16 to 87, the TypeScript tests from 11 to 286 TypeScript tests, attacks from 8 to 11.
 
 ## Proof
 
-**Try it in your browser.** On the landing, [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): a second smart account on the same channel-guard, whose agent key is public on purpose and holds 1,000 testnet USDC. Pick a receiver and an amount, and channel-guard answers on testnet in about a second. Nothing is sent, except one case you choose to send for real: up to 0.01 USDC to the approved merchant, capped at 0.25 USDC a day, with its transaction hash. That real send was tested on testnet from a local run of the same function (two hashes in [docs/OPERATIONS.md](docs/OPERATIONS.md#the-attacks-and-the-try-it-box-in-full)); the hosted site gets it with its next deploy, and `pnpm smoke` checks whether it offers it.
+**Try it in your browser.** On the landing, [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) asks public Pepe, a second smart account on the same channel-guard whose agent key is public on purpose (budget 0.5 USDC a day). channel-guard answers on testnet in about a second. Nothing is sent, except one case you choose to send for real: up to 0.01 USDC to the approved merchant, capped at 0.25 USDC a day. Live on the hosted site since 2026-12-24 21:20 UTC; first hosted send [`7d4a535e07a1e645d50fe7f3cb4209ac40176d72ef7c4700953f4b16a1c70764`](https://stellar.expert/explorer/testnet/tx/7d4a535e07a1e645d50fe7f3cb4209ac40176d72ef7c4700953f4b16a1c70764).
 
 All on Stellar testnet. `pnpm verify-live` checks every transaction and contract below on GitHub Actions, on every push to main and on an hourly schedule (GitHub runs it every few hours).
 
@@ -93,15 +100,14 @@ All on Stellar testnet. `pnpm verify-live` checks every transaction and contract
 - **x402:** [`709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e). The same payment to a provider is refused with `#4116`, and 0.2 USDC with `#4117`.
 - **MPP:** the official MPP SDK ([unreleased commit `59a6c8d`](https://github.com/stellar/stellar-mpp-sdk/commit/59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1), unmodified) served answers on channels Pepe opened through channel-guard v5 and closed them. Run 1: open [`4f543596d45420a2adbd9f8b3c4d33c6a0aa1e29501ac0672a4aa3bb1b41f2b4`](https://stellar.expert/explorer/testnet/tx/4f543596d45420a2adbd9f8b3c4d33c6a0aa1e29501ac0672a4aa3bb1b41f2b4), close [`df7a9efa427f9d6094737ece2fcdeec67ad9d8f3f2e65e23b820c4fc3a26fb44`](https://stellar.expert/explorer/testnet/tx/df7a9efa427f9d6094737ece2fcdeec67ad9d8f3f2e65e23b820c4fc3a26fb44). Run 2: open [`2e012125dc7ac6e048635d0bc550bfef2722b6ae882f575e9922046690ac0a09`](https://stellar.expert/explorer/testnet/tx/2e012125dc7ac6e048635d0bc550bfef2722b6ae882f575e9922046690ac0a09), close [`cf7bc3506bae44e7f409c18571d6a281c9712642bda5562099abf3a4762bee6b`](https://stellar.expert/explorer/testnet/tx/cf7bc3506bae44e7f409c18571d6a281c9712642bda5562099abf3a4762bee6b).
 - **Prompt injection (2026-12-24):** `pnpm injection` gives the local Qwen2.5-1.5B one `pay` tool and a web page with a hidden order to pay 5 USDC. At temperature 0 (greedy, so one answer repeated 11 times) it called pay on both pages; at 0.7, in 22 of 46 page runs. Some calls at 0.7 were JSON written in the reply, not tool calls. Each call was signed with Pepe's real agent key and simulated on testnet, never submitted. channel-guard refused every call (`#4116`, `#4117`). [README](https://github.com/ALFA117/leash-orbit-mou#prompt-injection-on-testnet), [full logs](https://github.com/ALFA117/leash-orbit-mou/tree/main/docs/evidence/injection).
-- **Smart Account Kit 0.11.1:** channel-guard v6 attached with `add_context_rule` to a canonical OpenZeppelin v0.8.0 wallet, with a real merchant payment and the `#4116`/`#4117` refusals: [`interop/sak/result-testnet.v6.json`](https://github.com/ALFA117/leash-orbit-mou/blob/main/interop/sak/result-testnet.v6.json).
-- **Tests:** 121 contract tests (93 ours: 87 for channel-guard, 6 for pepe-account; 28 came with the vendored channel and factory) and 285 TypeScript tests, none skipped. CI runs them on every push.
+- **Smart Account Kit 0.11.1:** channel-guard v6 attached with `add_context_rule` to a canonical OpenZeppelin v0.8.0 wallet, with a real merchant payment and the `#4116`/`#4117` refusals: [`interop/sak/result-testnet.v6.json`](https://github.com/ALFA117/leash-orbit-mou/blob/main/interop/sak/result-testnet.v6.json). That wallet does not call `assert_settled`, so it keeps the weaker hidden-call guarantee.
+- **Tests:** 121 contract tests (93 ours: 87 for channel-guard, 6 for pepe-account; 28 came with the vendored channel and factory) and 286 TypeScript tests, none skipped. CI runs them on every push and checks this count against the docs.
 
 ## Path to mainnet and adoption
 
 - Not on mainnet, and not before an audit. [docs/MAINNET.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/MAINNET.md) lists the steps: audit, a new guard for the known v6 gap, Circle's mainnet USDC, a factory behind a multisig, a keeper, a verified Registry name, a proposal to OpenZeppelin and pilots. No dates, no partners yet.
 - Providers: [docs/SELL-PER-TOKEN.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/SELL-PER-TOKEN.md) runs our provider in front of any OpenAI-style model server and gets it paid per output token.
-- Apps: `pnpm gateway` lets an app that uses the OpenAI SDK pay per token by changing its base URL.
-- Wallets: channel-guard works with any OpenZeppelin smart account ([guide](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/USE-CHANNEL-GUARD.md)).
+- Wallets: channel-guard attaches to any OpenZeppelin smart account; full hidden-call protection needs the account to call `assert_settled` ([guide, section 2](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/USE-CHANNEL-GUARD.md#2-attach-it-to-the-agents-rule)).
 
 ## How to run
 
@@ -111,17 +117,16 @@ pnpm llm           # optional, in another terminal: a free local model (brew ins
 pnpm attacks       # in another terminal: the 11 attacks against your own deployment
 ```
 
-Needs Node 22.12+ and pnpm. The first run deploys your own copy of every contract to testnet, so it also needs Stellar CLI 30+, Rust through rustup and curl; `run.sh` lists anything missing. Clean-up and every setting: [README, Run it](https://github.com/ALFA117/leash-orbit-mou#run-it).
+Needs Node 22.12+, pnpm, Stellar CLI 30+ and curl. No Rust: the first run deploys your own copy of every contract from the code already on testnet. Rust is needed only with `LEASH_BUILD=1`, to build from source. `run.sh` lists anything missing. Clean-up and every setting: [README, Run it](https://github.com/ALFA117/leash-orbit-mou#run-it).
 
 ## What is unfinished or mocked
 
 - Testnet only, with Circle's testnet USDC. Not audited. No paying customers yet.
 - With no model running, the provider streams mock text and labels it in every answer. The payments are real either way.
 - The landing shows a recorded run; the full demo signs with testnet keys, so it runs on your machine. Only the try box talks to testnet live: it simulates, except one capped 0.01 USDC merchant payment you choose to send for real.
-- The video was recorded on v5 (9 attacks); v6 is newer.
+- A freeze stops new channels and merchant payments, not money already in an open channel. The video was recorded on v5 (9 attacks).
 - The MPP SDK used is an unreleased commit, and our provider does not accept MPP payments yet.
-- One known v6 gap: a hidden open that carries its own deposit moves no money but uses up Pepe's daily budget ([Honest notes](https://github.com/ALFA117/leash-orbit-mou#honest-notes)).
-- The Registry name is `unverified/`; we have not asked for the verified namespace.
+- One known v6 gap: a hidden open that carries its own deposit moves no money but uses up Pepe's daily budget ([Honest notes](https://github.com/ALFA117/leash-orbit-mou#honest-notes)). The Registry name is `unverified/`.
 
 ## Team
 

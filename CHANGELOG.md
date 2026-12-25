@@ -6,6 +6,7 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 ### 2026-12-24
 
+- **Submission text split into before and during the period.** SUBMISSION.md, README.md and docs/HISTORY.md list what the 13 December commits already had (channel-guard v1 with address prediction, the TypeScript client, the provider and Pepe paying per token, 8 attacks, the demo page, the first landing) and, with dates, what came after. The try box's real send is live on the hosted site since 21:20 UTC (first hosted send [`7d4a535e…`](https://stellar.expert/explorer/testnet/tx/7d4a535e07a1e645d50fe7f3cb4209ac40176d72ef7c4700953f4b16a1c70764)). README.md and SUBMISSION.md use one channel fee basis, the recorded v6 open and close (375,469 stroops), and one x402 basis, `877e15fc…` (11,888 stroops); docs/COSTS.md and the landing still use 393,269 and 453,398 stroops for the channel until their owners update them. `scripts/check-doc-counts.mjs` runs in CI after the tests and fails if README.md, SUBMISSION.md, AGENTS.md, docs/AI-USE.md or docs/HISTORY.md state another number of TypeScript tests.
 - **Every check green, and CI covers what the docs claim** (branch `wip3/ci-x402`):
   - The x402 v5 leash reads the intentionally public v5 key in `deployments/public-pepe.v5.json`, not the v6 key, so `interop/x402` passes 18 of 18; an offline test checks that each leash and its key file name the same account (`7cbec40`).
   - The v5 signing fixture is checked against `deployments/testnet.v5.json`, so no TypeScript test is skipped: 214 of 214 (`90cf0df`).
@@ -110,8 +111,8 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 These commits came before the period opened. They are listed so nothing is hidden.
 
-- channel-guard policy, the vendored one-way channel and the OpenZeppelin smart account (`e122043`).
-- Testnet deploy script; TypeScript client; pay-per-token provider and agent; the attack suite (`f0160b4`, `b808aa4`, `d805edb`).
-- Demo page, README, one-command run script and license (`ac8cba8`, `f405438`).
+- channel-guard v1 (address prediction, approved providers, the daily budget, money only into channels, a cap on the refund wait; 16 contract tests), the vendored one-way channel and the OpenZeppelin smart account (`e122043`). Deployed on testnet at 22:42 (guard `CDZX7PFI…`).
+- Testnet deploy script; TypeScript client; pay-per-token provider and agent with vouchers and a 32-token credit window (the provider then called a paid model API); the attack suite, 8 attacks (`f0160b4`, `b808aa4`, `d805edb`).
+- Demo page, a TypeScript suite of 11 tests, README, one-command run script and license (`ac8cba8`, `f405438`).
 - Page redesigns, animated background, light and dark mode (`69b0441` to `30f5862`).
 - Static landing page on Vercel with the recorded run (`bfbc26b`, `3de1e6c`).

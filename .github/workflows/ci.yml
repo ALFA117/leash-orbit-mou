@@ -70,7 +70,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
-      - run: pnpm test
+      # shell: bash adds pipefail, so a failing test still fails this step through tee.
+      - name: pnpm test
+        shell: bash
+        run: pnpm test 2>&1 | tee "$RUNNER_TEMP/ts-tests.txt"
+      # README, SUBMISSION, AGENTS and docs/AI-USE state "<N> TypeScript tests"; N must be what just ran.
+      - name: Docs state the real number of TypeScript tests
+        run: node scripts/check-doc-counts.mjs "$RUNNER_TEMP/ts-tests.txt"
 
   interop:
     name: Interop ${{ matrix.package }} (typecheck + offline tests)
