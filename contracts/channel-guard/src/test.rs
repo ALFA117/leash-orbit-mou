@@ -1380,6 +1380,49 @@ fn known_gap_hidden_full_top_up_is_accepted_and_charges_the_budget_but_moves_not
     );
 }
 
+/// KNOWN GAP (v6, deployed), the same for a direct payment: a signed `transfer` to an approved
+/// merchant that the transaction never makes is charged to today's budget. It writes no
+/// approval, so `assert_settled` has nothing to refuse. No money moves and no event is
+/// published. The checks still apply: a hidden payment over `max_payment` is refused.
+#[test]
+fn known_gap_hidden_merchant_transfer() {
+    let t = T::new();
+    let b = t.open(USDC);
+    let e = &t.e;
+    let pay = |amount: i128| {
+        call(
+            &t.token.address,
+            "transfer",
+            &[
+                sv(e, t.account.clone()),
+                sv(e, t.merchant.clone()),
+                sv(e, amount),
+            ],
+            &[],
+        )
+    };
+    let before = t.balance(&t.account);
+    let spent = t.guard.spent_today(&t.agent_rule, &t.account);
+
+    // Over `max_payment` the hiding call is refused whole and nothing is charged.
+    t.authorize(
+        &t.agent,
+        t.agent_rule,
+        call(&b, "close_start", &[], &[pay(MAX_PAYMENT + 1)]),
+    );
+    assert!(channel::Client::new(e, &b).try_close_start().is_err());
+    assert_eq!(t.guard.spent_today(&t.agent_rule, &t.account), spent);
+
+    t.close_start_hiding(&b, pay(MAX_PAYMENT));
+    assert!(t.guard_events().events().is_empty());
+    assert_eq!(t.balance(&t.account), before);
+    assert_eq!(t.balance(&t.merchant), 0);
+    assert_eq!(
+        t.guard.spent_today(&t.agent_rule, &t.account),
+        spent + MAX_PAYMENT
+    );
+}
+
 /// The same hole on a wallet that does not call `assert_settled`: the money is parked at the
 /// channel's address. The owner gets it back with the salt (from `channel_info` or the
 /// `ChannelApproved` event): through the owner rule, open the channel with that salt, to
