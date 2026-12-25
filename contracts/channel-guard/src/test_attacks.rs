@@ -670,3 +670,80 @@ fn repeated_close_start_delays_the_refund_until_the_owner_removes_the_rule() {
     c.refund();
     assert_eq!(t.balance(&t.account), before + 4 * USDC);
 }
+
+// ------------------------------------------- limits of the settings (from mutation testing)
+
+impl T {
+    fn addresses(&self, n: u32) -> Vec<Address> {
+        Vec::from_iter(&self.e, (0..n).map(|_| Address::generate(&self.e)))
+    }
+}
+
+/// The exact edges of every setting: the last good value is accepted, the next one refused.
+#[test]
+fn settings_are_accepted_up_to_their_exact_limits() {
+    let t = T::new();
+    t.e.mock_all_auths();
+    let (g, id, acc) = (&t.guard, &t.agent_rule, &t.account);
+    let invalid = || Err(Ok(GuardError::InvalidParams.into()));
+    let full = guard::MAX_PROVIDERS;
+    assert_eq!((full, guard::MAX_MERCHANTS), (20, 20));
+
+    g.set_providers(&t.addresses(full), id, acc);
+    let r = g.try_set_providers(&t.addresses(full + 1), id, acc);
+    assert_eq!(r, invalid());
+    g.set_merchants(&t.addresses(full), &LIMIT, id, acc); // max_payment equal to the limit
+    let r = g.try_set_merchants(&t.addresses(full + 1), &1, id, acc);
+    assert_eq!(r, invalid());
+
+    // With direct payments off, a daily limit of 1 is good and 0 is not.
+    g.set_merchants(&t.addresses(1), &0, id, acc);
+    g.set_daily_limit(&1, id, acc);
+    assert_eq!(g.try_set_daily_limit(&0, id, acc), invalid());
+    assert_eq!(g.try_set_daily_limit(&-1, id, acc), invalid());
+
+    let (token, factory) = (&t.token.address, &t.factory);
+    g.set_terms(factory, token, &1, id, acc);
+    assert_eq!(g.try_set_terms(factory, token, &0, id, acc), invalid());
+    assert_eq!(g.try_set_terms(token, token, &1, id, acc), invalid());
+    let r = g.try_set_provider_limit(&t.provider, &-1, id, acc);
+    assert_eq!(r, invalid());
+}
+
+/// `install` checks its parameters, never replaces the ones a rule has, and `uninstall` and
+/// the setters that do not write the parameters ask for an installed rule.
+#[test]
+fn install_and_uninstall_check_what_is_there() {
+    let t = T::new();
+    t.e.mock_all_auths();
+    let (g, acc) = (&t.guard, &t.account);
+    let rule = t.account_client.get_context_rule(&t.agent_rule);
+    let r = g.try_install(&t.params, &rule, acc);
+    assert_eq!(r, Err(Ok(GuardError::AlreadyInstalled.into())));
+
+    let mut fresh = rule.clone();
+    fresh.id = 50;
+    let mut bad = t.params.clone();
+    bad.daily_limit = 0;
+    let r = g.try_install(&bad, &fresh, acc);
+    assert_eq!(r, Err(Ok(GuardError::InvalidParams.into())));
+
+    let missing = || Err(Ok(GuardError::NotInstalled.into()));
+    assert_eq!(g.try_uninstall(&fresh, acc), missing());
+    assert_eq!(g.try_set_frozen(&true, &50, acc), missing());
+    let r = g.try_set_provider_limit(&t.provider, &1, &50, acc);
+    assert_eq!(r, missing());
+}
+
+/// The freeze flag and a provider's cap live 90 days from the moment they are written.
+#[test]
+fn the_freeze_and_provider_limits_live_90_days() {
+    let t = T::new();
+    t.owner_caps(&t.provider, USDC);
+    t.owner_freezes(true);
+    let (acc, id) = (t.account.clone(), t.agent_rule);
+    let cap = guard::Key::ProviderLimit(acc.clone(), id, t.provider.clone());
+    assert_eq!(t.ttl(&cap), 90 * LEDGERS_PER_DAY);
+    let frozen = guard::Key::Frozen(acc, id);
+    assert_eq!(t.ttl(&frozen), 90 * LEDGERS_PER_DAY);
+}
