@@ -1206,8 +1206,8 @@ function feed(text) {
 // What to do after a question failed. Asking again cannot help once the leash refused for the budget or a freeze.
 function askAdvice(message) {
   const jump = (id, text) => `<br><a class="tx-link" href="#${id}">${text}</a>`;
-  if (/#4105\b/.test(message)) return "The leash worked: too little is left of today's budget. It resets at 00:00 UTC, or the owner can raise the daily limit below." + jump("limit-form", "Go to the daily limit");
-  if (/#4112\b/.test(message)) return "The leash worked: too little is left of this provider's own daily limit. It resets at 00:00 UTC, or the owner can change it below." + jump("limit-form", "Go to the daily limit");
+  if (/#4105\b/.test(message)) return "The leash worked: this deposit does not fit in what is left of today's budget. The owner can raise the daily limit below. Today's spend resets at 00:00 UTC." + jump("limit-form", "Go to the daily limit");
+  if (/#4112\b/.test(message)) return "The leash worked: this deposit does not fit in this provider's own daily limit. The owner can change that limit below: pick Provider A or Provider B first." + jump("limit-form", "Go to the daily limits");
   if (/#4114\b/.test(message)) return "The leash worked: Pepe is frozen. The owner can unfreeze it below." + jump("freeze", "Go to the emergency stop");
   return "Press the button to try again.";
 }

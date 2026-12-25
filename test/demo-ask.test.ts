@@ -12,8 +12,8 @@ const { askAdvice, madeTx } = new Function(`${src}; return { askAdvice, madeTx }
 
 test("a spent budget, a spent provider limit and a freeze each say what helps, never to press the button again", () => {
   const cases = [
-    ["Blocked by channel-guard #4105 BudgetExceeded", /today's budget\. It resets at 00:00 UTC, or the owner can raise/, "limit-form"],
-    ["Blocked by channel-guard #4112 ProviderBudgetExceeded", /this provider's own daily limit\. It resets at 00:00 UTC/, "limit-form"],
+    ["Blocked by channel-guard #4105 BudgetExceeded", /what is left of today's budget\. The owner can raise the daily limit below\. Today's spend resets at 00:00 UTC/, "limit-form"],
+    ["Blocked by channel-guard #4112 ProviderBudgetExceeded", /does not fit in this provider's own daily limit\. The owner can change that limit below: pick Provider A or Provider B first/, "limit-form"],
     ["Blocked by channel-guard #4114 Frozen", /Pepe is frozen\. The owner can unfreeze it/, "freeze"],
   ] as const;
   for (const [message, says, id] of cases) {
