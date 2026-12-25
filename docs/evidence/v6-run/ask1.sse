@@ -1,0 +1,522 @@
+event: info
+data: "opening a channel with GDMBJK… for 0.5 USDC (checked by channel-guard)"
+
+event: info
+data: "channel CDP66VWDSOW4TFYMYRFVWP7WLYI46YNSAOWJW4YSY3HCGKSKCK5QX7RG open, tx c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c"
+
+event: text
+data: "P"
+
+event: voucher
+data: {"amount":"1000","tokens":1,"ms":0.6967080000031274,"price":"1000"}
+
+event: text
+data: "aying"
+
+event: text
+data: " an"
+
+event: voucher
+data: {"amount":"2000","tokens":1,"ms":0.7334170000031008,"price":"1000"}
+
+event: text
+data: " AI"
+
+event: text
+data: " per"
+
+event: voucher
+data: {"amount":"3000","tokens":1,"ms":0.8131250000005821,"price":"1000"}
+
+event: text
+data: " token"
+
+event: voucher
+data: {"amount":"4000","tokens":1,"ms":0.7169170000051963,"price":"1000"}
+
+event: text
+data: " on"
+
+event: voucher
+data: {"amount":"5000","tokens":1,"ms":0.7367089999970631,"price":"1000"}
+
+event: text
+data: " Stellar"
+
+event: voucher
+data: {"amount":"7000","tokens":2,"ms":0.7149169999975129,"price":"1000"}
+
+event: text
+data: " requires"
+
+event: voucher
+data: {"amount":"8000","tokens":1,"ms":0.48537499999656575,"price":"1000"}
+
+event: text
+data: " payment"
+
+event: voucher
+data: {"amount":"10000","tokens":2,"ms":0.4663750000036089,"price":"1000"}
+
+event: text
+data: " channels"
+
+event: voucher
+data: {"amount":"12000","tokens":2,"ms":0.5044170000037411,"price":"1000"}
+
+event: text
+data: " because"
+
+event: voucher
+data: {"amount":"13000","tokens":1,"ms":0.4578330000003916,"price":"1000"}
+
+event: text
+data: " it"
+
+event: voucher
+data: {"amount":"14000","tokens":1,"ms":0.4625000000014552,"price":"1000"}
+
+event: text
+data: "'s"
+
+event: text
+data: " a"
+
+event: voucher
+data: {"amount":"15000","tokens":1,"ms":0.5383749999964493,"price":"1000"}
+
+event: text
+data: " one"
+
+event: voucher
+data: {"amount":"16000","tokens":1,"ms":0.46616699999867706,"price":"1000"}
+
+event: text
+data: "-way"
+
+event: text
+data: " payment"
+
+event: voucher
+data: {"amount":"18000","tokens":2,"ms":0.3891250000015134,"price":"1000"}
+
+event: text
+data: " system"
+
+event: voucher
+data: {"amount":"19000","tokens":1,"ms":0.3259169999946607,"price":"1000"}
+
+event: text
+data: "."
+
+event: voucher
+data: {"amount":"20000","tokens":1,"ms":0.3531669999938458,"price":"1000"}
+
+event: text
+data: " In"
+
+event: text
+data: " a"
+
+event: voucher
+data: {"amount":"21000","tokens":1,"ms":0.42683299999771407,"price":"1000"}
+
+event: text
+data: " payment"
+
+event: voucher
+data: {"amount":"22000","tokens":1,"ms":0.3650419999976293,"price":"1000"}
+
+event: text
+data: " channel"
+
+event: voucher
+data: {"amount":"24000","tokens":2,"ms":0.3371659999975236,"price":"1000"}
+
+event: text
+data: ","
+
+event: text
+data: " the"
+
+event: voucher
+data: {"amount":"25000","tokens":1,"ms":0.25662500000180444,"price":"1000"}
+
+event: text
+data: " payer"
+
+event: voucher
+data: {"amount":"26000","tokens":1,"ms":0.339417000002868,"price":"1000"}
+
+event: text
+data: " locks"
+
+event: voucher
+data: {"amount":"27000","tokens":1,"ms":0.2321250000022701,"price":"1000"}
+
+event: text
+data: " a"
+
+event: voucher
+data: {"amount":"28000","tokens":1,"ms":0.39087499999732245,"price":"1000"}
+
+event: text
+data: " deposit"
+
+event: voucher
+data: {"amount":"29000","tokens":1,"ms":0.5329579999961425,"price":"1000"}
+
+event: text
+data: " initially"
+
+event: voucher
+data: {"amount":"31000","tokens":2,"ms":0.5955829999948037,"price":"1000"}
+
+event: text
+data: ","
+
+event: text
+data: " then"
+
+event: voucher
+data: {"amount":"32000","tokens":1,"ms":0.2849999999962165,"price":"1000"}
+
+event: text
+data: " signs"
+
+event: voucher
+data: {"amount":"34000","tokens":2,"ms":0.40916599999764003,"price":"1000"}
+
+event: text
+data: " vouchers"
+
+event: voucher
+data: {"amount":"35000","tokens":1,"ms":0.30345800000213785,"price":"1000"}
+
+event: text
+data: " off"
+
+event: voucher
+data: {"amount":"36000","tokens":1,"ms":0.3039169999974547,"price":"1000"}
+
+event: text
+data: "-chain"
+
+event: voucher
+data: {"amount":"37000","tokens":1,"ms":0.3184160000018892,"price":"1000"}
+
+event: text
+data: " for"
+
+event: voucher
+data: {"amount":"38000","tokens":1,"ms":0.28912499999569263,"price":"1000"}
+
+event: text
+data: " each"
+
+event: voucher
+data: {"amount":"39000","tokens":1,"ms":0.31691699999646517,"price":"1000"}
+
+event: text
+data: " payment"
+
+event: voucher
+data: {"amount":"41000","tokens":2,"ms":0.2894159999996191,"price":"1000"}
+
+event: text
+data: "."
+
+event: text
+data: " The"
+
+event: voucher
+data: {"amount":"42000","tokens":1,"ms":0.29337500000110595,"price":"1000"}
+
+event: text
+data: " receiver"
+
+event: voucher
+data: {"amount":"44000","tokens":2,"ms":0.2915419999990263,"price":"1000"}
+
+event: text
+data: " cash"
+
+event: voucher
+data: {"amount":"45000","tokens":1,"ms":0.2559580000015558,"price":"1000"}
+
+event: text
+data: "es"
+
+event: text
+data: " the"
+
+event: voucher
+data: {"amount":"46000","tokens":1,"ms":0.2531249999956344,"price":"1000"}
+
+event: text
+data: " last"
+
+event: voucher
+data: {"amount":"47000","tokens":1,"ms":0.23199999999633292,"price":"1000"}
+
+event: text
+data: " voucher"
+
+event: voucher
+data: {"amount":"48000","tokens":1,"ms":0.2520829999994021,"price":"1000"}
+
+event: text
+data: ","
+
+event: voucher
+data: {"amount":"49000","tokens":1,"ms":0.2535409999982221,"price":"1000"}
+
+event: text
+data: " so"
+
+event: text
+data: " many"
+
+event: voucher
+data: {"amount":"50000","tokens":1,"ms":0.36854200000379933,"price":"1000"}
+
+event: text
+data: " small"
+
+event: voucher
+data: {"amount":"51000","tokens":1,"ms":0.3031660000051488,"price":"1000"}
+
+event: text
+data: " payments"
+
+event: voucher
+data: {"amount":"53000","tokens":2,"ms":0.31333400000585243,"price":"1000"}
+
+event: text
+data: " need"
+
+event: voucher
+data: {"amount":"54000","tokens":1,"ms":0.35795800000050804,"price":"1000"}
+
+event: text
+data: " two"
+
+event: voucher
+data: {"amount":"55000","tokens":1,"ms":0.3445839999985765,"price":"1000"}
+
+event: text
+data: " transactions"
+
+event: voucher
+data: {"amount":"58000","tokens":3,"ms":0.3788749999948777,"price":"1000"}
+
+event: text
+data: "."
+
+event: text
+data: " This"
+
+event: voucher
+data: {"amount":"59000","tokens":1,"ms":0.4017089999979362,"price":"1000"}
+
+event: text
+data: " model"
+
+event: voucher
+data: {"amount":"60000","tokens":1,"ms":0.36062500000116415,"price":"1000"}
+
+event: text
+data: " ensures"
+
+event: voucher
+data: {"amount":"62000","tokens":2,"ms":0.4610419999953592,"price":"1000"}
+
+event: text
+data: " that"
+
+event: voucher
+data: {"amount":"63000","tokens":1,"ms":0.5177499999990687,"price":"1000"}
+
+event: text
+data: " the"
+
+event: text
+data: " payer"
+
+event: voucher
+data: {"amount":"65000","tokens":2,"ms":1.1644999999989523,"price":"1000"}
+
+event: text
+data: " gets"
+
+event: voucher
+data: {"amount":"66000","tokens":1,"ms":0.692166000000725,"price":"1000"}
+
+event: text
+data: " the"
+
+event: text
+data: " unused"
+
+event: voucher
+data: {"amount":"68000","tokens":2,"ms":0.4464159999988624,"price":"1000"}
+
+event: text
+data: " deposit"
+
+event: voucher
+data: {"amount":"69000","tokens":1,"ms":0.4486669999969308,"price":"1000"}
+
+event: text
+data: " back"
+
+event: voucher
+data: {"amount":"70000","tokens":1,"ms":0.4128749999945285,"price":"1000"}
+
+event: text
+data: "."
+
+event: voucher
+data: {"amount":"71000","tokens":1,"ms":0.4242089999970631,"price":"1000"}
+
+event: text
+data: " The"
+
+event: text
+data: " use"
+
+event: voucher
+data: {"amount":"72000","tokens":1,"ms":0.37400000000343425,"price":"1000"}
+
+event: text
+data: " of"
+
+event: voucher
+data: {"amount":"73000","tokens":1,"ms":0.43654099999548635,"price":"1000"}
+
+event: text
+data: " payment"
+
+event: voucher
+data: {"amount":"74000","tokens":1,"ms":0.356500000001688,"price":"1000"}
+
+event: text
+data: " channels"
+
+event: voucher
+data: {"amount":"76000","tokens":2,"ms":0.40512500000477303,"price":"1000"}
+
+event: text
+data: " allows"
+
+event: voucher
+data: {"amount":"78000","tokens":2,"ms":0.4444999999977881,"price":"1000"}
+
+event: text
+data: " for"
+
+event: text
+data: " this"
+
+event: voucher
+data: {"amount":"79000","tokens":1,"ms":0.5659579999992275,"price":"1000"}
+
+event: text
+data: " efficient"
+
+event: voucher
+data: {"amount":"81000","tokens":2,"ms":0.5219169999982114,"price":"1000"}
+
+event: text
+data: ","
+
+event: voucher
+data: {"amount":"82000","tokens":1,"ms":0.5414999999993597,"price":"1000"}
+
+event: text
+data: " one"
+
+event: text
+data: "-time"
+
+event: voucher
+data: {"amount":"83000","tokens":1,"ms":1.1399170000004233,"price":"1000"}
+
+event: text
+data: " payment"
+
+event: voucher
+data: {"amount":"85000","tokens":2,"ms":1.4444169999987935,"price":"1000"}
+
+event: text
+data: " model"
+
+event: voucher
+data: {"amount":"86000","tokens":1,"ms":0.9112499999973807,"price":"1000"}
+
+event: text
+data: " without"
+
+event: voucher
+data: {"amount":"88000","tokens":2,"ms":1.0541250000023865,"price":"1000"}
+
+event: text
+data: " the"
+
+event: voucher
+data: {"amount":"89000","tokens":1,"ms":1.1256670000002487,"price":"1000"}
+
+event: text
+data: " need"
+
+event: voucher
+data: {"amount":"90000","tokens":1,"ms":1.0542920000007143,"price":"1000"}
+
+event: text
+data: " for"
+
+event: text
+data: " a"
+
+event: voucher
+data: {"amount":"91000","tokens":1,"ms":0.48875000000407454,"price":"1000"}
+
+event: text
+data: " subscription"
+
+event: voucher
+data: {"amount":"93000","tokens":2,"ms":0.4703749999971478,"price":"1000"}
+
+event: text
+data: " or"
+
+event: voucher
+data: {"amount":"94000","tokens":1,"ms":0.3572920000005979,"price":"1000"}
+
+event: text
+data: " trust"
+
+event: voucher
+data: {"amount":"95000","tokens":1,"ms":0.4368340000000899,"price":"1000"}
+
+event: text
+data: " in"
+
+event: voucher
+data: {"amount":"96000","tokens":1,"ms":0.6239999999961583,"price":"1000"}
+
+event: text
+data: " the"
+
+event: voucher
+data: {"amount":"97000","tokens":1,"ms":0.4202499999955762,"price":"1000"}
+
+event: text
+data: " AI"
+
+event: text
+data: "."
+
+event: done
+data: {"text":"Paying an AI per token on Stellar requires payment channels because it's a one-way payment system. In a payment channel, the payer locks a deposit initially, then signs vouchers off-chain for each payment. The receiver cashes the last voucher, so many small payments need two transactions. This model ensures that the payer gets the unused deposit back. The use of payment channels allows for this efficient, one-time payment model without the need for a subscription or trust in the AI.","tokens":97,"vouchers":76,"paid":"97000","model":"Qwen2.5-1.5B-Instruct","reportedOutputTokens":96,"finish":"stop"}
+

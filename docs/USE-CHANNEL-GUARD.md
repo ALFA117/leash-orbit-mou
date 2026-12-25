@@ -133,7 +133,23 @@ Every event has the topics `[name, smart_account, context_rule_id]`.
 
 `channel_approved` and `top_up_approved` mean the budget was charged. The money moves in the same transaction, as the token's `transfer` event and the channel's own `open` event. A direct payment publishes no guard event at all: the token's `transfer` event is the only one, which is what x402 facilitators expect.
 
-**Indexers: confirm `channel_approved` before trusting it.** On v6 a hidden `open` that carries its own deposit publishes `channel_approved` for a channel that is never created (a known gap, see [MAINNET.md](MAINNET.md#note-for-indexers-confirm-channel_approved)). Check that the channel contract exists at that address and that the same transaction has the channel's `open` event and the token's `transfer`.
+### `channel_approved` does not prove that a channel exists
+
+**Do not count a channel as open from `channel_approved` alone.** On v6 the event can name a channel that was never created. Confirm it first (below).
+
+**Why: the known v6 gap.** channel-guard runs inside the account's `__check_auth`. There it sees every call the agent's key signed, including calls the transaction never makes ("hidden" calls under another root call). When it sees a signed `factory.open` that passes every check, it charges today's budget (and the provider's share), writes the channel record (`channel_info`) and publishes `channel_approved`. If the signed tree also holds the deposit transfer, nothing is left pending, so `assert_settled` passes too. So a hidden `open` that carries its own deposit is accepted: the budget is used up and `channel_approved` is published, but no contract is deployed and no money moves. A hidden `top_up` with its own deposit does the same with `top_up_approved`. Three tests pin this behaviour in [`contracts/channel-guard/src/test.rs`](../contracts/channel-guard/src/test.rs): `known_gap_hidden_full_open_is_accepted_and_charges_the_budget_but_moves_nothing`, `known_gap_after_a_hidden_full_open_its_salt_cannot_be_opened` and `known_gap_hidden_full_top_up_is_accepted_and_charges_the_budget_but_moves_nothing`.
+
+Nothing can be stolen this way. No contract exists at the phantom address. A later plain transfer to it is refused, because no approval is pending. Opening the same salt again fails with `#4113`. A thief with the agent's key could already use up the budget by opening real channels to approved providers. So the extra harm is the false event and the used budget.
+
+**How to confirm an open.** The channel factory publishes no event of its own (`contracts/channel-factory` emits none). The proof is in the same transaction, from the channel itself and the token:
+
+1. the channel's own `open` event, published by its constructor from the `channel` address in `channel_approved`, with the same `from`, `to`, `commitment_key` and `amount`;
+2. the token's `transfer` event from the account to that address, for `amount`;
+3. after the transaction, a contract instance at that address that runs the channel code (wasm `0fe19fca…4f45` in this deployment).
+
+Example (testnet): the open [`c42a14e8…`](https://stellar.expert/explorer/testnet/tx/c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c) has all three: `channel_approved` from channel-guard `CAFFXWGE…`, a USDC `transfer` of 0.5 to `CDP66VWD…`, and the `open` event of `CDP66VWD…` with voucher key `fc24997b…`. `pnpm verify-close <close hash> --open <open hash>` checks these links for a channel that was later cashed (see [evidence/v6-run](evidence/v6-run/README.md)). For `top_up_approved`, check the token's `transfer` from the account to the channel in the same transaction; the channel's `top_up` publishes no event of its own.
+
+**The fix, planned for v7 (not built).** Charge the budget, write the record and publish the event only when the deposit really runs. One way: `__check_auth` records a pending charge, and the deposit transfer into the channel (from its constructor or `top_up`) confirms it. Another: pepe-account refuses a guarded signature whose root call is not `factory.open`, `channel.top_up` or a `token.transfer` to an approved merchant (direct payments, section 3, must keep working). channel-guard cannot be upgraded, so the fix is a new contract that the owner attaches. Until then the v6 contract stays as deployed (wasm `34140a6b…fc5f`), and indexers should confirm as above. See [MAINNET.md](MAINNET.md#note-for-indexers-confirm-channel_approved), steps 1 and 2.
 
 ## 7. Recover money parked at a channel address
 

@@ -1,6 +1,6 @@
 # History: the submission period and channel-guard v1 to v5
 
-The current deployment is v6. Its contract IDs and key transactions are in the [README](../README.md#proof-on-v6). This page keeps what was built in the period, the older versions and their transactions. Every one is still on Stellar testnet, and `pnpm verify-live` checks every transaction and contract linked here.
+The current deployment is v6. Its contract IDs and key transactions are in the [README](../README.md#proof-on-v6). This page keeps what was built in the period, the older versions and their transactions. Every one is still on Stellar testnet, and `pnpm verify-live` checks every transaction and contract linked here. The voucher log of the v6 run and the check of its last voucher against the chain are in [evidence/v6-run](evidence/v6-run/README.md). The same check works on older cash-outs, for example the v4 cycle below: `pnpm verify-close 5fbdc112bc71492c884f902bfc186a93432c7d5a579cb29d2b2c5d22cfed77ef --open 510a6ec63c420659bcd729838eb69cc0e5194ac4db25cd451e04e4a918e3eb18`.
 
 The [demo video](https://leash-orbit-mou.vercel.app/demo.mp4) was recorded on v5. Everything recorded on v1 to v5 below stays valid history: those contracts are still on testnet.
 

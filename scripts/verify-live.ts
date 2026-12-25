@@ -2,6 +2,7 @@
 // and that no contract instance or wasm code of the current deployment (deployments/testnet.json,
 // deployments/public-pepe.json) expires on testnet within 10 days; older linked contracts and Circle's
 // USDC contract (not ours to deploy) only warn.
+// It also runs the checks of `pnpm verify-close` on the headline cash-out in web/proof.json.
 // Read-only: GET requests to the landing and Horizon testnet, read calls to Soroban RPC. It signs nothing,
 // moves no funds and needs no keys. Run it after a deploy and before submitting:
 //
@@ -11,6 +12,7 @@
 // Exit code 1 if anything is wrong, with one line per problem.
 import { readFileSync } from "node:fs";
 import { Address, rpc, xdr } from "@stellar/stellar-sdk";
+import { CHANNEL_GUARD_V6_WASM, checkVoucherLog, fetchEvidence, type PublishedLog, verifyClose } from "./verify-close-lib.ts";
 
 const SITE = (process.argv[2] ?? "https://leash-orbit-mou.vercel.app").replace(/\/$/, "");
 const HORIZON = "https://horizon-testnet.stellar.org";
@@ -28,6 +30,7 @@ const DOCS = [
   "docs/FIXES.md",
   "docs/MAINNET.md",
   "docs/SELL-PER-TOKEN.md",
+  "docs/evidence/v6-run/README.md",
   "web/proof.json",
 ];
 
@@ -148,6 +151,33 @@ for (const t of ttl) {
 }
 const now = fewest(ttl.filter((t) => t.current));
 const older = fewest(ttl.filter((t) => !t.current && !t.fix));
+
+// 5. The headline cash-out: its last voucher (the close's arguments) is signed by the voucher key the chain
+//    stores, the channel follows from its open, the money split matches, and the published voucher log ends
+//    with that voucher (the same checks as pnpm verify-close). channel-guard's records must come from the
+//    deployed channel-guard.
+const run = (JSON.parse(readFileSync("web/proof.json", "utf8")) as { run?: { txs?: { label: string; hash: string }[] } }).run;
+const runOpen = run?.txs?.find((t) => /^open/i.test(t.label))?.hash;
+const runClose = run?.txs?.find((t) => t.hash !== runOpen)?.hash;
+if (runOpen && runClose) {
+  const report = await fetchEvidence(runClose, {
+    passphrase: dep.networkPassphrase!,
+    rpcUrl: RPC,
+    horizonUrl: HORIZON,
+    server,
+    open: { hash: runOpen, from: "web/proof.json" },
+    guardFallback: { address: dep.channelGuard!, account: dep.pepeAccount!, ruleId: Number(dep.agentRuleId), from: "deployments/testnet.json" },
+  })
+    .then((ev) => {
+      const r = verifyClose(ev, { channelWasm: dep.channelWasmHash!, channelGuard: dep.channelGuard!, guardWasm: CHANNEL_GUARD_V6_WASM });
+      checkVoucherLog(r, JSON.parse(readFileSync("docs/evidence/v6-run/vouchers.json", "utf8")) as PublishedLog);
+      r.checks.push({ ok: r.facts.guard === dep.channelGuard, what: `channel-guard's records were read from the deployed channel-guard (${r.facts.guard ?? "none read"})` });
+      return r;
+    })
+    .catch((e: Error) => ({ checks: [{ ok: false, what: `could not read it (${e.message})` }] }));
+  for (const c of report.checks) ok(c.ok, `close ${runClose.slice(0, 8)}… (pnpm verify-close): ${c.what}`);
+} else ok(false, "web/proof.json has no run with an open and a close");
+
 const ttlLine =
   `TTL at ledger ${latest.sequence} (${secsPerLedger.toFixed(1)} s a ledger${Number.isFinite(measured) ? "" : ", assumed"}): ` +
   `current deployment ${now ? `${days(now.liveUntil).toFixed(1)} days left at the fewest (${now.what})` : "not read"}` +

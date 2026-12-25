@@ -30,6 +30,7 @@
     "prove-hidden-call": "tsx src/owner/prove-hidden-call.ts",
     "prove-revoke": "tsx src/owner/prove-revoke.ts",
     "verify-live": "tsx scripts/verify-live.ts",
+    "verify-close": "tsx scripts/verify-close.ts",
     "costs": "tsx scripts/costs.ts",
     "costs:volume": "tsx scripts/costs-volume.ts",
     "predict-channel": "tsx scripts/predict-channel.ts",
