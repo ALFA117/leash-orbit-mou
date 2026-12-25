@@ -117,3 +117,25 @@ test("money paid for an answer that then fails is counted and reported, and its 
   assert.match(seen.join(""), /answer failed after \d+ tokens; 0\.\d+ USDC was paid for them/);
   assert.ok(!seen.join("").includes("\u001b"));
 });
+
+test("/channels says which channels are closed, lists the open ones first, and knows the deposit again after a restart", async () => {
+  const w = world();
+  const srv = w.provider();
+  const pepe = w.pepe();
+  const old = await pepe.ensureChannel(5_000_000n);
+  await pepe.ask(srv.url, old, "x", 5);
+  pepe.book.patch(old.channel, { status: "closing" });
+  const live = await pepe.ensureChannel(5_000_000n);
+  await pepe.ask(srv.url, live, "x", 5);
+  srv.kill();
+  Object.assign(w.chain.channels.get(old.channel)!, { refunded: true, closeAt: 1 });
+
+  const { p } = w.provider();
+  const list = () => p.channels().map((c) => [c.channel, c.status, c.deposited]);
+  assert.deepEqual(list(), [[old.channel, "open", "0"], [live.channel, "open", "0"]], "nothing read yet");
+  await p.check();
+  assert.deepEqual(list(), [[live.channel, "open", "5000000"], [old.channel, "closing", "5000000"]]);
+  await p.check();
+  assert.deepEqual(list(), [[live.channel, "open", "5000000"], [old.channel, "closed", "5000000"]]);
+  w.close();
+});

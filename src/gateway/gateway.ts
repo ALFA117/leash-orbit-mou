@@ -223,8 +223,9 @@ export function createGateway(o: GatewayOptions): Server {
     }
     count(r);
 
-    // Only output is paid for, so the input counts as 0.
-    const usage = { prompt_tokens: 0, completion_tokens: r.tokens, total_tokens: r.tokens };
+    // The tokens paid for. The prompt counts only when the provider charges for it.
+    const input = r.inputTokens ?? 0;
+    const usage = { prompt_tokens: input, completion_tokens: r.tokens, total_tokens: input + r.tokens };
     // `settled_usdc`: tokens an earlier answer left unpaid, which this answer's vouchers paid too.
     const leash = { paid_usdc: usdc(r.paid), settled_usdc: usdc(r.settled ?? 0n), vouchers: r.vouchers };
     if (!q.stream) {

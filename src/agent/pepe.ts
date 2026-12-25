@@ -38,6 +38,8 @@ export interface AskResult {
   paid: bigint;
   /** What this answer's vouchers paid on top of `paid`: tokens an earlier stream left unpaid. Missing when there were none. */
   settled?: bigint;
+  /** The prompt's tokens, when the provider charged for them and a voucher paid it (part of `paid`). Missing when the prompt was free. */
+  inputTokens?: number;
   model: string;
   reportedOutputTokens?: number;
   finish: Finish;
@@ -489,6 +491,7 @@ export class Pepe {
     // What the prompt costs, once the provider's "ready" is accepted. Pepe counts the prompt's tokens itself.
     const promptTokens = inputTokens(prompt);
     let inputCost = 0n;
+    let chargedTokens = 0;
     // The book may be newer than `c` if another request finished in between. Never start below either.
     const latest = this.book.get(c.channel);
     const start = latest && BigInt(latest.signed) > BigInt(c.signed) ? BigInt(latest.signed) : BigInt(c.signed);
@@ -507,7 +510,7 @@ export class Pepe {
       // The first voucher pays everything old, and `paid` is only this answer.
       const old = vouchers > 0 ? carried : 0n;
       const settled = vouchers > 0 ? debt + carried : 0n;
-      return { text, tokens: received, vouchers, paid: signed - start - old, ...(settled > 0n ? { settled } : {}), model, finish: "stop", ...more };
+      return { text, tokens: received, vouchers, paid: signed - start - old, ...(settled > 0n ? { settled } : {}), ...(vouchers > 0 && chargedTokens > 0 ? { inputTokens: chargedTokens } : {}), model, finish: "stop", ...more };
     };
 
     const maxPayload = maxProviderMessageBytes(maxTokens);
@@ -623,6 +626,7 @@ export class Pepe {
               }
               if (msg.inputTokens > promptTokens) return stop(`the provider counts ${msg.inputTokens} input tokens, but the prompt has ${promptTokens}`);
               inputCost = BigInt(msg.inputTokens) * inputPrice;
+              if (inputPrice > 0n) chargedTokens = msg.inputTokens;
             }
             // Set only now: after a cancel Pepe still reads messages, and must not pay a price it refused.
             price = asked;

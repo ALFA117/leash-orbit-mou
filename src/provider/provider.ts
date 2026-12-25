@@ -206,12 +206,20 @@ export class Provider {
     return this.books.get(channel)?.best;
   }
 
-  channels(): { channel: string; paid: string; deposited: string }[] {
-    return [...this.books.values()].map((b) => ({
-      channel: b.state.channel,
-      paid: (b.best?.amount ?? 0n).toString(),
-      deposited: (b.state.deposited ?? 0n).toString(),
-    }));
+  /**
+   * Every channel this provider knows, open ones first. No RPC call: the status is what the watcher last
+   * saw, so after a restart, or a close, it takes two of its passes (about 10 s) to say "closed".
+   */
+  channels(): { channel: string; status: "open" | "closing" | "closed"; paid: string; deposited: string }[] {
+    const order = { open: 0, closing: 1, closed: 2 };
+    return [...this.books.values()]
+      .map((b) => ({
+        channel: b.state.channel,
+        status: (b.emptyReads ?? 0) >= EMPTY_READS ? ("closed" as const) : b.closing ? ("closing" as const) : ("open" as const),
+        paid: (b.best?.amount ?? 0n).toString(),
+        deposited: (b.state.deposited ?? 0n).toString(),
+      }))
+      .sort((x, y) => order[x.status] - order[y.status]);
   }
 
   /** Checks the channel on-chain before serving: our channel code, paying this provider, in USDC, still open. */
@@ -629,6 +637,8 @@ export class Provider {
       const channel = b.state.channel;
       try {
         const state = await this.read(channel);
+        // Loaded from disk with only its id: from now on it also says what was deposited. `admit` reads it again before serving.
+        if (b.state.deposited === undefined) b.state = state;
         b.emptyReads = state.balance === 0n ? (b.emptyReads ?? 0) + 1 : 0;
         // One "balance 0" can be a wrong answer: it ends the live answer, but only a second one closes the channel for good.
         if (state.closeEffectiveAt !== undefined || b.emptyReads >= EMPTY_READS) this.markClosing(channel);
