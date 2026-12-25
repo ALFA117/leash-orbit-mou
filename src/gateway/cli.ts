@@ -3,6 +3,7 @@
  * Needs a running provider (`pnpm demo` or `pnpm provider`). Reads only Pepe's key file.
  *
  *   GATEWAY_PORT (8788), PROVIDER_URL (ws://localhost:${PORT:-8787}),
+ *   PROVIDER_ADDRESS (who is paid, G...; default: the provider in the deployment file; the owner must have approved it),
  *   DEPOSIT_USDC (0.5: how much each channel opening or top-up locks),
  *   LEASH_IDLE_MS (30000: a provider silent this long is dropped, so the next request is served),
  *   LEASH_GATEWAY_KEY (if set, apps must send it as their API key),
@@ -13,7 +14,7 @@
  */
 import { Pepe } from "../agent/pepe.ts";
 import { loadAgent } from "../lib/actors.ts";
-import { checkProvider, ProviderDownError, providerUrl, runCli } from "../lib/cli.ts";
+import { checkProvider, ProviderDownError, providerAddress, providerUrl, runCli } from "../lib/cli.ts";
 import { loadDeployment } from "../lib/config.ts";
 import { explain } from "../lib/explain.ts";
 import { depositFromEnv, describePrice, inputPriceFromEnv, priceFromEnv } from "../lib/price.ts";
@@ -24,6 +25,7 @@ await runCli(
   async () => {
     const port = Number(process.env.GATEWAY_PORT ?? 8788);
     const url = providerUrl();
+    const provider = providerAddress();
     const deposit = depositFromEnv();
     const a = loadAgent();
     const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"), inputPriceFromEnv("MAX_INPUT_PRICE_PER_TOKEN"));
@@ -33,7 +35,7 @@ await runCli(
 
     createGateway({
       apiKey: process.env.LEASH_GATEWAY_KEY || undefined,
-      pay: payWithPepe(pepe, url, deposit, (s) => console.log(`· ${s}`), checkProvider),
+      pay: payWithPepe(pepe, url, deposit, (s) => console.log(`· ${s}`), checkProvider, provider),
       describe(e) {
         const { by } = explain(e, a.dep.channelGuard);
         if (by.startsWith("channel-guard")) return { status: 402, message: `Pepe's leash refused to pay: ${by}` };

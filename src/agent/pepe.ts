@@ -10,6 +10,7 @@ import WebSocket from "ws";
 import { Address, xdr } from "@stellar/stellar-sdk";
 import { dataDir } from "../lib/config.ts";
 import type { AgentActors } from "../lib/actors.ts";
+import type { Announcement } from "../lib/announce.ts";
 import { channelAddress, closeStart, openChannel, readChannel, refund, topUp, type ChannelState } from "../lib/channel.ts";
 import { SorobanError } from "../lib/soroban.ts";
 import { CHARS_PER_TOKEN, estimateTokens } from "../lib/llm.ts";
@@ -152,6 +153,24 @@ export class Pepe {
    */
   expectedInputCost(prompt: Prompt, provider = this.a.dep.provider): bigint {
     return BigInt(inputTokens(prompt)) * (this.quotedInput.get(provider) ?? this.maxInputPricePerToken);
+  }
+
+  /**
+   * Stops before any money is locked when the server at the provider's URL says it is another provider,
+   * or asks more than Pepe's caps. What it says is only a hint, so a match proves nothing: channel-guard
+   * still decides who may be paid, and `ask` checks the price again on "ready", which is the one that counts.
+   */
+  checkAnnounced(said: Announcement, provider = this.a.dep.provider): void {
+    const stop = (why: string) => {
+      throw new Error(`${why}; no channel was opened or topped up`);
+    };
+    if (said.address !== undefined && said.address !== provider) {
+      stop(`the provider at this URL is ${said.address}, but Pepe is set to pay ${provider}: check PROVIDER_URL and PROVIDER_ADDRESS`);
+    }
+    if (said.price !== undefined && said.price > this.maxPricePerToken) stop(`the provider asks ${said.price} per token, more than the ${this.maxPricePerToken} Pepe accepts`);
+    if (said.inputPrice !== undefined && said.inputPrice > this.maxInputPricePerToken) {
+      stop(`the provider asks ${said.inputPrice} per input token, more than the ${this.maxInputPricePerToken} Pepe accepts`);
+    }
   }
 
   /** The channel Pepe pays this provider through: the newest open one. */

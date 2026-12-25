@@ -15,6 +15,7 @@ import { randomUUID, createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { CancelledError, PartlyPaidError, type AskResult, type Pepe } from "../agent/pepe.ts";
+import type { Announcement } from "../lib/announce.ts";
 import { MAX_PROMPT_CHARS, type ChatMessage } from "../lib/protocol.ts";
 import { sameSite } from "../lib/same-site.ts";
 
@@ -30,22 +31,30 @@ const CHECK_AGAIN_MS = 10_000;
  * gets nothing sent and nothing signed.
  */
 export function payWithPepe(
-  pepe: Pick<Pepe, "ensureChannel" | "ask" | "expectedPrice"> & Partial<Pick<Pepe, "expectedInputCost">>,
+  pepe: Pick<Pepe, "ensureChannel" | "ask" | "expectedPrice"> & Partial<Pick<Pepe, "expectedInputCost" | "checkAnnounced">>,
   url: string,
   deposit: bigint,
   log: (s: string) => void = () => {},
-  /** Fails when no provider answers at the address. Asked first, so no money is locked for an answer nobody will give. */
-  check: (url: string) => Promise<void> = async () => {},
+  /**
+   * Fails when no provider answers at the address, and resolves with what it announced, if anything.
+   * Asked first, so no money is locked for an answer nobody will give, or at a price Pepe would refuse.
+   */
+  check: (url: string) => Promise<Announcement | undefined> = async () => undefined,
+  /** Who is paid (G...). Default: the deployment's provider. Never taken from what the server announces. */
+  provider?: string,
 ): Pay {
   let answeredAt = -Infinity;
   return async (messages, maxTokens, onText, signal) => {
     // An answer a moment ago shows as much, and each check uses one of the connections the provider allows per minute.
-    if (performance.now() - answeredAt > CHECK_AGAIN_MS) await check(url);
+    if (performance.now() - answeredAt > CHECK_AGAIN_MS) {
+      const said = await check(url);
+      if (said) pepe.checkAnnounced?.(said, provider);
+    }
     answeredAt = -Infinity;
     // Enough for the whole answer at the price the provider last asked (Pepe's cap before the first
     // answer), plus the prompt if the provider charges for it.
-    const atLeast = BigInt(maxTokens) * pepe.expectedPrice() + (pepe.expectedInputCost?.(messages) ?? 0n);
-    const c = await pepe.ensureChannel(deposit, undefined, log, atLeast);
+    const atLeast = BigInt(maxTokens) * pepe.expectedPrice(provider) + (pepe.expectedInputCost?.(messages, provider) ?? 0n);
+    const c = await pepe.ensureChannel(deposit, provider, log, atLeast);
     if (signal.aborted) throw new CancelledError();
     const r = await pepe.ask(url, c, messages, maxTokens, { onText, signal });
     answeredAt = performance.now();
