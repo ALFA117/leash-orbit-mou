@@ -6,8 +6,8 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { WebSocketServer } from "ws";
 import type { Pepe, ReclaimResult } from "../src/agent/pepe.ts";
-import { BUSY, createDemo, type DemoProvider } from "../src/demo/app.ts";
-import { ATTACKS, type AttackDef, type AttackResult, type ControlDef } from "../src/demo/attacks.ts";
+import { BUSY, createDemo, NOTHING_TO_CASH, type DemoProvider } from "../src/demo/app.ts";
+import { ATTACK_MAX_TOKENS, ATTACK_PROMPT, ATTACKS, type AttackDef, type AttackResult, type ControlDef } from "../src/demo/attacks.ts";
 import type { Actors } from "../src/lib/actors.ts";
 import type { ProviderMsg } from "../src/lib/protocol.ts";
 
@@ -15,8 +15,11 @@ const a = { dep: { channelGuard: "CGUARD", provider: "GPROV" } } as unknown as A
 const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: "GPROV", llm: { name: "mock" } } }] as unknown as DemoProvider[];
 const channel = { channel: "CCHAN", provider: "GPROV", commitmentPublicHex: "", signed: "0", status: "open", createdAt: 0 };
 
+/** Prices for the fake Pepe: 10 base units a token, 2 a character of the prompt. */
+const prices: Partial<Pepe> = { expectedPrice: () => 10n, expectedInputCost: (p) => BigInt(String(p).length) * 2n };
+
 async function demo(pepe: Partial<Pepe>, attacks: AttackDef[], run: (base: string, d: ReturnType<typeof createDemo>) => Promise<void>, controls: ControlDef[] = []) {
-  const d = createDemo({ a, pepe: pepe as Pepe, providers, port: 0, host: "0.0.0.0", attacks, controls });
+  const d = createDemo({ a, pepe: { ...prices, ...pepe } as Pepe, providers, port: 0, host: "0.0.0.0", attacks, controls });
   await new Promise<void>((r) => d.http.listen(0, "127.0.0.1", r));
   try {
     await run(`http://127.0.0.1:${(d.http.address() as AddressInfo).port}`, d);
@@ -48,7 +51,7 @@ test("an attack sent while an answer streams gets 409 and is not run; after the 
     acknowledge: (_p, n) => void acknowledged.push(n),
   };
   await demo(pepe, [atk], async (base) => {
-    const answer = await fetch(`${base}/api/ask?prompt=hi`);
+    const answer = await fetch(`${base}/api/ask?prompt=hi`, { method: "POST" });
     const reader = answer.body!.getReader();
     await reader.read(); // the stream has started: Pepe's channel is in use
     const busy = await fetch(`${base}/api/attack/x`, { method: "POST" });
@@ -93,7 +96,7 @@ test("reclaim lists the close and refund of every channel it reclaimed", { timeo
   const one = (channel: string, n: string): ReclaimResult => ({ channel, closeTx: `close${n}`, refundTx: `refund${n}`, refunded: 1n, providerTook: 0n });
   const pepe: Partial<Pepe> = { reclaim: async () => ({ ...one("CAAA", "1"), refunded: 2n, channels: [one("CAAA", "1"), one("CBBB", "2")] }) };
   await demo(pepe, [], async (base, d) => {
-    const r = await fetch(`${base}/api/reclaim`);
+    const r = await fetch(`${base}/api/reclaim`, { method: "POST" });
     assert.match(await r.text(), /event: done/);
     assert.deepEqual(d.txs.map((t) => t.hash).sort(), ["close1", "close2", "refund1", "refund2"]);
   });
@@ -217,10 +220,10 @@ test("the voucher event carries the provider's price, and the page counts what t
       return { text: "hi", tokens: 4, vouchers: 1, paid: 12n, model: "mock", finish: "stop" };
     },
   };
-  const d = createDemo({ a, pepe: pepe as Pepe, providers: priced, port: 0, host: "0.0.0.0", attacks: [], controls: [] });
+  const d = createDemo({ a, pepe: { ...prices, ...pepe } as Pepe, providers: priced, port: 0, host: "0.0.0.0", attacks: [], controls: [] });
   await new Promise<void>((r) => d.http.listen(0, "127.0.0.1", r));
   try {
-    const body = await (await fetch(`http://127.0.0.1:${(d.http.address() as AddressInfo).port}/api/ask?prompt=hi`)).text();
+    const body = await (await fetch(`http://127.0.0.1:${(d.http.address() as AddressInfo).port}/api/ask?prompt=hi`, { method: "POST" })).text();
     const voucher = JSON.parse(body.match(/event: voucher\ndata: (.+)\n/)![1]!) as { amount: string; tokens: number; ms: number; price: string };
     assert.deepEqual(voucher, { amount: "512", tokens: 4, ms: 0.5, price: "3" });
     const html = readFileSync(join(import.meta.dirname, "..", "web", "index.html"), "utf8");
@@ -233,4 +236,121 @@ test("the voucher event carries the provider's price, and the page counts what t
     d.http.closeAllConnections();
     d.http.close();
   }
+});
+
+test("a plain GET never spends: /api/ask and /api/reclaim answer only POST", { timeout: 5000 }, async () => {
+  const calls: string[] = [];
+  const pepe: Partial<Pepe> = {
+    current: () => undefined,
+    ensureChannel: async () => { calls.push("ensureChannel"); return channel as never; },
+    ask: async () => { calls.push("ask"); return { text: "", tokens: 0, vouchers: 0, paid: 0n, model: "mock", finish: "stop" }; },
+    reclaim: async () => { calls.push("reclaim"); return { channel: "C", refunded: 0n, providerTook: 0n }; },
+  };
+  await demo(pepe, [], async (base) => {
+    // An <img> on another site, in a browser too old to send Sec-Fetch-Site: a GET with no telling header.
+    for (const path of ["/api/ask?prompt=hi", "/api/reclaim"]) {
+      const r = await fetch(base + path);
+      assert.equal(r.status, 405, path);
+      assert.equal(r.headers.get("allow"), "POST");
+      assert.match(((await r.json()) as { error: string }).error, /answers only POST/);
+    }
+    assert.deepEqual(calls, []);
+    // The same browser cannot POST from another site: a cross-origin POST always carries its Origin.
+    assert.equal((await fetch(`${base}/api/ask?prompt=hi`, { method: "POST", headers: { origin: "https://evil.example" } })).status, 403);
+    assert.deepEqual(calls, []);
+    await (await fetch(`${base}/api/ask?prompt=hi`, { method: "POST" })).text();
+    assert.deepEqual(calls, ["ensureChannel", "ask"]);
+  });
+});
+
+test("a bad ?max is refused before any channel is opened", { timeout: 5000 }, async () => {
+  let ensures = 0;
+  const asked: number[] = [];
+  const pepe: Partial<Pepe> = {
+    current: () => undefined,
+    ensureChannel: async () => { ensures++; return channel as never; },
+    ask: async (_u, _c, _p, max) => { asked.push(max); return { text: "", tokens: 0, vouchers: 0, paid: 0n, model: "mock", finish: "stop" }; },
+  };
+  await demo(pepe, [], async (base) => {
+    for (const max of ["abc", "0", "-5", "1.5", "", "Infinity"]) {
+      const r = await fetch(`${base}/api/ask?prompt=hi&max=${max}`, { method: "POST" });
+      assert.equal(r.status, 400, `max=${max}`);
+      assert.match(((await r.json()) as { error: string }).error, /max must be a whole number/);
+    }
+    assert.equal(ensures, 0);
+    // A refused request leaves the channel free, and a large max is still cut to 1500.
+    assert.equal((await fetch(`${base}/api/ask?prompt=hi&max=9999`, { method: "POST" })).status, 200);
+    await (await fetch(`${base}/api/ask?prompt=hi`, { method: "POST" })).text();
+    assert.deepEqual(asked, [1500, 300]);
+  });
+});
+
+test("the demo asks for a channel that can pay the whole answer, prompt included, like the gateway", { timeout: 5000 }, async () => {
+  const needs: (bigint | undefined)[] = [];
+  const atk: AttackDef = { id: "x", title: "X", who: "agent", run: async () => result(atk) };
+  const pepe: Partial<Pepe> = {
+    current: () => undefined,
+    ensureChannel: async (_d, _p, _l, atLeast) => { needs.push(atLeast); return channel as never; },
+    ask: async () => ({ text: "", tokens: 0, vouchers: 0, paid: 0n, model: "mock", finish: "stop" }),
+  };
+  await demo(pepe, [atk], async (base) => {
+    await (await fetch(`${base}/api/ask?prompt=hello&max=100`, { method: "POST" })).text();
+    await (await fetch(`${base}/api/attack/x`, { method: "POST" })).text();
+  });
+  assert.deepEqual(needs, [100n * 10n + 5n * 2n, BigInt(ATTACK_MAX_TOKENS) * 10n + BigInt(ATTACK_PROMPT.length) * 2n]);
+});
+
+test("cash out with nothing to cash is a clear 400, and no close is tried", { timeout: 5000 }, async () => {
+  let best: { amount: bigint } | undefined;
+  let closes = 0;
+  const p = { address: "GPROV", llm: { name: "mock" }, bestVoucher: () => best, close: async () => { closes++; return { hash: "h", ledger: 1, returnValue: undefined }; } };
+  let open = false;
+  const pepe = { ...prices, current: () => (open ? channel : undefined) } as unknown as Pepe;
+  const d = createDemo({ a, pepe, providers: [{ id: "a", label: "Provider A", path: "/", p }] as unknown as DemoProvider[], port: 0, host: "127.0.0.1", attacks: [], controls: [] });
+  await new Promise<void>((r) => d.http.listen(0, "127.0.0.1", r));
+  const cash = async () => {
+    const r = await fetch(`http://127.0.0.1:${(d.http.address() as AddressInfo).port}/api/close`, { method: "POST" });
+    return { status: r.status, body: (await r.json()) as { error?: string; hash?: string } };
+  };
+  try {
+    assert.equal((await cash()).status, 400, "no channel at all");
+    // An attack opened the channel before the first question: the provider holds no voucher.
+    open = true;
+    const r = await cash();
+    assert.equal(r.status, 400);
+    assert.equal(r.body.error, NOTHING_TO_CASH);
+    assert.match(NOTHING_TO_CASH, /Ask one question first/);
+    assert.equal(closes, 0);
+    best = { amount: 5n };
+    assert.equal((await cash()).body.hash, "h");
+    assert.equal(closes, 1);
+  } finally {
+    d.http.closeAllConnections();
+    d.http.close();
+  }
+});
+
+test("the page reads the paid stream from a POST: events in order, split anywhere, and every way it can fail", async () => {
+  const html = readFileSync(join(import.meta.dirname, "..", "web", "index.html"), "utf8");
+  assert.doesNotMatch(html, /new EventSource/, "EventSource can only GET");
+  const src = html.match(/async function postStream\([\s\S]*?\n}\n/)?.[0];
+  assert.ok(src, "postStream is in web/index.html");
+  type Read = (url: string, on: Record<string, (d: unknown) => void>) => Promise<void>;
+  const withBody = (chunks: string[], status = 200) => {
+    const methods: string[] = [];
+    const f = async (_u: string, o: { method: string }) => {
+      methods.push(o.method);
+      return new Response(new ReadableStream({ start(c) { for (const x of chunks) c.enqueue(new TextEncoder().encode(x)); c.close(); } }), { status });
+    };
+    return { read: new Function("fetch", `${src}; return postStream;`)(f) as Read, methods };
+  };
+  const seen: unknown[] = [];
+  const on = { text: (d: unknown) => seen.push(d), done: (d: unknown) => seen.push(d) };
+  const ok = withBody(['event: te', 'xt\ndata: "a\\n\\nb"\n', '\nevent: text\ndata: "c"\n\nevent: done\ndata: {"tokens":2}\n\n']);
+  await ok.read("/api/ask", on);
+  assert.deepEqual(seen, ["a\n\nb", "c", { tokens: 2 }]);
+  assert.deepEqual(ok.methods, ["POST"]);
+  await assert.rejects(withBody(['event: error\ndata: "Blocked by channel-guard"\n\n']).read("/x", on), /Blocked by channel-guard/);
+  await assert.rejects(withBody(['event: text\ndata: "a"\n\n']).read("/x", on), /Lost the connection/);
+  await assert.rejects(withBody(['{"error":"busy: later"}'], 409).read("/x", on), /busy: later/);
 });

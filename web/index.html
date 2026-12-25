@@ -1107,6 +1107,29 @@ async function refresh() {
 
 }
 
+// Reads the demo server's event stream from a POST. EventSource can only GET, and a GET must never spend:
+// any web page can cause one with an image. Rejects when the server refuses, or the stream ends with no "done" or "error".
+async function postStream(url, on) {
+  const lost = () => { throw new Error("Lost the connection to the demo server"); };
+  const res = await fetch(url, { method: "POST" }).catch(lost);
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `The demo server answered ${res.status}`);
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read().catch(lost);
+    if (done) lost();
+    buf += dec.decode(value, { stream: true });
+    for (let i = buf.indexOf("\n\n"); i >= 0; i = buf.indexOf("\n\n")) {
+      const m = buf.slice(0, i).match(/^event: (\w+)\ndata: (.*)$/); buf = buf.slice(i + 2);
+      if (!m) continue;
+      const data = JSON.parse(m[2]);
+      if (m[1] === "error") throw new Error(data);
+      on[m[1]]?.(data);
+      if (m[1] === "done") return;
+    }
+  }
+}
+
 function feed(text) {
   const ol = $("feed");
   ol.querySelector(".idle")?.remove();
@@ -1117,7 +1140,7 @@ function feed(text) {
 }
 
 /* ---------- ask and pay ---------- */
-$("ask-form").addEventListener("submit", (e) => {
+$("ask-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const prompt = $("prompt").value.trim();
   if (!prompt) {
@@ -1134,33 +1157,29 @@ $("ask-form").addEventListener("submit", (e) => {
   ["l-tokens", "l-vouchers"].forEach((id) => ($(id).textContent = "0")); $("l-paid").textContent = "0";
   setStatus($("status"), "Connecting to the provider…");
   let n = 0, tokens = 0, base = null;
-  const es = new EventSource("/api/ask?p=" + prov + "&prompt=" + encodeURIComponent(prompt));
-  es.addEventListener("info", (ev) => setStatus($("status"), JSON.parse(ev.data)));
-  es.addEventListener("text", (ev) => {
-    const sp = document.createElement("span"); sp.className = "tk"; sp.textContent = JSON.parse(ev.data);
-    $("out").appendChild(sp); $("out").scrollTop = $("out").scrollHeight;
-  });
-  es.addEventListener("voucher", (ev) => {
-    const v = JSON.parse(ev.data); n++; tokens += v.tokens;
-    if (base === null) base = paidBefore(v);
-    $("l-tokens").textContent = tokens; $("l-vouchers").textContent = n; $("l-paid").textContent = fmt(Number(v.amount) - base);
-    feed(`<b>#${n}</b> ${fmt(v.amount)} USDC · +${v.tokens} tok · ${v.ms.toFixed(2)} ms`);
-    $("c-vouchers").textContent = Number($("c-vouchers").textContent) + 1;
-    if (n % 8 === 1) bump($("c-vouchers"));
-  });
-  const end = () => {
-    es.close(); btn.disabled = false; btn.removeAttribute("aria-busy");
-    btn.querySelector("use").setAttribute("href", "#i-send"); btn.querySelector("span").textContent = "Ask again"; refresh();
-  };
-  es.addEventListener("done", (ev) => {
-    const r = JSON.parse(ev.data);
-    setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens paid with ${r.vouchers} vouchers. No transaction needed.</span>`);
-    end();
-  });
-  es.addEventListener("error", (ev) => {
-    setStatus($("status"), `${icon("alert")}<span>${ev.data ? JSON.parse(ev.data) : "Lost the connection to the demo server"}. Press the button to try again.</span>`, true);
-    end();
-  });
+  try {
+    await postStream("/api/ask?p=" + prov + "&prompt=" + encodeURIComponent(prompt), {
+      info: (t) => setStatus($("status"), t),
+      text: (t) => {
+        const sp = document.createElement("span"); sp.className = "tk"; sp.textContent = t;
+        $("out").appendChild(sp); $("out").scrollTop = $("out").scrollHeight;
+      },
+      voucher: (v) => {
+        n++; tokens += v.tokens;
+        if (base === null) base = paidBefore(v);
+        $("l-tokens").textContent = tokens; $("l-vouchers").textContent = n; $("l-paid").textContent = fmt(Number(v.amount) - base);
+        feed(`<b>#${n}</b> ${fmt(v.amount)} USDC · +${v.tokens} tok · ${v.ms.toFixed(2)} ms`);
+        $("c-vouchers").textContent = Number($("c-vouchers").textContent) + 1;
+        if (n % 8 === 1) bump($("c-vouchers"));
+      },
+      done: (r) => setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens paid with ${r.vouchers} vouchers. No transaction needed.</span>`),
+    });
+  } catch (x) {
+    setStatus($("status"), `${icon("alert")}<span></span>`, true);
+    $("status").querySelector("span").textContent = `${x.message}. Press the button to try again.`;
+  }
+  btn.disabled = false; btn.removeAttribute("aria-busy");
+  btn.querySelector("use").setAttribute("href", "#i-send"); btn.querySelector("span").textContent = "Ask again"; refresh();
 });
 
 /* ---------- cash out ---------- */
@@ -1168,10 +1187,16 @@ $("close").addEventListener("click", async () => {
   const b = $("close"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
   setStatus($("close-status"), `${icon("loader")}<span>Sending the close transaction…</span>`);
   try {
-    const r = await fetch("/api/close?p=" + prov, { method: "POST" }).then((x) => x.json());
-    if (r.error) throw new Error(r.error);
-    setStatus($("close-status"), `${icon("check")}<span>Closed in ${link("tx", r.hash)}. The rest went back to Pepe.</span>`);
-    toast("Channel settled on testnet. The rest went back to Pepe.");
+    const res = await fetch("/api/close?p=" + prov, { method: "POST" }), r = await res.json();
+    if (res.status === 400) {
+      // Nothing to cash yet: no transaction was tried, so it is a hint and not a failure.
+      const say = r.error.charAt(0).toUpperCase() + r.error.slice(1);
+      setStatus($("close-status"), `${icon("coins")}<span></span>`); $("close-status").querySelector("span").textContent = say;
+    } else {
+      if (r.error) throw new Error(r.error);
+      setStatus($("close-status"), `${icon("check")}<span>Closed in ${link("tx", r.hash)}. The rest went back to Pepe.</span>`);
+      toast("Channel settled on testnet. The rest went back to Pepe.");
+    }
   } catch (e) {
     setStatus($("close-status"), `${icon("alert")}<span>${e.message}</span>`, true);
     toast("The close transaction failed. See the message under the button.", true);
@@ -1232,25 +1257,25 @@ $("freeze").addEventListener("click", () => setFrozen(!frozen, "owner"));
 $("unfreeze-agent").addEventListener("click", () => setFrozen(false, "agent"));
 
 /* ---------- reclaim: provider vanished ---------- */
-$("reclaim").addEventListener("click", () => {
+$("reclaim").addEventListener("click", async () => {
   const b = $("reclaim"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
   setStatus($("reclaim-status"), `${icon("loader")}<span>Starting the close…</span>`);
-  const es = new EventSource("/api/reclaim?p=" + prov);
-  const end = () => { es.close(); b.disabled = false; b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-clock"); refresh(); };
-  es.addEventListener("info", (ev) => {
-    setStatus($("reclaim-status"), `${icon("loader")}<span></span>`);
-    $("reclaim-status").querySelector("span").textContent = JSON.parse(ev.data);
-  });
-  es.addEventListener("done", (ev) => {
-    const r = JSON.parse(ev.data);
-    setStatus($("reclaim-status"), `${icon("check")}<span>${fmt(r.refunded)} USDC back to Pepe${r.refundTx ? " in " + link("tx", r.refundTx) : ""}. The provider cashed ${fmt(r.providerTook)} USDC for the tokens Pepe received.</span>`);
-    toast(`${fmt(r.refunded)} USDC back in Pepe's account.`);
-    end();
-  });
-  es.addEventListener("error", (ev) => {
-    setStatus($("reclaim-status"), `${icon("alert")}<span>${ev.data ? JSON.parse(ev.data) : "Lost the connection to the demo server"}. Press the button to try again.</span>`, true);
-    end();
-  });
+  try {
+    await postStream("/api/reclaim?p=" + prov, {
+      info: (t) => {
+        setStatus($("reclaim-status"), `${icon("loader")}<span></span>`);
+        $("reclaim-status").querySelector("span").textContent = t;
+      },
+      done: (r) => {
+        setStatus($("reclaim-status"), `${icon("check")}<span>${fmt(r.refunded)} USDC back to Pepe${r.refundTx ? " in " + link("tx", r.refundTx) : ""}. The provider cashed ${fmt(r.providerTook)} USDC for the tokens Pepe received.</span>`);
+        toast(`${fmt(r.refunded)} USDC back in Pepe's account.`);
+      },
+    });
+  } catch (x) {
+    setStatus($("reclaim-status"), `${icon("alert")}<span></span>`, true);
+    $("reclaim-status").querySelector("span").textContent = `${x.message}. Press the button to try again.`;
+  }
+  b.disabled = false; b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-clock"); refresh();
 });
 
 /* ---------- attacks ---------- */
