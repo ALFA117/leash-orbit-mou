@@ -424,5 +424,86 @@
         "fee_charged_stroops": 14809
       }
     }
+  },
+  "leashed_public-pepe-v6": {
+    "date": "2026-12-25T16:56:24.370Z",
+    "label": "public Pepe on channel-guard v6: approved merchant, 0.01 USDC (Stellar testnet)",
+    "account": "CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP",
+    "ruleId": 1,
+    "guard": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+    "merchant": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK",
+    "amount": "100000",
+    "expected": {
+      "outcome": "settled"
+    },
+    "asExpected": true,
+    "why": "settled as expected",
+    "x402Flow": {
+      "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+      "settled": true,
+      "status": 200,
+      "body": {
+        "summary": "Leash Orbit Mou: an AI agent pays per token for answers over Stellar payment channels, from a smart account whose spending rule is enforced on chain by channel-guard.",
+        "paid": {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          "amount": "100000",
+          "payTo": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK"
+        },
+        "note": "Stellar testnet only. Test money, test data."
+      },
+      "settlement": {
+        "success": true,
+        "payer": "CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP",
+        "transaction": "27d9075088625889fc4179e45feb52bc58a76b9992603cf44b885b232983ee6e",
+        "network": "stellar:testnet"
+      }
+    },
+    "facilitatorVerify": [
+      {
+        "facilitator": "public facilitator (https://www.x402.org/facilitator)",
+        "status": 200,
+        "body": {
+          "isValid": true,
+          "payer": "CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP"
+        }
+      },
+      {
+        "facilitator": "local facilitator (http://127.0.0.1:9143)",
+        "status": 200,
+        "body": {
+          "isValid": true,
+          "payer": "CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP"
+        }
+      }
+    ],
+    "enforcingSimulation": {
+      "ok": true,
+      "contractErrors": [],
+      "events": [
+        "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA:transfer"
+      ],
+      "verdict": {
+        "byGuard": false
+      }
+    },
+    "fee": {
+      "measured": true,
+      "minResourceFeeStroops": 19514,
+      "inclusionFeeStroops": 100,
+      "totalStroops": 19614,
+      "ceilingStroops": 50000,
+      "underCeiling": true
+    },
+    "settlement": {
+      "transaction": "27d9075088625889fc4179e45feb52bc58a76b9992603cf44b885b232983ee6e",
+      "explorer": "https://stellar.expert/explorer/testnet/tx/27d9075088625889fc4179e45feb52bc58a76b9992603cf44b885b232983ee6e",
+      "horizon": {
+        "successful": true,
+        "ledger": 6438824,
+        "fee_charged_stroops": 14627
+      }
+    }
   }
 }

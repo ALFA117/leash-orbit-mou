@@ -2,11 +2,13 @@
  * A leashed smart account (C address) pays the local seller over x402.
  *
  * Which account pays is read from a leash file (account, agent key file, rule
- * id, guard, verifier, expected outcome). Pointing at another file, for example
- * a channel-guard v6 deployment that approved this seller's merchant, is the
- * only change needed to run the same payment against it:
+ * id, guard, verifier, merchant, expected outcome). The default is public Pepe on
+ * channel-guard v6: its agent key is published on purpose, so the payment settles
+ * for real (0.01 testnet USDC to the approved merchant) with no key of your own.
+ * Pointing at another file is the only change needed to pay from another account:
  *
- *   pnpm pay-leashed                               leash/public-pepe-v5.json
+ *   pnpm pay-leashed                               leash/public-pepe-v6.json
+ *   pnpm pay-leashed leash/public-pepe-v5.json     the older guard, which refuses (#4110)
  *   pnpm pay-leashed path/to/leash.json            another deployment
  *   X402_LEASH=path/to/leash.json pnpm pay-leashed
  *   X402_FACILITATOR=local pnpm pay-leashed        seller uses the local facilitator
@@ -16,7 +18,8 @@
  *  2. the same signed transfer sent to the /verify endpoint of the public
  *     facilitator and of the local facilitator (verify simulates; nothing is sent);
  *  3. an RPC simulateTransaction of that transfer in enforcing mode, which runs
- *     the account's __check_auth and its policies, to name the contract that refused.
+ *     the account's __check_auth and its policies, to measure the fee or to name
+ *     the contract that refused.
  */
 import type { Server } from "node:http";
 import { basename, join } from "node:path";
@@ -47,9 +50,12 @@ import { createLocalFacilitator } from "./local-facilitator.ts";
 import { leashedSigner, leashedTransfer, loadLeash, simulateEnforcing, type EnforcingSimulation, type Leash } from "./leashed.ts";
 import { recordResult } from "./result.ts";
 import { createSeller } from "./seller.ts";
-import { ensureUsdcTrustline, fundWithFriendbot, horizonTx, keypair, loadOrCreateKeys } from "./wallet.ts";
+import { ensureUsdcTrustline, findBySignedEntry, fundWithFriendbot, horizonTx, keypair, loadOrCreateKeys, type HorizonTx } from "./wallet.ts";
 
-export const DEFAULT_LEASH = join(PKG_DIR, "leash", "public-pepe-v5.json");
+/** Public Pepe on channel-guard v6: settles, with a key that is public on purpose. */
+export const DEFAULT_LEASH = join(PKG_DIR, "leash", "public-pepe-v6.json");
+/** Public Pepe on channel-guard v5, kept as history: refused with #4110. */
+export const V5_LEASH = join(PKG_DIR, "leash", "public-pepe-v5.json");
 /** Inclusion fee the @x402/stellar 2.34.0 facilitator adds to the resource fee before comparing with its ceiling. */
 export const DEFAULT_INCLUSION_FEE_STROOPS = 100;
 
@@ -106,6 +112,12 @@ export function matchesExpectation(leash: Pick<Leash, "expect">, settled: boolea
   return { ok: false, why: `expected #${exp.code} ${exp.name} from channel-guard, got ${describeCode(verdict.code)} from ${verdict.contract ?? "nobody"}` };
 }
 
+/** Money moved but the x402 exchange did not finish: never "as expected", and never "no settlement". */
+export function lostAnswer(leash: Pick<Leash, "expect">, hash: string): { ok: boolean; why: string } {
+  const refusal = leash.expect?.outcome === "refused" ? ` (expected refusal #${leash.expect.code} ${leash.expect.name})` : "";
+  return { ok: false, why: `the payment settled on chain (${hash}) but the facilitator's answer was lost, so the seller did not serve the page${refusal}. Running again pays again` };
+}
+
 function errorText(e: unknown): string {
   const err = e as Error & { cause?: unknown };
   const cause = err.cause ? ` (cause: ${String((err.cause as Error).message ?? err.cause)})` : "";
@@ -130,14 +142,19 @@ export async function payLeashed(file = leashFile()) {
   const leash = loadLeash(file);
   console.log(`Leashed x402 payer: ${leash.label}`);
   console.log(`  account ${leash.account}, rule ${leash.ruleId}, guard ${leash.guard}`);
-  console.log(`  agent key ${leash.agentPublicHex} (from ${basename(file)}; never printed in full)`);
+  console.log(`  agent public key ${leash.agentPublicHex}`);
 
-  const keys = loadOrCreateKeys(["merchant", "facilitator"]);
-  await fundWithFriendbot(keys.merchant.publicKey);
-  await ensureUsdcTrustline(keypair(keys.merchant));
-  await fundWithFriendbot(keys.facilitator.publicKey);
-  const merchant = leash.merchant ?? keys.merchant.publicKey;
   const choice = facilitatorChoice();
+  let merchant = leash.merchant;
+  if (!merchant) {
+    const fresh = loadOrCreateKeys(["merchant"]).merchant;
+    await fundWithFriendbot(fresh.publicKey);
+    await ensureUsdcTrustline(keypair(fresh));
+    merchant = fresh.publicKey;
+  }
+  const facilitator = loadOrCreateKeys(["facilitator"]).facilitator;
+  // Verify only simulates. The local facilitator's account must exist only when it settles.
+  if (choice.kind === "local") await fundWithFriendbot(facilitator.publicKey);
   const local = { kind: "local", port: FACILITATOR_PORT } as const;
   const lines: string[] = [];
   const say = (line: string) => {
@@ -147,7 +164,7 @@ export async function payLeashed(file = leashFile()) {
 
   const servers: Server[] = [];
   try {
-    const lf = createLocalFacilitator({ secret: keys.facilitator.secret, maxTransactionFeeStroops: MAX_FEE_STROOPS, log: say });
+    const lf = createLocalFacilitator({ secret: facilitator.secret, maxTransactionFeeStroops: MAX_FEE_STROOPS, log: say });
     servers.push(await listen(lf.app, local.port));
     say(`local facilitator up on ${facilitatorUrl(local)}, maxTransactionFeeStroops ${lf.maxTransactionFeeStroops}`);
     servers.push(await listen(createSeller({ payTo: merchant, facilitatorUrl: facilitatorUrl(choice), log: say, ...(leash.price ? { priceUnits: BigInt(leash.price) } : {}) }), SELLER_PORT));
@@ -157,8 +174,12 @@ export async function payLeashed(file = leashFile()) {
     // 1. the full x402 flow
     console.log("\n1. x402 flow (@x402/fetch, leashed ClientStellarSigner)");
     const flow: FlowOutcome = { facilitator: facilitatorLabel(choice), settled: false };
+    let signedEntry: string | undefined;
     try {
-      const client = new x402Client().register(NETWORK, new ExactStellarScheme(leashedSigner(leash), { url: RPC_URL }));
+      const signer = leashedSigner(leash, (entry) => {
+        signedEntry = entry;
+      });
+      const client = new x402Client().register(NETWORK, new ExactStellarScheme(signer, { url: RPC_URL }));
       const res = await wrapFetchWithPayment(fetch, client)(url);
       flow.status = res.status;
       const text = await res.text();
@@ -208,7 +229,9 @@ export async function payLeashed(file = leashFile()) {
     const verdict = guardVerdict(sim.errors, leash.guard);
     if (sim.ok) say(`simulation succeeded; contract events: ${JSON.stringify(sim.events)}`);
     else say(`simulation failed: ${sim.error}; contract errors (innermost first): ${JSON.stringify(sim.errors)}`);
-    say(verdict.byGuard ? `refused by channel-guard ${leash.guard}: ${describeCode(verdict.code)}` : `not a channel-guard refusal (${describeCode(verdict.code)})`);
+    if (verdict.byGuard) say(`refused by channel-guard ${leash.guard}: ${describeCode(verdict.code)}`);
+    else if (sim.ok) say(`allowed by channel-guard ${leash.guard}`);
+    else say(`not a channel-guard refusal (${describeCode(verdict.code)})`);
 
     const fee = feeMeasure(sim, lf.maxTransactionFeeStroops);
     say(fee.measured ? `resource fee ${fee.minResourceFeeStroops} + inclusion ${fee.inclusionFeeStroops} = ${fee.totalStroops} stroops vs the local facilitator's ceiling ${fee.ceilingStroops}` : `fee: not measurable here, ${fee.why}`);
@@ -219,7 +242,14 @@ export async function payLeashed(file = leashFile()) {
       horizon = { successful: tx.successful, ledger: tx.ledger, fee_charged_stroops: Number(tx.fee_charged) };
       say(`settled: ${flow.settlement.transaction} on Horizon testnet successful=${tx.successful}, fee_charged ${tx.fee_charged} stroops, ${expertTx(flow.settlement.transaction)}`);
     }
-    const check = matchesExpectation(leash, flow.settled && horizon?.successful === true, verdict);
+    // The seller answered but reported no settlement. The facilitator may still have settled and lost its answer.
+    let lost: HorizonTx | undefined;
+    if (!flow.settled && flow.status !== undefined && sim.ok && signedEntry) {
+      say("no settlement reported; looking for this signed payment on Horizon");
+      lost = await findBySignedEntry(merchant, signedEntry);
+      say(lost ? `found: ${lost.hash} successful=${lost.successful}, ${expertTx(lost.hash)}` : "not found: no money moved so far");
+    }
+    const check = lost?.successful ? lostAnswer(leash, lost.hash) : matchesExpectation(leash, flow.settled && horizon?.successful === true, verdict);
     console.log(`\n${check.ok ? "As expected" : "NOT as expected"}: ${check.why}`);
 
     recordResult(`leashed_${basename(leash.file, ".json")}`, {
@@ -238,6 +268,7 @@ export async function payLeashed(file = leashFile()) {
       enforcingSimulation: { ok: sim.ok, error: sim.error, contractErrors: sim.errors, events: sim.events, verdict },
       fee,
       ...(horizon && flow.settlement ? { settlement: { transaction: flow.settlement.transaction, explorer: expertTx(flow.settlement.transaction), horizon } } : {}),
+      ...(lost ? { foundOnHorizonOnly: { transaction: lost.hash, explorer: expertTx(lost.hash), horizon: { successful: lost.successful, ledger: lost.ledger, fee_charged_stroops: Number(lost.fee_charged) } } } : {}),
     });
     console.log(`Run recorded in ${RESULT_FILE}${RESULT_FILE === COMMITTED_RESULT_FILE ? " (the committed record)" : " (set X402_RECORD=1 to update the committed result-testnet.json)"}`);
     if (!check.ok) process.exitCode = 1;
