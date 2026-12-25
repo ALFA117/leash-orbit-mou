@@ -10,6 +10,7 @@ import WebSocket from "ws";
 import { Address, xdr } from "@stellar/stellar-sdk";
 import { dataDir } from "../lib/config.ts";
 import type { AgentActors } from "../lib/actors.ts";
+import type { Announcement } from "../lib/announce.ts";
 import { channelAddress, closeStart, openChannel, readChannel, refund, topUp, type ChannelState } from "../lib/channel.ts";
 import { SorobanError } from "../lib/soroban.ts";
 import { CHARS_PER_TOKEN, estimateTokens } from "../lib/llm.ts";
@@ -37,6 +38,8 @@ export interface AskResult {
   paid: bigint;
   /** What this answer's vouchers paid on top of `paid`: tokens an earlier stream left unpaid. Missing when there were none. */
   settled?: bigint;
+  /** The prompt's tokens, when the provider charged for them and a voucher paid it (part of `paid`). Missing when the prompt was free. */
+  inputTokens?: number;
   model: string;
   reportedOutputTokens?: number;
   finish: Finish;
@@ -152,6 +155,24 @@ export class Pepe {
    */
   expectedInputCost(prompt: Prompt, provider = this.a.dep.provider): bigint {
     return BigInt(inputTokens(prompt)) * (this.quotedInput.get(provider) ?? this.maxInputPricePerToken);
+  }
+
+  /**
+   * Stops before any money is locked when the server at the provider's URL says it is another provider,
+   * or asks more than Pepe's caps. What it says is only a hint, so a match proves nothing: channel-guard
+   * still decides who may be paid, and `ask` checks the price again on "ready", which is the one that counts.
+   */
+  checkAnnounced(said: Announcement, provider = this.a.dep.provider): void {
+    const stop = (why: string) => {
+      throw new Error(`${why}; no channel was opened or topped up`);
+    };
+    if (said.address !== undefined && said.address !== provider) {
+      stop(`the provider at this URL is ${said.address}, but Pepe is set to pay ${provider}: check PROVIDER_URL and PROVIDER_ADDRESS`);
+    }
+    if (said.price !== undefined && said.price > this.maxPricePerToken) stop(`the provider asks ${said.price} per token, more than the ${this.maxPricePerToken} Pepe accepts`);
+    if (said.inputPrice !== undefined && said.inputPrice > this.maxInputPricePerToken) {
+      stop(`the provider asks ${said.inputPrice} per input token, more than the ${this.maxInputPricePerToken} Pepe accepts`);
+    }
   }
 
   /** The channel Pepe pays this provider through: the newest open one. */
@@ -445,6 +466,25 @@ export class Pepe {
     if (c && unpaid > 0n) this.book.addSigned(c.channel, unpaid);
   }
 
+  /**
+   * Asks for one answer and pays for it, voucher by voucher, over one WebSocket. No transaction is sent.
+   *
+   * 1. Open: names the channel, with Pepe's best voucher so far (`resume`), which settles what it already signed.
+   * 2. Prove: signs the provider's random challenge, if it sends one. A proof moves no money.
+   * 3. Ready: accepts one price, once. Refused here, before any voucher: a price above Pepe's caps, another
+   *    idea of what is already paid, more old debt than Pepe takes on, more prompt tokens than Pepe counts.
+   * 4. Tokens: counts them itself, from the text that arrived, and works out the new total.
+   * 5. Pays: signs a voucher for that total, writes it in the channel book, and only then sends it. A crash
+   *    in between leaves Pepe believing it paid more than it did, never less.
+   * 6. Done, an error, a cancel or silence: hangs up. What arrived before a cancel is still paid.
+   *
+   * A voucher is cumulative, so signing one is agreeing to its whole amount. Pepe never signs past:
+   * - the text it received, at the accepted price, plus the prompt's price and old debt accepted in step 3.
+   *   A provider that claims more gets nothing further;
+   * - its price caps (`maxPricePerToken`, `maxInputPricePerToken`);
+   * - the cap for one request: twice `maxTokens` at Pepe's highest price, plus the prompt and the old debt;
+   * - the channel's deposit, when the book knows it (every channel opened or reused by `ensureChannel`).
+   */
   ask(url: string, c: SavedChannel, prompt: Prompt, maxTokens: number, ev: AskEvents = {}): Promise<AskResult> {
     // Nothing is sent and nothing is signed for a request that is already over.
     if (ev.signal?.aborted) return Promise.reject(new CancelledError());
@@ -470,6 +510,7 @@ export class Pepe {
     // What the prompt costs, once the provider's "ready" is accepted. Pepe counts the prompt's tokens itself.
     const promptTokens = inputTokens(prompt);
     let inputCost = 0n;
+    let chargedTokens = 0;
     // The book may be newer than `c` if another request finished in between. Never start below either.
     const latest = this.book.get(c.channel);
     const start = latest && BigInt(latest.signed) > BigInt(c.signed) ? BigInt(latest.signed) : BigInt(c.signed);
@@ -488,7 +529,7 @@ export class Pepe {
       // The first voucher pays everything old, and `paid` is only this answer.
       const old = vouchers > 0 ? carried : 0n;
       const settled = vouchers > 0 ? debt + carried : 0n;
-      return { text, tokens: received, vouchers, paid: signed - start - old, ...(settled > 0n ? { settled } : {}), model, finish: "stop", ...more };
+      return { text, tokens: received, vouchers, paid: signed - start - old, ...(settled > 0n ? { settled } : {}), ...(vouchers > 0 && chargedTokens > 0 ? { inputTokens: chargedTokens } : {}), model, finish: "stop", ...more };
     };
 
     const maxPayload = maxProviderMessageBytes(maxTokens);
@@ -604,6 +645,7 @@ export class Pepe {
               }
               if (msg.inputTokens > promptTokens) return stop(`the provider counts ${msg.inputTokens} input tokens, but the prompt has ${promptTokens}`);
               inputCost = BigInt(msg.inputTokens) * inputPrice;
+              if (inputPrice > 0n) chargedTokens = msg.inputTokens;
             }
             // Set only now: after a cancel Pepe still reads messages, and must not pay a price it refused.
             price = asked;

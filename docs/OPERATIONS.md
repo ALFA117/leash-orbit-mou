@@ -57,7 +57,9 @@ After the first `./scripts/run.sh`, which makes the keys, try it with three term
 - **Streaming and full conversations work.** Each answer also says what it cost, in a `leash` field.
 - **The channel refills itself.** When too little is left for the next answer, Pepe tops the channel up, and channel-guard counts that in the same daily budget.
 - **If the leash refuses, the app gets a normal error:** HTTP 402 with the reason, for example `channel-guard #4104 ProviderNotApproved`. The leash acts on-chain, so it refuses when Pepe needs a new channel or a top-up. Money already in an open channel can still pay that approved provider, up to the deposit.
-- **If no provider answers, nothing is locked:** the app gets HTTP 502 before Pepe opens a channel. If an answer fails halfway, the error says how much was already paid.
+- **See a refusal:** `pnpm reclaim` (about a minute), `pnpm freeze`, `pnpm example`, then `pnpm unfreeze`. Reclaim first, because money already in an open channel can still pay while Pepe is frozen. The example prints the reason and exits 1.
+- **If no provider answers, nothing is locked:** the app gets HTTP 502 before Pepe opens a channel. The same happens when the provider announces another address than the one Pepe pays, or a price above Pepe's ceiling. If an answer fails halfway, the error says how much was already paid.
+- **To pay another approved provider,** set `PROVIDER_URL` and `PROVIDER_ADDRESS` (its `G...` address) for `pnpm gateway` or `pnpm agent`. With `pnpm demo` running, provider B is at `ws://localhost:8787/b`.
 - **If the app hangs up, the spending stops.**
 - **Only this machine can use it.** Other web pages are refused. Set `LEASH_GATEWAY_KEY` to also require a key from local apps.
 
@@ -77,7 +79,7 @@ With the owner's key only. `pnpm run owner <command>` loads `.env.testnet.owner`
 
 | Command | What it does |
 |---|---|
-| `status` | read-only: daily limit and today's spend, the freeze, each provider with its own cap and today's spend, merchants and `max_payment`, terms, the voucher key, how long the guard's code, instance and the rule's entries stay on-chain, and whether the fee payer is funded |
+| `status` | read-only: daily limit and today's spend, the freeze, Pepe's USDC balance and each channel that still holds money (from channel-guard's events, which the RPC keeps for about 7 days), each provider with its own cap and today's spend, merchants and `max_payment`, terms, the voucher key, how long the guard's code, instance and the rule's entries stay on-chain, and whether the fee payer is funded |
 | `freeze`, `unfreeze` | the emergency stop (`set_frozen`) |
 | `approve <G...>`, `remove <G...>` | add or remove a provider (`set_providers`) |
 | `limit <usdc>` | the daily limit (`set_daily_limit`); refused before signing if it would be under `max_payment` |

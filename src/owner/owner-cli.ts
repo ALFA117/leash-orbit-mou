@@ -14,6 +14,8 @@ import {
   fundHint,
   keepAlive,
   loadOwner,
+  type MoneyReader,
+  moneyLines,
   type Outcome,
   type OwnerActors,
   parseAddress,
@@ -33,7 +35,7 @@ import {
 const HELP = `pnpm run owner <command> [--dry-run]   (not \`pnpm owner\`, which is pnpm's registry command)
 
 Read only:
-  status                         params, today's spend, freeze, providers and their caps, merchants, TTLs
+  status                         params, today's spend, freeze, Pepe's balance and channels, providers and their caps, merchants, TTLs
   terms                          the channel factory, the token and the longest refund wait
 
 Owner writes (signed through the owner rule; --dry-run simulates and sends nothing):
@@ -68,12 +70,13 @@ function arg(i: number, name: string): string {
   return v;
 }
 
-async function status(o: OwnerActors): Promise<void> {
+async function status(o: OwnerActors & MoneyReader): Promise<void> {
   const s = await readStatus(o);
   const p = s.params;
   console.log(`channel-guard ${o.dep.channelGuard}, Pepe's account ${o.dep.pepeAccount}, agent rule ${o.dep.agentRuleId}, at ledger ${s.ledger}`);
   console.log(`frozen:        ${s.frozen ? "YES (no money into channels)" : "no"}`);
   console.log(`daily limit:   ${formatUsdc(p.daily_limit)}, spent today ${formatUsdc(s.spentToday)}, left ${formatUsdc(p.daily_limit - s.spentToday > 0n ? p.daily_limit - s.spentToday : 0n)}`);
+  for (const line of await moneyLines(o, s.ledger)) console.log(line);
   console.log(`providers:     ${s.providers.length}`);
   for (const pr of s.providers) {
     console.log(`  ${pr.address}  spent today ${formatUsdc(pr.spentToday)}, own cap ${pr.limit === undefined ? "none (daily limit only)" : formatUsdc(pr.limit)}`);
@@ -133,7 +136,7 @@ if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
 
 const readOnly = cmd === "status" || (cmd === "terms" && rest[0] !== "set");
 if (cmd === "terms" && rest[0] !== undefined && rest[0] !== "set") usage("terms takes no argument, or `set <factory> <token> <wait>`");
-let o: OwnerActors | undefined;
+let o: ReturnType<typeof loadOwner> | undefined;
 try {
   // Reads and dry runs only simulate, so they work before the fee payer is funded.
   o = loadOwner({ dryRun: dryRun || readOnly });

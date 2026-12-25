@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { WebSocketServer } from "ws";
 import { ROOT } from "../lib/config.ts";
+import { announceHeaders } from "../lib/announce.ts";
 import type { Actors } from "../lib/actors.ts";
 import { readChannel } from "../lib/channel.ts";
 import type { Provider } from "../provider/provider.ts";
@@ -72,13 +73,15 @@ function signsAsOwner(url: URL): boolean {
 const toJson = (body: unknown) =>
   JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)).replace(/[\u2028\u2029]/g, (c) => (c === "\u2028" ? "\\u2028" : "\\u2029"));
 
-/** Takes payments over WebSocket on the demo's port. Each provider answers on its own path, and the first one on any other. */
+/** Takes payments over WebSocket on the demo's port. Each provider answers on its own path, and the first one on any other. The handshake says which one it is and what it asks. */
 export function acceptPayments(demo: Pick<Demo, "http" | "sameSite">, providers: DemoProvider[]): WebSocketServer {
   const wss = new WebSocketServer({ server: demo.http, verifyClient: (info: { req: IncomingMessage }) => demo.sameSite(info.req) });
-  return wss.on("connection", (ws, req) => {
+  const at = (req: IncomingMessage) => {
     const path = URL.parse(req.url ?? "/", "http://x")?.pathname;
-    (providers.find((x) => x.path === path) ?? providers[0]!).p.handle(ws);
-  });
+    return (providers.find((x) => x.path === path) ?? providers[0]!).p;
+  };
+  wss.on("headers", (headers, req) => void headers.push(...announceHeaders(at(req))));
+  return wss.on("connection", (ws, req) => at(req).handle(ws));
 }
 
 export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, controls = CONTROLS }: DemoDeps): Demo {

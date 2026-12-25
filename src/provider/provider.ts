@@ -206,12 +206,20 @@ export class Provider {
     return this.books.get(channel)?.best;
   }
 
-  channels(): { channel: string; paid: string; deposited: string }[] {
-    return [...this.books.values()].map((b) => ({
-      channel: b.state.channel,
-      paid: (b.best?.amount ?? 0n).toString(),
-      deposited: (b.state.deposited ?? 0n).toString(),
-    }));
+  /**
+   * Every channel this provider knows, open ones first. No RPC call: the status is what the watcher last
+   * saw, so after a restart, or a close, it takes two of its passes (about 10 s) to say "closed".
+   */
+  channels(): { channel: string; status: "open" | "closing" | "closed"; paid: string; deposited: string }[] {
+    const order = { open: 0, closing: 1, closed: 2 };
+    return [...this.books.values()]
+      .map((b) => ({
+        channel: b.state.channel,
+        status: (b.emptyReads ?? 0) >= EMPTY_READS ? ("closed" as const) : b.closing ? ("closing" as const) : ("open" as const),
+        paid: (b.best?.amount ?? 0n).toString(),
+        deposited: (b.state.deposited ?? 0n).toString(),
+      }))
+      .sort((x, y) => order[x.status] - order[y.status]);
   }
 
   /** Checks the channel on-chain before serving: our channel code, paying this provider, in USDC, still open. */
@@ -422,6 +430,26 @@ export class Provider {
     return closing || s.abort.signal.aborted;
   }
 
+  /**
+   * Serves one answer on one channel. The order matters: each step protects the provider before the next one
+   * costs it something.
+   *
+   * 1. The prompt's size, before anything is read or run.
+   * 2. `admit`: the channel on-chain is known code, pays this provider, in USDC, and is not closing.
+   * 3. Proof: the client signs a fresh challenge with the channel's voucher key. No credit before that.
+   * 4. Takes the channel: one connection at a time, with no `await` between the last check and `live.set`.
+   * 5. Old debt: `resume` settles what it can. The rest goes in "ready" as `unpaid`, for the first voucher.
+   * 6. The prompt, if it is charged (and a debt that fills the credit window), is paid before the model runs.
+   * 7. Streams. A batch is held back until the vouchers leave room for it.
+   *
+   * What the provider never goes past:
+   * - CREDIT_TOKENS (32) of unpaid text per channel, not per request. One batch larger than that is sent only
+   *   when everything before it is paid;
+   * - what the deposit can still pay: `maxTokens` is cut to it;
+   * - one credit window without a new look at the channel: before the next one it is read again, because a
+   *   voucher on a closing channel may pay nothing;
+   * - a voucher that is not on disk: if it cannot be saved, nothing more is served.
+   */
   private async serve(ws: WebSocket, s: Session, msg: Extract<AgentMsg, { type: "open" }>): Promise<void> {
     // Before anything costs the provider: no channel read, no model, no voucher asked.
     const promptTokens = inputTokens(msg.prompt);
@@ -629,6 +657,8 @@ export class Provider {
       const channel = b.state.channel;
       try {
         const state = await this.read(channel);
+        // Loaded from disk with only its id: from now on it also says what was deposited. `admit` reads it again before serving.
+        if (b.state.deposited === undefined) b.state = state;
         b.emptyReads = state.balance === 0n ? (b.emptyReads ?? 0) + 1 : 0;
         // One "balance 0" can be a wrong answer: it ends the live answer, but only a second one closes the channel for good.
         if (state.closeEffectiveAt !== undefined || b.emptyReads >= EMPTY_READS) this.markClosing(channel);

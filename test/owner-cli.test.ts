@@ -21,6 +21,8 @@ import {
   formatUsdc,
   keepAlive,
   loadOwner,
+  type MoneyReader,
+  moneyLines,
   type OwnerActors,
   parseAddressList,
   parseUsdc,
@@ -349,6 +351,70 @@ test("status reads params, today's spend, the freeze, each provider's cap and th
   assert.ok(reads.includes("params") && reads.includes("spent_today") && reads.includes("frozen"));
   // Four guard entries and the fee payer's account; no wasm lookup without an instance.
   assert.deepEqual(ledgerKeys.sort(), ["account", "contractData", "contractData", "contractData", "contractData"]);
+});
+
+/** Channels of Pepe as the RPC shows them. `null`: approved, and never opened. An Error: the RPC does not answer for it. */
+function money(channels: Record<string, { balance: bigint; closeAt?: number; code?: string; to?: string } | null | Error>, over: { events?: Error; balance?: Error } = {}): MoneyReader {
+  const CODE = "ab".repeat(32);
+  const sb = {
+    async read(c: string, method: string) {
+      if (c === TOKEN) {
+        if (over.balance) throw over.balance;
+        return 12_500_000n;
+      }
+      const ch = channels[c] as { balance: bigint };
+      return method === "balance" ? ch.balance : 50_000_000n;
+    },
+    server: {
+      async getHealth() {
+        if (over.events) throw over.events;
+        return { oldestLedger: 2_270, latestLedger: 123_240 };
+      },
+      async getEvents() {
+        const events = Object.keys(channels).map((c) => ({ value: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol("channel"), val: new Address(c).toScVal() })]) }));
+        return { events, cursor: `${123_240n << 32n}-0`, latestLedger: 123_240 };
+      },
+      async getContractData(c: string) {
+        const ch = channels[c];
+        if (ch instanceof Error) throw ch;
+        if (!ch) throw Object.assign(new Error("not found"), { code: 404 });
+        const entry = (k: string, val: xdr.ScVal) => ({ key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(k)]), val });
+        const storage = [entry("To", new Address(ch.to ?? P1).toScVal()), ...(ch.closeAt === undefined ? [] : [entry("CloseEffectiveAtLedger", xdr.ScVal.scvU32(ch.closeAt))])];
+        const executable = { type: "contractExecutableWasm", wasmHash: { value: Buffer.from(ch.code ?? CODE, "hex") } };
+        return { val: { type: "contractData", contractData: { val: { type: "scvContractInstance", instance: { executable, storage } } } } };
+      },
+    },
+  };
+  return { dep: { channelGuard: GUARD, pepeAccount: PEPE, usdc: TOKEN, channelWasmHash: CODE } as Deployment, sb: sb as unknown as MoneyReader["sb"] };
+}
+
+test("status shows Pepe's balance and only the channels that hold money: open, closing, emptied and never opened", async () => {
+  const [open, closing, emptied, never] = [contract(41), contract(42), contract(43), contract(44)];
+  const o = money({ [never]: null, [open]: { balance: 4_000_000n }, [emptied]: { balance: 0n, closeAt: 9 }, [closing]: { balance: 1_000_000n, closeAt: 130_000, to: P2 } });
+  assert.deepEqual(await moneyLines(o, 123_240), [
+    "balance:       1.25 USDC in Pepe's account",
+    "channels:      2 with money, 0.5 USDC inside",
+    `  ${open}  0.4 USDC inside, provider ${P1}, open`,
+    `  ${closing}  0.1 USDC inside, provider ${P2}, closing, refund from ledger 130000`,
+    "  2 more hold nothing or were never opened. Events go back to ledger 2280 (about 7.0 days): older channels are not listed",
+  ]);
+});
+
+test("status never calls a channel empty when the RPC did not answer for it, and does not trust one with other code", async () => {
+  const [silent, foreign] = [contract(45), contract(46)];
+  const o = money({ [silent]: new Error("fetch failed"), [foreign]: { balance: 9_000_000n, code: "cd".repeat(32) } });
+  const lines = await moneyLines(o, 123_240);
+  assert.equal(lines[1], "channels:      0 with money, 0 USDC inside");
+  assert.ok(lines.includes(`  ${silent}  not read: it may hold money, try again`), lines.join("\n"));
+  assert.ok(lines.includes(`  ${foreign}  does not run this deployment's channel code: not counted`), lines.join("\n"));
+  assert.match(lines.at(-1)!, /^ {2}0 more hold nothing/);
+});
+
+test("status keeps its other lines when the events or the balance cannot be read", async () => {
+  assert.deepEqual(await moneyLines(money({}, { events: new Error("fetch failed\nmore") }), 123_240), ["balance:       1.25 USDC in Pepe's account", "channels:      not read (fetch failed)"]);
+  const lines = await moneyLines(money({}, { balance: new Error("busy") }), 123_240);
+  assert.equal(lines[0], "balance:       not read (busy)");
+  assert.equal(lines[1], "channels:      0 with money, 0 USDC inside");
 });
 
 test("a dry-run Soroban client simulates with a fee payer that has no account yet; a sending one refuses", async () => {

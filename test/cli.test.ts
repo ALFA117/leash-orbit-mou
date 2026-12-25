@@ -135,6 +135,7 @@ test("runAgent: with no provider, Pepe is never built and no channel call is mad
         calls.push("pepe");
         return {
           maxPricePerToken: 1000n,
+          checkAnnounced: () => {},
           expectedPrice: () => 1000n,
           expectedInputCost: () => 0n,
           ensureChannel: async () => {
@@ -164,11 +165,13 @@ test("runAgent: the check comes before the channel, and the answer after", async
     deposit: 5_000_000n,
     check: async (u) => {
       calls.push(`check ${u}`);
+      return undefined;
     },
     pepe: () => {
       calls.push("pepe");
       return {
         maxPricePerToken: 1000n,
+        checkAnnounced: () => {},
         expectedPrice: () => 1000n,
         expectedInputCost: () => 7n,
         ensureChannel: async (deposit, _provider, _log, atLeast) => {

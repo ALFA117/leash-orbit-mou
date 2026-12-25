@@ -70,6 +70,7 @@ Every variable the code reads. [.env.example](.env.example) has the same list wi
 | `LEASH_IDLE_MS` | `30000` | Pepe (agent, gateway): how long a silent provider is waited for | no |
 | `GATEWAY_PORT` | `8788` | gateway | no |
 | `PROVIDER_URL` | `ws://localhost:${PORT:-8787}` | agent, gateway, attacks (agent and attacks check it answers before they open a channel) | no |
+| `PROVIDER_ADDRESS` | the `provider` in `deployments/<network>.json` | agent, gateway: who Pepe pays at `PROVIDER_URL`, a `G...` address the owner approved (checked at start; channel-guard refuses any other, `#4104`). Pepe stops before it opens a channel if the server announces another address | no |
 | `VERBOSE` | none | `1`: the CLIs (agent, attacks, reclaim, injection, predict-channel, the owner's commands) print the full stack after their one-line error; `deploy-testnet.sh` with `LEASH_BUILD=1` shows cargo's full build output | no |
 | `DEPOSIT_USDC` | `0.5` | agent, gateway | no |
 | `MAX_TOKENS` | `300` | agent | no |

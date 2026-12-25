@@ -11,6 +11,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type WebSocket, WebSocketServer } from "ws";
+import { announceHeaders } from "../lib/announce.ts";
 import { sameSite } from "../lib/same-site.ts";
 import type { Provider } from "./provider.ts";
 
@@ -96,6 +97,8 @@ export function createProviderServer(provider: Provider, o: ProviderServerOption
       done(true);
     },
   });
+  // Pepe reads these before it locks a deposit.
+  wss.on("headers", (headers) => void headers.push(...announceHeaders(provider)));
   /** Closes the socket, and cuts it off if the peer does not answer the close. */
   const drop = (ws: WebSocket, code: number, reason: string) => {
     ws.close(code, reason);
