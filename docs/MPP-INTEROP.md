@@ -2,7 +2,7 @@
 
 Pepe opened a payment channel through channel-guard. The official [Stellar MPP SDK](https://github.com/stellar/stellar-mpp-sdk), unmodified, then served it, took Pepe's vouchers and closed it on-chain.
 
-> **Testnet only. Recorded data:** two runs, on 2026-12-19 and 2026-12-20 (UTC), with an SDK commit that is not released yet. Every hash below comes from those runs and was confirmed successful on Horizon testnet.
+> **Testnet only. Recorded data:** three runs, on 2026-12-19, 2026-12-20 (channel-guard v5) and 2026-12-25 UTC (channel-guard v6), with an SDK commit that is not released yet. Every hash below comes from those runs and was confirmed successful on Horizon testnet.
 
 ## What ran
 
@@ -72,6 +72,21 @@ After the review fixes (the price check on the paying side, the recovery of an u
 
 The three challenges asked 32000 base units each, the agreed price, and the vouchers were 32000, 64000 and 96000. The receipts had status `success` (references `2cab633e…`, `ed69953b…`, `774d183f…`).
 
+## The third run, 2026-12-25 (testnet, channel-guard v6)
+
+The same `pnpm start`, on channel-guard v6 and with the open model (`LLM_BASE_URL` set, Qwen2.5-1.5B-Instruct on the same laptop). It ran end to end on the first try: three answers paid, then the SDK's close.
+
+**Channel:** [`CCSSSO2L5LIHBSOB2ECQ6FDDRSB2N3BN4NNCGJLYSRXQP3KBCDOLSDGS`](https://stellar.expert/explorer/testnet/contract/CCSSSO2L5LIHBSOB2ECQ6FDDRSB2N3BN4NNCGJLYSRXQP3KBCDOLSDGS)
+
+**Guard:** [`CDWZEUK54Z6O7O25MPKXUOVWTMNIE4ERYEL7ZIRF5AX2WK3A4FK7NEYA`](https://stellar.expert/explorer/testnet/contract/CDWZEUK54Z6O7O25MPKXUOVWTMNIE4ERYEL7ZIRF5AX2WK3A4FK7NEYA). It is the deployment of the [market-price runs](evidence/market-run/README.md), not the one in `deployments/testnet.json`: that Pepe had already used its daily limit. Both guards run the same code, wasm `34140a6b…`.
+
+| Step | Transaction | What Horizon shows |
+|---|---|---|
+| Open, through channel-guard | [`890a0cb04f8234e173d143f51ab4a8e25d0692000671b02b647f9a9737bec090`](https://stellar.expert/explorer/testnet/tx/890a0cb04f8234e173d143f51ab4a8e25d0692000671b02b647f9a9737bec090) | Ledger 6439594, 18:00:29 UTC. 0.0500000 USDC from Pepe's smart account to the channel. Fee 0.0322356 XLM, paid by Pepe's submitter. |
+| Close, by the SDK | [`a44a7fe9f6fb2efe4c9bc18a26efc26d432b52e65c09783f67b536614242bb83`](https://stellar.expert/explorer/testnet/tx/a44a7fe9f6fb2efe4c9bc18a26efc26d432b52e65c09783f67b536614242bb83) | Ledger 6439596, 18:00:39 UTC. 0.0096000 USDC to Provider A, 0.0404000 back to Pepe's smart account. Fee 0.0022444 XLM, paid by Provider A. |
+
+The vouchers were 32000, 64000 and 96000 again, and the receipts had status `success` (references `76c3a43f…`, `71fb7aed…`, `d7852268…`). The answers took 2.4, 1.1 and 1.1 s.
+
 ## What it proves
 
 - **A guarded channel is a normal channel to the SDK.** Pepe opened the channel from a smart account through a policy, and the SDK did not need to know that.
@@ -97,7 +112,7 @@ The three challenges asked 32000 base units each, the agreed price, and the vouc
   - Installing builds it from GitHub, which needs network access to GitHub.
   - pnpm also fetches the SDK's own pnpm (10.33.0) to run its `prepare` script.
 - **The payer trusts the server's price.** The SDK's client signs whatever price each challenge asks, on top of what it already signed. Pepe's own checks per token do not apply on this path. `run.ts` adds one on the paying side: it aborts before signing if a challenge asks anything other than 32000 base units or would go past the deposit. Beyond that, only channel-guard's deposit and daily limit bound the payer.
-- **Testnet only.** Two recorded runs.
+- **Testnet only.** Three recorded runs.
 - **One machine plays both sides,** as in the demo. The server listens on 127.0.0.1 only. Provider A's key is used only for the close.
 - **One direction only.** Our provider does not accept MPP credentials. The reverse direction, the SDK's client paying our provider at a `GET /mpp` route, was not built.
 - **Shared account.** The demo shares Pepe's account, so the balance changes `run.ts` prints may include other activity. The exact amounts are the close's effects on Horizon.
