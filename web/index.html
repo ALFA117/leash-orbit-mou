@@ -169,8 +169,8 @@
   .fold > summary svg { transition: transform .2s; color: var(--muted); } .fold[open] > summary svg { transform: rotate(180deg); }
   .fold[open] > summary { border-bottom: 1px solid var(--line); } .fold[open] { padding-bottom: 20px; }
   .cards3 .fold { margin-top: auto; border-bottom: 0; } .cards3 .fold[open] { padding-bottom: 0; } .cards3 .fold .pair { margin-top: 14px; }
-  @media (min-width: 901px) { .fold > summary { display: none; } .fold { margin-top: 0; } .fold, .fold[open] { border: 0; padding-bottom: 0; } .cards3 .fold .pair { margin-top: 0; } }
-  @media (max-width: 900px) { .end .fold .code-box { margin-top: 20px; } }
+  @media (min-width: 901px) { .fold > summary { display: none; } .fold { margin-top: 0; } .fold, .fold[open] { border: 0; padding-bottom: 0; } .cards3 .fold .pair { margin-top: 0; } .note + .fold > .note { margin-top: 12px; } }
+  @media (max-width: 900px) { .fold .lead { display: none; } }
   code { font: 500 max(14px, .9em) var(--mono); overflow-wrap: anywhere; }
 
   /* costs and the comparison table */
@@ -381,7 +381,7 @@
     <div class="hero" data-static>
       <h1><span class="l">Your agent pays.</span> <span class="l"><span class="hl">You set the limit.</span></span></h1>
       <p class="sub">Pepe, an AI agent, pays for each word (token) of an answer as it arrives, on Stellar, from an account it cannot overspend.</p>
-      <p class="hard"><b>Why it is hard:</b> wallet rules only approve addresses that already exist, and every payment channel (a prepaid jar for one provider) is a new address. <span class="nw">channel-guard</span>, our on-chain rulebook, approves it before it exists.</p>
+      <p class="hard"><b>Why it is hard:</b> wallet rules pay only addresses listed in advance, and each payment channel is a new address. <span class="nw">channel-guard</span> approves it first.</p>
       <div class="row">
         <a class="btn primary" href="#try"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Try to break it, live</a>
         <a class="btn big" href="#video"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Watch the demo</a>
@@ -489,7 +489,7 @@
           </dl></li>
       </ol>
       <p class="note"><b>For developers:</b> attach channel-guard to the agent's rule of any OpenZeppelin smart account. <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/USE-CHANNEL-GUARD.md" target="_blank" rel="noopener">How to use channel-guard</a>.</p>
-      <details class="fold" data-fold open><summary><span><span class="fold-t">What came before</span><span class="fold-d">OpenZeppelin's recipient_guard, the Perch docs, and what is new here</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><p class="note"><b>What came before:</b> OpenZeppelin's <a href="https://github.com/OpenZeppelin/stellar-contracts/blob/main/packages/accounts/src/policies/recipient_guard.rs" target="_blank" rel="noopener">recipient_guard</a> (merged in #1008, in the <a href="https://github.com/OpenZeppelin/stellar-contracts/releases/tag/v0.9.0-rc.1" target="_blank" rel="noopener">v0.9.0-rc.1 pre-release</a>, not yet stable) allows transfers to addresses known in advance. The <a href="https://github.com/stellar-registry/perch/blob/main/docs/DEFERRED.md" target="_blank" rel="noopener">Perch docs</a> describe the same never-run-call pattern for their own policy. As far as we know, no other policy guards payment channels that do not exist yet; tell us if we missed one. Address prediction is channel-guard v1, written on 13 Dec (Mexico City time), the day before the submission period; pieces 2 and 3 were built during it.</p></details>
+      <details class="fold" data-fold open><summary><span><span class="fold-t">What came before</span><span class="fold-d">OpenZeppelin's recipient_guard, the Perch docs, and what is new here</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><p class="note"><b class="lead">What came before:</b> OpenZeppelin's <a href="https://github.com/OpenZeppelin/stellar-contracts/blob/main/packages/accounts/src/policies/recipient_guard.rs" target="_blank" rel="noopener">recipient_guard</a> (merged in #1008, in the <a href="https://github.com/OpenZeppelin/stellar-contracts/releases/tag/v0.9.0-rc.1" target="_blank" rel="noopener">v0.9.0-rc.1 pre-release</a>, not yet stable) allows transfers to addresses known in advance. The <a href="https://github.com/stellar-registry/perch/blob/main/docs/DEFERRED.md" target="_blank" rel="noopener">Perch docs</a> describe the same never-run-call pattern for their own policy. As far as we know, no other policy guards payment channels that do not exist yet; tell us if we missed one. Address prediction is channel-guard v1, written on 13 Dec (Mexico City time), the day before the submission period; pieces 2 and 3 were built during it.</p></details>
     </section>
 
     <section class="split" data-static aria-labelledby="t-rules">
@@ -756,9 +756,9 @@
       <h2 id="t-run">Run it on your machine</h2>
       <p class="sub">Node 22.12+, pnpm, the Stellar CLI and curl. Rust only with LEASH_BUILD=1, to build from source.</p>
       <p class="sub" style="margin-top:8px">One script deploys your own copy of every contract on testnet, with its own testnet accounts.</p>
-      <details class="fold" data-fold open><summary><span><span class="fold-t">The three commands</span><span class="fold-d">Clone, enter, run</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><pre class="code" tabindex="0" aria-label="Commands to run the demo">git clone https://github.com/ALFA117/leash-orbit-mou
+      <pre class="code" tabindex="0" aria-label="Commands to run the demo">git clone https://github.com/ALFA117/leash-orbit-mou
 cd leash-orbit-mou
-./scripts/run.sh</pre></details>
+./scripts/run.sh</pre>
     </section>
 
     <section id="proof" aria-labelledby="t-tx">
@@ -793,10 +793,22 @@ cd leash-orbit-mou
         if (t && openTo(t)) addEventListener("load", () => t.scrollIntoView());
         // The recorded run fills lists above the target after the first scroll, which pushes it away (#proof landed
         // about 2,000 px off on a phone). Land again once it is drawn, unless the visitor has started to scroll.
+        // A reload or back/forward is different: the reader had a place of their own. The browser restores it before
+        // the lists are drawn, so it falls short; go back to the saved place instead of the hash.
+        const nav = performance.getEntriesByType ? performance.getEntriesByType("navigation")[0] : null;
+        const restored = !!nav && nav.type !== "navigate";
+        let savedY = 0;
+        try { if (restored) savedY = Number(sessionStorage.getItem("lom-y")) || 0; } catch { /* storage blocked */ }
+        addEventListener("pagehide", () => { try { sessionStorage.setItem("lom-y", String(Math.round(scrollY))); } catch { /* storage blocked */ } });
         let moved = false;
         const stop = () => { moved = true; };
         ["wheel", "touchstart", "keydown", "pointerdown"].forEach((k) => addEventListener(k, stop, { once: true, passive: true }));
-        document.addEventListener("proof-drawn", () => { const el = byHash(location.hash); if (el && !moved) el.scrollIntoView({ behavior: "instant" }); });
+        document.addEventListener("proof-drawn", () => {
+          if (moved) return;
+          if (restored) { if (savedY > 0) scrollTo({ top: savedY, behavior: "instant" }); return; }
+          const el = byHash(location.hash);
+          if (el) el.scrollIntoView({ behavior: "instant" });
+        });
         // Back to a wide screen: the summary rows are hidden there, so open every fold.
         phone.addEventListener("change", (e) => { if (!e.matches) folds().forEach((d) => { d.open = true; }); });
         addEventListener("hashchange", () => { const el = byHash(location.hash); if (el && openTo(el)) el.scrollIntoView(); });
