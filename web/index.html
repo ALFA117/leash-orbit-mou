@@ -47,7 +47,7 @@
     --r: 8px; --section: clamp(72px, 10vw, 136px);
   }
   [data-theme="light"] {
-    --bg: #F7F7F8; --surface: #FFFFFF; --tint: #EEEEF1; --ink: #141416; --muted: #55555E; --line: #DEDEE3; --field: #8B8B95;
+    --bg: #F7F7F8; --surface: #FFFFFF; --tint: #EEEEF1; --ink: #141416; --muted: #55555E; --line: #DEDEE3; --field: #85858F;
     --accent: #141416; --accent-hover: #34343A; --on-accent: #FFFFFF; --brand: #FFC62E; --brand-ink: #141416; --data: #141416;
     --error: #B3261E; --code-bg: #141416; --code-ink: #EEEEF1; --code-hl: #FFC62E;
     color-scheme: light;
@@ -238,7 +238,7 @@
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 28px; min-width: 0; } .card + .card { margin-top: 24px; }
   .desk h1 { font-size: clamp(32px, 3.6vw, 46px); } .card h2 { font-size: 26px; letter-spacing: -0.02em; } .card .sub { margin-top: 8px; font-size: 16px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; } .field { margin-top: 22px; } label.f, .f { display: block; font: 600 16px/1.3 var(--sans); margin-bottom: 8px; }
-  .chip { min-height: 44px; padding: 8px 16px; border: 1.5px solid var(--line); border-radius: var(--r); background: transparent; color: var(--ink); font: 500 16px/1.2 var(--sans); cursor: pointer; } .chip:hover { border-color: var(--field); }
+  .chip { min-height: 44px; padding: 8px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: transparent; color: var(--ink); font: 500 16px/1.2 var(--sans); cursor: pointer; } .chip:hover { border-color: var(--ink); }
   .chip[aria-pressed="true"] { border-color: var(--ink); background: var(--tint); font-weight: 600; }
   @media (forced-colors: active) { .chip[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; } }
   input[type="text"] { width: 100%; min-height: 52px; padding: 12px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: var(--bg); color: var(--ink); font: 400 16px/1.4 var(--mono); }
@@ -311,6 +311,17 @@
   .code-copy:focus-visible { outline-color: var(--code-hl); }
   .end .code-box { margin-top: 32px; max-width: 760px; }
 </style>
+<noscript><style>
+  #theme, .copy { display: none; }
+  @media (prefers-color-scheme: dark) {
+    [data-theme="light"] {
+      --bg: #111113; --surface: #1B1B1F; --tint: #25252A; --ink: #F2F2F4; --muted: #A9A9B3; --line: #2F2F36; --field: #74747E;
+      --accent: #FFC62E; --accent-hover: #FFD45E; --on-accent: #141416; --data: #FFC62E; --error: #FF9C94; --code-bg: #1B1B1F;
+      color-scheme: dark;
+    }
+    .hl { background: none; color: var(--brand); }
+  }
+</style></noscript>
 <script>
   // A Copy button on every code block. It wraps each <pre class="code"> in a box, so the section markup stays as written.
   document.addEventListener("DOMContentLoaded", function () {
@@ -876,6 +887,7 @@ cd leash-orbit-mou
       preNote.textContent = "Asking testnet: “" + b.textContent + "”…";
       f.requestSubmit(); return;
     }
+    fixing();
     if (b.dataset.act) {
       setAct(b.dataset.act);
       // Paying directly is only allowed to the approved merchant, so offer that case first.
@@ -884,11 +896,13 @@ cd leash-orbit-mou
     if (b.dataset.key) setKey(b.dataset.key);
     if (b.dataset.to) setTo(b.dataset.to);
   });
-  toIn.addEventListener("input", () => { if (toIn.value.trim()) press("[data-to]", null); });
   // A wrong input: say it in the page's own words, mark the field and go to it.
-  const fields = [toIn, usdcIn, waitIn], unmark = () => fields.forEach((i) => i.removeAttribute("aria-invalid"));
-  fields.forEach((i) => i.addEventListener("change", () => i.removeAttribute("aria-invalid")));
-  const wrong = (field, text) => { err.textContent = text; field.setAttribute("aria-invalid", "true"); field.focus(); };
+  let bad = false;
+  const fields = [toIn, usdcIn, waitIn], unmark = () => { bad = false; fields.forEach((i) => i.removeAttribute("aria-invalid")); };
+  // The message goes with the mark. Only then: any other message (a wait, a real send's link) stays.
+  const fixing = () => { if (bad) { unmark(); err.textContent = ""; } };
+  fields.forEach((i) => i.addEventListener("input", () => { fixing(); if (i === toIn && toIn.value.trim()) press("[data-to]", null); }));
+  const wrong = (field, text) => { bad = true; err.textContent = text; field.setAttribute("aria-invalid", "true"); field.focus(); };
   // The limits are the min and max of the fields in the HTML, the same ones the function checks.
   const outOfRange = ({ validity: v }) => Boolean(v?.valueMissing || v?.badInput || v?.rangeUnderflow || v?.rangeOverflow);
   const short = (a) => a.length > 14 ? a.slice(0, 5) + "…" + a.slice(-4) : a;
@@ -983,7 +997,7 @@ cd leash-orbit-mou
     // Disabling the button drops the keyboard focus: keep it on this answer, then move it to what came back.
     const held = document.activeElement === b;
     if (held) b.closest(".try-r").focus({ preventScroll: true });
-    b.disabled = true; err.textContent = "";
+    b.disabled = true; err.textContent = ""; unmark();
     await ask(new URLSearchParams(b.dataset.real), true, b);
     if (held) (!err.textContent ? out.children[0] : b.disabled ? err : b).focus({ preventScroll: true });
   });
@@ -1278,7 +1292,7 @@ async function setLimit(as) {
     if (r.error) throw new Error(r.error);
     const what = scope ? (v ? `${scopeName()}'s daily limit to ${v} USDC` : `no limit of its own for ${scopeName()}`) : `the daily limit to ${v} USDC`;
     if (r.ok) { setStatus($("limit-status"), `${icon("check")}<span>${as === "owner" ? "The owner" : "Pepe"} set ${what} in ${link("tx", r.hash)}.</span>`); toast(scope ? `${scopeName()}: ${v ? "at most " + v + " USDC a day" : "no limit of its own"}.` : `Daily limit is now ${v} USDC.`); }
-    else setStatus($("limit-status"), `${icon("shield")}<span>Blocked: ${escText(r.by)}. Pepe cannot loosen its own leash.</span>`);
+    else setStatus($("limit-status"), `${icon("shield")}<span>Blocked: ${escText(r.by)}. ${as === "agent" ? "Pepe cannot loosen its own leash." : "Try again."}</span>`, as === "owner");
   } catch (e) {
     setStatus($("limit-status"), `${icon("alert")}<span>${escText(e.message)}. Try again.</span>`, true);
   } finally { btns.forEach((b) => (b.disabled = false)); refresh(); }
@@ -1372,6 +1386,7 @@ async function runAttack(a) {
     const cls = stateClass(r); if (cls) el.classList.add(cls);
     stamp.innerHTML = stampFor(r);
     res.innerHTML = "<span></span>"; res.querySelector("span").textContent = r.notRun ? (r.otherRefusal || r.by.startsWith("Not run") ? r.by : r.notApplicable ? `Not run: ${NEEDS_MERCHANT}` : `Not run: ${r.detail} (tap to retry)`) : r.by;
+    if (r.title) el.querySelector("b").textContent = r.title; // over-budget follows the owner's live limit
     el.title = r.detail; results[a.id] = r;
   }
   go(stamp, { scale: [1.3, 1], opacity: [0, 1] }, { duration: 0.25, ease: "easeOut" });

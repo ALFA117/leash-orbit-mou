@@ -179,6 +179,17 @@ export async function runCli(name: string, main: () => Promise<unknown>, opts: {
   if (typeof code === "number") io.exit(code);
 }
 
+/** What `load` returns. If it throws (a missing key), prints `<name>: <one line>` and exits 1. For scripts that do not use runCli. */
+export function loadOrExit<T>(name: string, load: () => T): T {
+  try {
+    return load();
+  } catch (e) {
+    console.error(printable(`${name}: ${describeError(e)}`));
+    verboseStack(e);
+    process.exit(1);
+  }
+}
+
 /** With VERBOSE=1, prints the error's stack after the named line a command already printed. */
 export function verboseStack(e: unknown, env: Record<string, string | undefined> = process.env): void {
   if (env.VERBOSE === "1") console.error(e instanceof Error && e.stack ? e.stack : String(e));

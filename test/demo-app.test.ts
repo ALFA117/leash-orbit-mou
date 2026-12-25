@@ -14,6 +14,7 @@ import { ATTACK_MAX_TOKENS, ATTACK_PROMPT, ATTACKS, type AttackDef, type AttackR
 import type { Actors } from "../src/lib/actors.ts";
 import { CommitmentSigner } from "../src/lib/channel.ts";
 import type { ProviderMsg } from "../src/lib/protocol.ts";
+import { SorobanError } from "../src/lib/soroban.ts";
 
 /** What the chain answers: the attacks and controls take the owner's limits from there. */
 const read = async () => ({ providers: [], daily_limit: 50_000_000n, merchants: ["GSHOP"], max_payment: 1_000_000n });
@@ -394,4 +395,31 @@ test("the page reads the paid stream from a POST: events in order, split anywher
   await assert.rejects(withBody(['event: error\ndata: "Blocked by channel-guard"\n\n']).read("/x", on), /Blocked by channel-guard/);
   await assert.rejects(withBody(['event: text\ndata: "a"\n\n']).read("/x", on), /Lost the connection/);
   await assert.rejects(withBody(['{"error":"busy: later"}'], 409).read("/x", on), /busy: later/);
+});
+
+test("an owner action the network lost is an error, never shown as blocked; a contract's refusal is shown as one", { timeout: 5000 }, async () => {
+  const guard = StrKey.encodeContract(Buffer.alloc(32, 9));
+  let thrown: Error = new Error("fetch failed");
+  const actors = { ...a, dep: { ...a.dep, channelGuard: guard }, sb: { read, invoke: async () => { throw thrown; } } } as unknown as Actors;
+  const d = createDemo({ a: actors, pepe: prices as Pepe, providers, port: 0, host: "0.0.0.0", attacks: [], controls: [] });
+  await new Promise<void>((r) => d.http.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(d.http.address() as AddressInfo).port}`;
+  try {
+    // The RPC did not answer; then: sent, but the RPC lost track of the transaction.
+    for (const e of [new Error("fetch failed"), new SorobanError("tx not found after 60 s", "ab".repeat(32))]) {
+      thrown = e;
+      for (const path of ["/api/limit?usdc=5&as=agent", "/api/freeze?on=0&as=agent"]) {
+        const r = await fetch(base + path, { method: "POST" });
+        assert.equal(r.status, 502, path);
+        assert.ok(((await r.json()) as { error: string }).error, path);
+      }
+    }
+    thrown = new SorobanError("HostError: Error(Contract, #4114)", undefined, [{ code: 4114, contract: guard }]);
+    const r = await fetch(`${base}/api/freeze?on=0&as=agent`, { method: "POST" });
+    assert.equal(r.status, 200);
+    assert.match(((await r.json()) as { by: string }).by, /channel-guard #4114/);
+  } finally {
+    d.http.closeAllConnections();
+    d.http.close();
+  }
 });

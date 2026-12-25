@@ -34,6 +34,8 @@ export function explain(e: unknown, guard: string): { by: string; detail: string
       const why = TX_CODES[e.resultCode.split(" ")[0] ?? ""];
       return { by: `Stellar network: ${e.resultCode}`, detail: why ? `${top}: ${why}` : top };
     }
+    // Sent, but the RPC lost track of it or its time ran out: nobody refused it.
+    if (e.txHash) return { by: "client", detail: top };
     const notes = e.notes.join("; ");
     if (/re-entry/i.test(notes + e.message)) return { by: "Soroban host: contract re-entry refused", detail: `${top} (${notes})` };
     if (/Error\(Crypto, InvalidInput\)/.test(e.message)) return { by: "channel contract: ed25519 voucher check failed", detail: top };

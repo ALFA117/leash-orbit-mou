@@ -13,9 +13,10 @@
 import { Address, xdr } from "@stellar/stellar-sdk";
 import { closeStart, openChannel, readChannel, refund, topUp } from "../lib/channel.ts";
 import { loadActors } from "../lib/actors.ts";
+import { loadOrExit } from "../lib/cli.ts";
 import { explain } from "../lib/explain.ts";
 
-const a = loadActors();
+const a = loadOrExit("prove-revoke", loadActors);
 const target = a.dep.provider2;
 if (!target) throw new Error("no second provider: run `pnpm approve-provider` first");
 

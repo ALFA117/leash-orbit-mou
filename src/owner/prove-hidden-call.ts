@@ -11,11 +11,12 @@
  */
 import { nativeToScVal } from "@stellar/stellar-sdk";
 import { loadActors } from "../lib/actors.ts";
+import { loadOrExit } from "../lib/cli.ts";
 import { closeStart, directTransfer, openChannel, readChannel, refund } from "../lib/channel.ts";
 import { explain } from "../lib/explain.ts";
 import { freeze, unfreeze } from "./freeze.ts";
 
-const a = loadActors();
+const a = loadOrExit("prove-hidden-call", loadActors);
 const USDC = (n: number) => BigInt(Math.round(n * 1e7));
 const open = async (label: string) => {
   const r = await openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(0.1), refundWaitingPeriod: 12, commitment: a.commitment });

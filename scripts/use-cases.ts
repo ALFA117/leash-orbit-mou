@@ -89,6 +89,28 @@ export function parseOnly(text: string | undefined, known: readonly number[]): S
   return new Set(ids.map(Number));
 }
 
+/** The flags in the header above. An unknown one, or one without its value, throws: ignored, it would run every case. */
+export function parseArgs(argv: readonly string[]): { list: boolean; only?: string; port: number; out?: string; deployLog?: string } {
+  const values: Record<string, string> = {};
+  let list = false;
+  for (let i = 0; i < argv.length; i++) {
+    const name = argv[i]!;
+    if (name === "--list") {
+      list = true;
+      continue;
+    }
+    if (!["--only", "--port", "--out", "--deploy-log"].includes(name)) throw new Error(`unknown option "${name}"\n${USAGE}`);
+    const value = argv[++i];
+    if (!value || value.startsWith("--")) throw new Error(`${name} needs a value\n${USAGE}`);
+    values[name] = value;
+  }
+  const port = values["--port"] ?? "9061";
+  // The gateway and the demo use the next two ports.
+  if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65_533) throw new Error(`--port "${port}": a whole number from 1 to 65533\n${USAGE}`);
+  return { list, only: values["--only"], port: Number(port), out: values["--out"], deployLog: values["--deploy-log"] };
+}
+const USAGE = "usage: pnpm exec tsx scripts/use-cases.ts [--list] [--only 2,3,6] [--port 9061] [--out runs.json] [--deploy-log <file>]";
+
 export interface Tx {
   label: string;
   hash: string;
@@ -875,15 +897,12 @@ async function onHorizon(t: Tx): Promise<Tx> {
 }
 
 async function main(argv: string[]): Promise<number> {
-  const flag = (name: string) => {
-    const i = argv.indexOf(name);
-    return i < 0 ? undefined : argv[i + 1];
-  };
-  if (argv.includes("--list")) {
+  const args = parseArgs(argv);
+  if (args.list) {
     for (const x of CASES) console.log(`${String(x.id).padStart(2)}  ${x.title}: ${x.expected}`);
     return 0;
   }
-  const only = parseOnly(flag("--only"), CASES.map((x) => x.id));
+  const only = parseOnly(args.only, CASES.map((x) => x.id));
   const no = refuseLive(loadDeployment());
   if (no) {
     console.error(`use-cases: ${no}`);
@@ -893,7 +912,7 @@ async function main(argv: string[]): Promise<number> {
     console.error("use-cases: no owner key in this checkout: run ./scripts/run.sh first");
     return 1;
   }
-  const out = flag("--out") ?? join(dataDir(), "use-cases.json");
+  const out = args.out ?? join(dataDir(), "use-cases.json");
   const a = loadActors();
   let current: ServerProc | undefined;
   let txs: Tx[] = [];
@@ -901,8 +920,8 @@ async function main(argv: string[]): Promise<number> {
   const c: Ctx = {
     a,
     owner: loadOwner(),
-    port: Number(flag("--port") ?? 9061),
-    deployLog: flag("--deploy-log"),
+    port: args.port,
+    deployLog: args.deployLog,
     async provider(env = {}) {
       current ??= await start(["-s", "provider"], /^provider G/m, { PORT: String(c.port), ...env });
       return current;

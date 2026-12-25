@@ -114,6 +114,13 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
   const json = (res: ServerResponse, code: number, body: unknown) =>
     res.writeHead(code, { "content-type": "application/json" }).end(toJson(body));
 
+  /** An owner action that failed. Only a refusal by a contract or the Soroban host is one; anything else (the RPC did not answer) proves nothing, so it is an error. */
+  const notAllowed = (res: ServerResponse, e: unknown) => {
+    const x = explain(e, a.dep.channelGuard);
+    if (x.by === "client" || x.by.startsWith("Stellar network")) return json(res, 502, { error: x.detail });
+    json(res, 200, { ok: false, ...x });
+  };
+
   async function state(prov = providers[0]!) {
     const c = pepe.current(prov.p.address);
     const [balance, spent] = await Promise.all([
@@ -328,7 +335,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
           recordTx(`${asOwner ? "The owner" : "Pepe's key (!)"} sets ${what}`, tx.hash);
           json(res, 200, { ok: true, hash: tx.hash });
         } catch (e) {
-          json(res, 200, { ok: false, ...explain(e, a.dep.channelGuard) });
+          notAllowed(res, e);
         }
       } else if (req.method === "POST" && url.pathname === "/api/freeze") {
         // The owner's emergency stop (?on=1|0). ?as=agent shows Pepe's key failing to lift it.
@@ -343,7 +350,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
           if (tx) recordTx(`${asOwner ? "The owner" : "Pepe's key (!)"} ${on ? "freezes" : "unfreezes"} Pepe`, tx.hash);
           json(res, 200, { ok: true, hash: tx?.hash ?? null });
         } catch (e) {
-          json(res, 200, { ok: false, ...explain(e, a.dep.channelGuard) });
+          notAllowed(res, e);
         }
       } else if (req.method === "POST" && url.pathname === "/api/close") {
         const prov = pick(url);
