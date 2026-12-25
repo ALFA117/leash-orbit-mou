@@ -197,6 +197,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
     "/demo-poster.jpg": ["docs/demo-poster.jpg", "image/jpeg"],
     "/demo.mp4": ["docs/demo.mp4", "video/mp4"],
     "/demo.vtt": ["docs/demo.vtt", "text/vtt; charset=utf-8"],
+    "/demo-uncut-v5.mp4": ["docs/demo-uncut-v5.mp4", "video/mp4"],
   };
 
   /** Reads the file before it sends anything, so a missing one is a clean 404. */

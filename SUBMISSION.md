@@ -13,7 +13,7 @@ Copy each block into the matching field on DoraHacks. Everything here runs on St
 3. **x402 settled through the leash:** the public x402.org facilitator settled 0.01 USDC from Pepe's leashed account to the approved merchant: [`709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e).
 4. **Named and proven in the Stellar Registry:** `unverified/channel-guard` 0.6.0, wasm hash `34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f`, the same as the deployed guard ([how to check](https://github.com/ALFA117/leash-orbit-mou#proof-on-v6)). Publish tx [`9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392`](https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392).
 5. **Pay per token, the v6 headline run (2026-12-24 UTC):** two Qwen answers, 308 tokens, 231 off-chain vouchers, 2 transactions. Cash-out [`7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020`](https://stellar.expert/explorer/testnet/tx/7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020); open [`c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c`](https://stellar.expert/explorer/testnet/tx/c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c). Fees for both: 375,469 stroops (0.0375469 XLM, about $0.0044 at $0.1173 per XLM, CoinGecko, 2026-12-24).
-6. **Video (3:18, narrated):** [leash-orbit-mou.vercel.app/demo.mp4](https://leash-orbit-mou.vercel.app/demo.mp4). Recorded on v5 (9 attacks); v6 adds merchant payments (point 3) and two attacks.
+6. **Video (2 minutes, in Spanish with English subtitles):** [leash-orbit-mou.vercel.app/demo.mp4](https://leash-orbit-mou.vercel.app/demo.mp4). Real screens of v6 with the waits cut, plus one replay of a saved log. Narration: Edgar's own voice, cloned locally with Qwen3-TTS. There is also an [uncut 3:18 demo](https://leash-orbit-mou.vercel.app/demo-uncut-v5.mp4), recorded on v5 with 9 attacks.
 
 ## Name
 
@@ -25,11 +25,11 @@ Your AI agent pays per token. You set the limit, on-chain.
 
 ## Short description
 
-channel-guard is a Soroban policy that puts an AI agent's smart account on a leash it cannot break, even with a stolen key. One budget covers both ways the agent pays: per-token payment channels and direct x402 payments to approved merchants. In the period we found and closed a hole where hidden signed calls left approvals for later (`assert_settled`), added a real freeze with a pinned voucher key, and made merchant payments quiet enough for x402.org to settle. 11 of 11 attacks with real keys on testnet were stopped. Pepe, our demo agent, pays for each token of an AI answer through it.
+channel-guard is a Soroban policy that puts an AI agent's smart account on a leash it cannot break, even with a stolen key. One budget covers both ways the agent pays: per-token payment channels and direct x402 payments to approved merchants. In the period we found and closed a hole where hidden signed calls left approvals for later (`assert_settled`), added a real freeze with a pinned voucher key, and made merchant payments quiet enough for x402.org to settle. 11 of 11 attacks with real keys were stopped: ten simulated against the live testnet contracts, one refused off-chain by the provider. Pepe, our demo agent, pays for each token of an AI answer through it.
 
 ## Vision
 
-Agents will buy inference, data and API calls on their own, a few cents at a time. That only works if paying is nearly free and if a hijacked agent cannot drain its wallet. We want any Stellar smart account to hand an agent a budget it cannot break: pay per token through channels, pay approved merchants over x402, and let the owner freeze it all with one call.
+Agents will buy inference, data and API calls on their own, a few cents at a time. That only works if paying is nearly free and if a hijacked agent cannot drain its wallet. We want any Stellar smart account to hand an agent a budget it cannot break: pay per token through channels, pay approved merchants over x402, and keep a freeze switch that only the owner holds.
 
 ## Tags
 
@@ -45,7 +45,7 @@ stellar, soroban, ai-agents, payments, x402, mpp, smart-accounts
 
 - Code: https://github.com/ALFA117/leash-orbit-mou
 - Landing page (recorded testnet run and the live try box): https://leash-orbit-mou.vercel.app
-- Video: https://leash-orbit-mou.vercel.app/demo.mp4 (also in the repo as `docs/demo.mp4`, with captions in `docs/demo.vtt`)
+- Video: https://leash-orbit-mou.vercel.app/demo.mp4 (also in the repo as `docs/demo.mp4`, with the English subtitles in `docs/demo.vtt`)
 - Logo, 512x512 PNG: [`docs/assets/logo-512.png`](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/assets/logo-512.png)
 - Cover, 1200x630 PNG (the landing's share image): https://leash-orbit-mou.vercel.app/og.png (`web/og.png`)
 - Screenshot of the try box blocking a payment: [`docs/assets/try-blocked.png`](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/assets/try-blocked.png)
@@ -134,7 +134,7 @@ Needs Node 22.12+, pnpm 11+ (with an older one, type `npx -y pnpm@12.23.0` in pl
 - A Stellar testnet reset would delete these contracts and transactions, and their links would stop working. The recorded results stay in the repo (`web/proof.json`, `docs/evidence`).
 - With no model running, the provider streams mock text and labels it in every answer. The payments are real either way.
 - The landing shows a recorded run; the full demo signs with testnet keys, so it runs on your machine. Only the try box talks to testnet live: it simulates, except one capped 0.01 USDC merchant payment you choose to send for real.
-- A freeze stops new channels and merchant payments, not money already in an open channel. The video was recorded on v5 (9 attacks).
+- A freeze stops new channels and merchant payments, not money already in an open channel. The uncut 3:18 video was recorded on v5 (9 attacks).
 - The MPP SDK used is an unreleased commit, and our provider does not accept MPP payments yet.
 - First known v6 gap: any payment the agent signs (an open, a top-up or a direct merchant payment) is charged when it is authorized, even if the transaction never runs it. No money moves and nothing can be stolen; its only effect on money is that it uses up Pepe's own daily budget. A hidden open also publishes an approval event for a channel that never exists ([Honest notes](https://github.com/ALFA117/leash-orbit-mou#honest-notes)). The Registry name is `unverified/`.
 - Second known v6 gap: a thief with the agent key can keep restarting a channel's refund wait, also while Pepe is frozen, so the money comes back late. None is lost. The owner ends it by removing the agent's rule, or the provider by closing the channel. A fix needs new contract code ([SECURITY.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/SECURITY.md)).

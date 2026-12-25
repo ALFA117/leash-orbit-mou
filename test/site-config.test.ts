@@ -14,17 +14,12 @@ test("no other site can show the landing in a frame, on every path", () => {
   assert.deepEqual(Object.fromEntries(vercelConfig.headers[0]!.headers.map((h) => [h.key, h.value])), SITE_HEADERS);
 });
 
-test("the video's captions are on by default, at the top: the video has its own titles at the bottom", () => {
-  assert.match(page, /<track kind="captions" src="\/demo\.vtt" srclang="en" label="English" default>/);
-  const script = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((js) => js.includes('"#video track"'));
-  assert.ok(script, "the script that moves the captions is in web/index.html");
-  const cues: { line: number | string }[] = [];
-  let loaded = () => {};
-  const track = { track: { cues }, addEventListener: (_t: string, fn: () => void) => { loaded = fn; } };
-  new Function("document", script)({ querySelector: () => track });
-  cues.push({ line: "auto" }, { line: "auto" });
-  loaded();
-  assert.deepEqual(cues, [{ line: 0 }, { line: 0 }]);
+test("the video has an English subtitle track that is off by default: the same subtitles are drawn in the picture", () => {
+  const video = page.match(/<video[\s\S]*?<\/video>/)![0];
+  assert.match(video, /src="\/demo\.mp4"/);
+  assert.match(video, /<track kind="subtitles" src="\/demo\.vtt" srclang="en" label="English">/);
+  assert.doesNotMatch(video, /<track[^>]*\bdefault\b/, "on by default, the text would show twice");
+  assert.match(page, /href="\/demo-uncut-v5\.mp4"/, "the uncut demo stays one click away");
 });
 
 test("the try box calls its 0.25 USDC a soft stop, and the on-chain budget the hard limit", () => {

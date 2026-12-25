@@ -51,7 +51,7 @@ const page = await get(SITE + "/");
 const html = page.ok ? await page.text() : "";
 ok(page.status === 200, `landing ${said(page)}`);
 ok(html.includes("You set the limit"), "landing headline is missing");
-for (const [path, min] of [["/demo.mp4", 1_000_000], ["/demo-poster.jpg", 10_000], ["/og.png", 10_000], ["/icon.svg", 100]] as const) {
+for (const [path, min] of [["/demo.mp4", 1_000_000], ["/demo-uncut-v5.mp4", 1_000_000], ["/demo-poster.jpg", 10_000], ["/og.png", 10_000], ["/icon.svg", 100]] as const) {
   const r = await get(SITE + path, { method: "HEAD" });
   const size = Number(r.headers.get("content-length") ?? 0);
   ok(r.status === 200 && size >= min, `${path} ${said(r)} with ${size} bytes`);
