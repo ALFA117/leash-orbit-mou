@@ -2,13 +2,15 @@
 
 Network fees of every on-chain step of Leash Orbit Mou, for the current deployment (channel-guard v6, `deployments/testnet.json`), and the number of paid requests after which a payment channel costs less in fees than paying on chain for every request (x402 `exact`).
 
-Every number below is copied from one run of `pnpm costs`:
+The tables of fees below are copied from one run of `pnpm costs` (the rows and paragraphs marked 2026-12-24 are newer, see the next paragraph):
 
 - **Run:** 2026-12-23 04:05:27 UTC (2026-12-22 22:05 in Mexico City), ledger 6395013, Stellar testnet.
 - **Deployment:** channel-guard `CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X`, Pepe's account `CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU`.
 - **Units:** 1 XLM = 10,000,000 stroops. Testnet XLM has no price. [Economics at real prices](#economics-at-real-prices) reads these fees in dollars, at the price of mainnet XLM on one stated date.
 
 Testnet costs move from day to day, so a new run will print different numbers. Run it yourself and compare.
+
+The dollar economics use one basis, newer than this run: the open and close recorded in the v6 headline run of 2026-12-24 (375,469 stroops). See [Fixed cost per channel](#fixed-cost-per-channel).
 
 ## Run it
 
@@ -113,14 +115,15 @@ A channel costs one open and one close. Every request in between is paid with a 
 | Simulated now | 453,398 (0.0453398 XLM) | G-to-G transfer, x402 `exact` shape | 16,792 | **28** |
 | Simulated now | 453,398 (0.0453398 XLM) | v6 direct merchant payment | 19,720 | **23** |
 | Simulated channel, recorded payment | 453,398 (0.0453398 XLM) | x402 `exact`, `877e15fc…` (2026-12-22) | 11,888 | **39** |
+| Recorded v6 open + recorded v6 close, 2026-12-24 (headline run, computed by hand, see below) | 375,469 (0.0375469 XLM) | x402 `exact`, `877e15fc…` | 11,888 | **32** |
 | Recorded v6 open, 2026-12-23, no extensions | 393,269 (0.0393269 XLM) | x402 `exact`, `877e15fc…` | 11,888 | **34** |
 | Recorded v6 open, 2026-12-22, 3 extensions | 6,201,742 (0.6201742 XLM) | x402 `exact`, `877e15fc…` | 11,888 | **522** |
 | Recorded v5 opens, 2026-12-19 and 2026-12-20, no extensions | 2,705,770 and 2,896,726 | x402 `exact`, `877e15fc…` | 11,888 | **228** and **244** |
 | Recorded v5 open, 2026-12-19, 3 extensions | 8,015,322 (0.8015322 XLM) | x402 `exact`, `877e15fc…` | 11,888 | **675** |
 
-The recorded rows add one close by provider to each open. No close by provider has been recorded on a v6 channel yet, so the script uses the simulated v6 close of this run, 29,147 stroops. When a v6 close is recorded, the script uses the latest one instead. If it has neither, it uses the median of the recorded closes, not the latest one: the latest recorded close, `cf7bc350…`, went through the MPP SDK and cost 87,312, three times the simulated v6 close.
+The recorded rows add one close by provider to each open. At the time of this run (2026-12-23) no close by provider had been recorded on a v6 channel, so the script used the simulated v6 close of this run, 29,147 stroops. One has been recorded since: [`7c27ec1b…`](https://stellar.expert/explorer/testnet/tx/7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020), 2026-12-24 20:18 UTC, `fee_charged` 22,446 on Horizon. The next run of the script uses it, because it takes the latest recorded v6 close when there is one. The first row of the table is not from the 2026-12-23 run: it adds that close to its own open, [`c42a14e8…`](https://stellar.expert/explorer/testnet/tx/c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c) (353,023, 2026-12-24 20:17 UTC), both read from Horizon `fee_charged`; 375,469 / 11,888 rounded up is 32. If it has neither, it uses the median of the recorded closes, not the latest one: the latest recorded close, `cf7bc350…`, went through the MPP SDK and cost 87,312, three times the simulated v6 close.
 
-The earlier estimate of about 224 payments came from v5-era opens. On v6, when the open extends nothing, the break-even is a few dozen requests. When it extends the smart account's records, it is a few hundred. Those extensions are rent paid ahead, so their cost spreads over every open until the records run low again.
+The earlier estimate of about 224 payments came from v5-era opens. On v6, when the open extends nothing, the break-even is a few dozen requests (32 on the recorded open and close of 2026-12-24). When it extends the smart account's records, it is a few hundred. Those extensions are rent paid ahead, so their cost spreads over every open until the records run low again.
 
 A real example: in the recorded run of 2026-12-14, Mexico City time (`web/proof.json`), 143 vouchers were paid with one open and one close, 0.138 XLM in fees. At the x402 fee recorded on 2026-12-22, 143 separate payments would cost 143 × 11,888 = 1,699,984 stroops (0.17 XLM). That run's channel came out ahead even then. That run's open cost 1,334,884 stroops (`510a6ec6…`). The v6 open of 2026-12-23 cost about a quarter of that.
 
@@ -132,19 +135,53 @@ Testnet XLM has no price. This section reads the fees above in dollars, at the m
 - **Token prices:** in USDC base units per output token. 1 base unit = 0.0000001 USDC, so a price of N base units is N × $0.10 per million tokens.
 - **Answer size:** 500 output tokens, a round number for one chat answer.
 
+### Fixed cost per channel
+
+**Basis, used everywhere below:** the open and the close of the v6 headline run of 2026-12-24, both recorded on testnet and read from Horizon `fee_charged`: open [`c42a14e8…`](https://stellar.expert/explorer/testnet/tx/c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c) 353,023 + provider's close [`7c27ec1b…`](https://stellar.expert/explorer/testnet/tx/7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020) 22,446 = **375,469 stroops = 0.0375469 XLM, about $0.0044** at $0.117294 per XLM. `web/proof.json` lists both, with `feesXlm` 0.0375469.
+
+This cost is paid once per channel, whatever the token price. Its share of the money paid is the fee divided by the value the channel carried before it closed (tokens × price). So the share falls with tokens per channel. At a fixed share, a lower price needs more tokens, but the same value: about 0.44 USDC of tokens through one channel for fees under 1%, at any price.
+
+- **The recorded run:** 308 tokens at 1,000 base units, 0.0308 USDC. Fees were **14.30%** of that.
+- **A 0.5 USDC channel spent to the end:** **0.88%**, at any price (5,000 tokens at 1,000 base units, 2.5 million at 2).
+
+Tokens one channel must carry, from `pnpm costs:volume` (arithmetic only, it reads nothing from the network). Its output on 2026-12-24:
+
+```text
+Fixed cost per channel: 375,469 stroops = 0.0375469 XLM = $0.004404 at $0.117294/XLM
+The fee is paid once per channel. Its share falls as one channel carries more tokens; at a fixed share, a lower price needs more tokens.
+
+| Price per token | Tokens per channel for fees < 5% | Value | Tokens per channel for fees < 1% | Value | Fits in one 0.5 USDC channel (< 1%)? |
+|---|---:|---:|---:|---:|---|
+| 1,000 base units (demo default, $100 per million) | 881 | 0.0881 USDC | 4,405 | 0.4405 USDC | yes |
+| 20 base units ($2 per million) | 44,041 | 0.088082 USDC | 220,202 | 0.440404 USDC | yes |
+| 2 base units ($0.20 per million) | 440,403 | 0.0880806 USDC | 2,202,014 | 0.4404028 USDC | yes |
+
+Checks against recorded and simple cases:
+- recorded v6 run, 308 tokens at 1,000 base units (0.0308 USDC): fees = 14.30% of the value
+- a 0.5 USDC channel spent to the end at 1000 base units (5,000 tokens): fees = 0.88%
+- a 0.5 USDC channel spent to the end at 20 base units (250,000 tokens): fees = 0.88%
+- a 0.5 USDC channel spent to the end at 2 base units (2,500,000 tokens): fees = 0.88%
+```
+
+`test/costs.test.ts` checks the same numbers. No recorded run has carried that much through one channel yet. The runs in `web/proof.json` list 31 to 308 tokens each; the largest is the v6 headline run, 308 tokens through one channel. At a market-like price, fees under 1% need about 2.2 million tokens ($0.20 per million) or 220,000 ($2 per million) through one channel. Testnet fees and the XLM price move, so run it again with `pnpm costs:volume --fee <stroops> --xlm-usd <price>`.
+
 ### Fees in dollars
 
 | Step | Stroops | XLM | USD |
 |---|---:|---:|---:|
+| **Channel open + close by provider: both recorded, v6 headline run of 2026-12-24 (the basis above)** | **375,469** | **0.0375469** | **$0.0044** |
 | Channel open + close by provider: recorded v6 open of 2026-12-23 (no extensions) + simulated v6 close | 393,269 | 0.0393269 | $0.0046 |
 | Channel open + close by provider: both simulated in this run | 453,398 | 0.0453398 | $0.0053 |
 | Channel open + close by provider: recorded v6 open of 2026-12-22 (3 extensions) + simulated v6 close | 6,201,742 | 0.6201742 | $0.0727 |
 | `top_up`, simulated | 24,174 | 0.0024174 | $0.00028 |
-| One x402 `exact` payment, recorded (`877e15fc…`) | 11,888 | 0.0011888 | $0.00014 |
+| One x402 `exact` payment, recorded (`877e15fc…`, G account to G account) | 11,888 | 0.0011888 | $0.00014 |
+| Pepe's own x402 payment to a merchant through the leash, recorded (`709ead3d…`) | 14,809 | 0.0014809 | $0.00017 |
+
+The comparisons below use the cheaper x402 payment (11,888), which favours x402.
 
 ### What one channel carries
 
-Pepe opens channels with 0.5 USDC (`DEPOSIT_USDC`). The provider's price is `PRICE_PER_TOKEN`, and Pepe refuses any provider above `MAX_PRICE_PER_TOKEN` before it pays for a single token. Both default to 1,000 base units. Write either base units (`2`) or USDC with a decimal point (`0.0000002`). A decimal point always means USDC, so `2.0` would be 2 USDC per token. Any value above 0.01 USDC per token (100,000 base units) is refused at start as a likely mistake, and each program logs the price it read. The gateway sizes top-ups at the price the provider last asked (at `MAX_PRICE_PER_TOKEN` before the first answer).
+Pepe opens channels with 0.5 USDC (`DEPOSIT_USDC`). The provider's price per output token is `PRICE_PER_TOKEN`, and Pepe refuses any provider above `MAX_PRICE_PER_TOKEN` before it pays for a single token. Both default to 1,000 base units. Write either base units (`2`) or USDC with a decimal point (`0.0000002`). A decimal point always means USDC, so `2.0` would be 2 USDC per token. Any value above 0.01 USDC per token (100,000 base units) is refused at start as a likely mistake, and each program logs the price it read. The gateway sizes top-ups at the price the provider last asked (at `MAX_PRICE_PER_TOKEN` before the first answer).
 
 | Price per output token | Per million tokens | Tokens in 0.5 USDC | 500-token answers in 0.5 USDC |
 |---|---:|---:|---:|
@@ -156,16 +193,16 @@ Pepe opens channels with 0.5 USDC (`DEPOSIT_USDC`). The provider's price is `PRI
 
 Overhead is network fees divided by the value of the tokens paid.
 
-- **Channel.** The fees are fixed per channel and spread over everything it carries. A 0.5 USDC channel spent to the end pays $0.0046 in fees on $0.50 of tokens: **0.92%**, at any token price. With the simulated open it is 1.06%. When the open also pays rent ahead on 3 smart-account entries, it is 14.5% for that one channel.
+- **Channel.** The fees are fixed per channel and spread over everything it carries ([Fixed cost per channel](#fixed-cost-per-channel)). A 0.5 USDC channel spent to the end pays $0.0044 in fees on $0.50 of tokens: **0.88%**, at any token price. When the open also pays rent ahead on 3 smart-account entries (the 2026-12-22 open, $0.0727 with a simulated close), it is 14.5% for that one channel.
 - **x402, one transaction per answer.** Every answer pays $0.00014 in fees. A 500-token answer is worth $0.05 at $100 per million (fees **0.28%**), $0.0001 at $0.20 per million (fees **139%**), and $0.00005 at $0.10 per million (fees **279%**). At a market-like price, the fee of one transaction is larger than the answer it pays for.
 
-**Break-even.** It compares fees only, so neither the XLM price nor the token price changes it: 393,269 / 11,888, rounded up, is **34 payments** (39 with the simulated open, 522 with the open that pays 3 extensions ahead). These are the same numbers as in the break-even table above.
+**Break-even.** It compares fees only, so neither the XLM price nor the token price changes it: 375,469 / 11,888, rounded up, is **32 payments** (34 with the 2026-12-23 open and a simulated close, 39 with both simulated, 522 with the open that pays 3 extensions ahead). These are the same numbers as in the break-even table above.
 
 What this means:
 
-- **At the demo price, the channel loses.** One 0.5 USDC channel holds only 10 answers of 500 tokens, under the 34-payment break-even. Ten x402 payments would cost $0.0014 in fees, the channel $0.0046. Both are under 1% of the value. The demo price makes channels look worse than they are.
-- **At a market-like price, the channel wins by far.** At 2 base units ($0.20 per million), the same 0.5 USDC carries 5,000 answers. x402 would need 5,000 transactions, about $0.70 in fees, more than the $0.50 of tokens. The channel needs 2 transactions, $0.0046.
-- **Our recorded run beat x402, but its fees were 92% of the tokens' value.** Against 143 separate x402 payments, that run's channel came out ahead ([Break-even](#break-even-channel-against-one-payment-per-request), last paragraph). Measured against what the tokens were worth, it was too small to pay off. In the run of 2026-12-14, Mexico City time (`web/proof.json`), 143 vouchers paid for 176 tokens, 0.0176 USDC. Its two transactions cost 1,381,503 stroops: the open [`510a6ec6…`](https://stellar.expert/explorer/testnet/tx/510a6ec63c420659bcd729838eb69cc0e5194ac4db25cd451e04e4a918e3eb18) (1,334,884) and the close [`5fbdc112…`](https://stellar.expert/explorer/testnet/tx/5fbdc112bc71492c884f902bfc186a93432c7d5a579cb29d2b2c5d22cfed77ef) (46,619), from Horizon `fee_charged`. That is $0.0162 at the price above, 92% of what the tokens cost. Its open cost about 3.7 times the v6 open of 2026-12-23. At $0.20 per million, those 176 tokens would be worth $0.000035. A channel pays off only with volume: many answers, or long ones, on one channel.
+- **At the demo price, with 500-token answers, the channel loses to x402.** One 0.5 USDC channel holds only 10 answers of 500 tokens, under the 32-payment break-even. Ten x402 payments would cost $0.0014 in fees, the channel $0.0044. Both are under 1% of the value. The demo price makes channels look worse than they are.
+- **At a market-like price, the channel wins by far.** At 2 base units ($0.20 per million), the same 0.5 USDC carries 5,000 answers. x402 would need 5,000 transactions, about $0.70 in fees, more than the $0.50 of tokens. The channel needs 2 transactions, $0.0044. That needs the volume: 2.2 million tokens through one channel for fees under 1%.
+- **Our recorded run beat x402, but its fees were 92% of the tokens' value.** Against 143 separate x402 payments, that run's channel came out ahead ([Break-even](#break-even-channel-against-one-payment-per-request), last paragraph). Measured against what the tokens were worth, it was too small to pay off. In the run of 2026-12-14, Mexico City time (`web/proof.json`), 143 vouchers paid for 176 tokens, 0.0176 USDC. Its two transactions cost 1,381,503 stroops: the open [`510a6ec6…`](https://stellar.expert/explorer/testnet/tx/510a6ec63c420659bcd729838eb69cc0e5194ac4db25cd451e04e4a918e3eb18) (1,334,884) and the close [`5fbdc112…`](https://stellar.expert/explorer/testnet/tx/5fbdc112bc71492c884f902bfc186a93432c7d5a579cb29d2b2c5d22cfed77ef) (46,619), from Horizon `fee_charged`. That is $0.0162 at the price above, 92% of what the tokens cost. Its open cost about 3.7 times the v6 open of 2026-12-23. At $0.20 per million, those 176 tokens would be worth $0.000035. A channel pays off only with volume: many answers, or long ones, on one channel. The recorded v6 run of 2026-12-24 was the same: 14.30% of 0.0308 USDC ([Fixed cost per channel](#fixed-cost-per-channel)).
 
 ### Our list price against open-model APIs
 
@@ -176,14 +213,14 @@ Output prices from OpenRouter's public model list (`https://openrouter.ai/api/v1
 | `meta-llama/llama-3.1-8b-instruct` | $0.02 | $0.04 | 2,500 times higher |
 | `google/gemma-3-4b-it` | $0.05 | $0.10 | 1,000 times higher |
 | `mistralai/ministral-8b-2512` | $0.15 | $0.15 | about 667 times higher |
-| Leash Orbit Mou default (`PRICE_PER_TOKEN` unset) | not charged | $100 | |
+| Leash Orbit Mou default (`PRICE_PER_TOKEN` and `INPUT_PRICE_PER_TOKEN` unset) | not charged | $100 | |
 
 **1,000 base units per token is a demo price, not a market price.** It stays the default so the live demo shows amounts large enough to read. The model in our recorded run is Qwen2.5-1.5B-Instruct, run locally (`web/proof.json`), smaller than all three above. To ask a market-like price, set the same value on both sides, for example `PRICE_PER_TOKEN=2 MAX_PRICE_PER_TOKEN=2` ($0.20 per million output tokens). The unit tests pay a 10-token answer at 3 base units per token between a real Provider and Pepe over a local WebSocket, on a simulated chain, not on testnet (`test/price.test.ts`). We have not recorded a testnet run at a low price yet.
 
 Limits of the price today:
 
 - **The smallest price is 1 base unit, $0.10 per million tokens.** USDC has 7 decimals and the price is per token, so Llama 3.1 8B's $0.04 cannot be asked. Pricing per 1,000 tokens would remove this limit; the protocol does not do it.
-- **Only output tokens are charged.** The provider does not charge for the prompt. The APIs above charge for input too.
+- **Input tokens are free by default.** The provider can charge for the prompt with `INPUT_PRICE_PER_TOKEN` (billed in the first voucher of the answer), and refuses any prompt above `MAX_INPUT_TOKENS` (default 4,000, the most an open can carry) before it runs the model. Pepe refuses any input price above `MAX_INPUT_PRICE_PER_TOKEN` (default 0). See [SELL-PER-TOKEN.md](SELL-PER-TOKEN.md#input-tokens). Tested offline (`test/input-tokens.test.ts`), not yet on testnet.
 
 ## Caveats
 
