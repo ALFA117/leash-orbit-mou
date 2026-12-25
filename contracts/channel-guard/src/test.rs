@@ -1383,8 +1383,7 @@ fn known_gap_hidden_full_top_up_is_accepted_and_charges_the_budget_but_moves_not
 /// KNOWN GAP (v6, deployed), the same for a direct payment: a signed `transfer` to an approved
 /// merchant that the transaction never makes is charged to today's budget. It writes no
 /// approval, so `assert_settled` has nothing to refuse. No money moves and no event is
-/// published. The checks still apply: the hidden payment cannot exceed `max_payment` or the
-/// daily limit.
+/// published. The checks still apply: a hidden payment over `max_payment` is refused.
 #[test]
 fn known_gap_hidden_merchant_transfer() {
     let t = T::new();

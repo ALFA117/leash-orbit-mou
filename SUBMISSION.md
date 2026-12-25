@@ -105,7 +105,7 @@ All on Stellar testnet. `pnpm verify-live` checks every transaction and contract
 
 ## Path to mainnet and adoption
 
-- Not on mainnet, and not before an audit. [docs/MAINNET.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/MAINNET.md) lists the steps: audit, a new guard for the known v6 gap, Circle's mainnet USDC, a factory behind a multisig, a keeper, a verified Registry name, a proposal to OpenZeppelin and pilots. No dates, no partners yet.
+- Not on mainnet, and not before an audit. [docs/MAINNET.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/MAINNET.md) lists the steps: audit, a fix for the known v6 gap, Circle's mainnet USDC, a factory behind a multisig, a keeper, a verified Registry name, a proposal to OpenZeppelin and pilots. No dates, no partners yet.
 - Providers: [docs/SELL-PER-TOKEN.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/SELL-PER-TOKEN.md) runs our provider in front of any OpenAI-style model server and gets it paid per output token.
 - Wallets: channel-guard attaches to any OpenZeppelin smart account; full hidden-call protection needs the account to call `assert_settled` ([guide, section 2](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/USE-CHANNEL-GUARD.md#2-attach-it-to-the-agents-rule)).
 
@@ -126,7 +126,7 @@ Needs Node 22.12+, pnpm, Stellar CLI 30+ and curl. No Rust: the first run deploy
 - The landing shows a recorded run; the full demo signs with testnet keys, so it runs on your machine. Only the try box talks to testnet live: it simulates, except one capped 0.01 USDC merchant payment you choose to send for real.
 - A freeze stops new channels and merchant payments, not money already in an open channel. The video was recorded on v5 (9 attacks).
 - The MPP SDK used is an unreleased commit, and our provider does not accept MPP payments yet.
-- One known v6 gap: any payment the agent signs (an open, a top-up or a direct merchant payment) is charged when it is authorized, even if the transaction never runs it. No money moves and nothing can be stolen; it can only burn Pepe's own daily budget ([Honest notes](https://github.com/ALFA117/leash-orbit-mou#honest-notes)). The Registry name is `unverified/`.
+- One known v6 gap: any payment the agent signs (an open, a top-up or a direct merchant payment) is charged when it is authorized, even if the transaction never runs it. No money moves and nothing can be stolen; its only effect on money is that it uses up Pepe's own daily budget. A hidden open also publishes an approval event for a channel that never exists ([Honest notes](https://github.com/ALFA117/leash-orbit-mou#honest-notes)). The Registry name is `unverified/`.
 
 ## Team
 
