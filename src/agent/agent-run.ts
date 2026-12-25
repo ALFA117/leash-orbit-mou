@@ -10,7 +10,9 @@ import type { AskEvents, AskResult, SavedChannel } from "./pepe.ts";
 /** The part of Pepe this command uses. */
 export interface AgentPepe {
   maxPricePerToken: bigint;
-  ensureChannel(deposit: bigint, provider: string | undefined, log: (s: string) => void): Promise<SavedChannel>;
+  expectedPrice(): bigint;
+  expectedInputCost(prompt: string): bigint;
+  ensureChannel(deposit: bigint, provider: string | undefined, log: (s: string) => void, atLeast?: bigint): Promise<SavedChannel>;
   ask(url: string, c: SavedChannel, prompt: string, maxTokens: number, ev: AskEvents): Promise<AskResult>;
 }
 
@@ -32,7 +34,11 @@ export async function runAgent(o: AgentRun): Promise<AskResult> {
   await (o.check ?? checkProvider)(o.url);
   const pepe = o.pepe();
   log(`· Pepe pays at most ${describePrice(pepe.maxPricePerToken)}`);
-  const c = await pepe.ensureChannel(o.deposit, undefined, (s) => log(`· ${s}`));
+  // As in the gateway: enough for the whole answer and the prompt, so a nearly empty channel is topped
+  // up. Never more than one deposit: Pepe's caps can be far above the real price, and a high cap must
+  // not add a deposit on every run.
+  const need = BigInt(o.maxTokens) * pepe.expectedPrice() + pepe.expectedInputCost(o.prompt);
+  const c = await pepe.ensureChannel(o.deposit, undefined, (s) => log(`· ${s}`), need < o.deposit ? need : o.deposit);
   let signTotal = 0;
   const t0 = performance.now();
   const r = await pepe.ask(o.url, c, o.prompt, o.maxTokens, {

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { WebSocketServer } from "ws";
 import { PENDING_MS, Pepe, type SavedChannel } from "../src/agent/pepe.ts";
+import { runAgent } from "../src/agent/agent-run.ts";
 import { ATTACKS } from "../src/demo/attacks.ts";
 import type { Actors } from "../src/lib/actors.ts";
 import { CommitmentSigner, readChannel } from "../src/lib/channel.ts";
@@ -295,6 +296,82 @@ test("reclaim walks a pending record: one that landed is reclaimed, one that did
   assert.equal(pepe.book.get(landed.channel)?.status, "closed");
   assert.equal(pepe.book.get(missing.channel)?.status, "pending", "never dropped while its open may land");
   assert.ok(logs.some((l) => l.includes(missing.channel) && /not landed/.test(l)));
+});
+
+/** A provider that streams `tokens` tokens per answer, on a fake chain, and one `pnpm agent` run against it. */
+async function agentRuns(o: { deposit: bigint; maxTokens: number; prompt?: string; tokens?: number; maxPrice?: bigint; inputPrice?: bigint }) {
+  fresh();
+  const s = CommitmentSigner.random();
+  const key = Keypair.random();
+  const { chain, sb, actors } = fakeChain({ pinned: s, provider: key.publicKey() });
+  const llm: Llm = {
+    name: "mock",
+    async stream(_p, max, onChunk) {
+      const n = Math.min(max, o.tokens ?? max);
+      for (let i = 0; i < n; i++) await onChunk({ text: "abcde" });
+      return { outputTokens: n, model: "mock", finish: n === max ? "length" : "stop" };
+    },
+  };
+  const read = async (c: string) => ({ ...(await readChannel(sb as never, c)), wasmHash: "code", token: chain.dep.usdc });
+  const provider = new Provider(chain.dep, key, {}, llm, read, { inputPricePerToken: o.inputPrice ?? 0n });
+  const wss = new WebSocketServer({ port: 0 });
+  wss.on("connection", (ws) => provider.handle(ws));
+  const url = `ws://localhost:${(wss.address() as { port: number }).port}`;
+  // Each run is a new process: a new Pepe that remembers no price, only the book.
+  const newPepe = () => new Pepe(actors(s), o.maxPrice ?? 1_000n, o.inputPrice ?? 0n);
+  const run = async () => {
+    const logs: string[] = [];
+    const r = await runAgent({ url, prompt: o.prompt ?? "hi", maxTokens: o.maxTokens, deposit: o.deposit, pepe: newPepe, check: async () => {}, log: (x) => logs.push(x), write: () => {} });
+    for (let i = 0; i < 500 && wss.clients.size > 0; i++) await new Promise((x) => setTimeout(x, 5)); // the provider lets go of the channel
+    return { ...r, summary: logs.at(-1)! };
+  };
+  const moves = () => chain.invokes.map((i) => i.method);
+  const close = () => {
+    for (const x of wss.clients) x.terminate();
+    wss.close();
+  };
+  return { run, moves, newPepe, close };
+}
+
+test("pnpm agent tops up a channel that cannot pay the prompt any more, instead of being refused on every run", async () => {
+  // 10 input tokens + 15 output tokens = 25,000 of a 30,000 deposit. The 5,000 left cannot pay the next prompt.
+  const a = await agentRuns({ deposit: 30_000n, maxTokens: 15, prompt: "x".repeat(50), inputPrice: 1_000n });
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await a.run()).paid, 25_000n);
+    assert.deepEqual(a.moves(), ["open", "top_up", "top_up"]);
+    assert.equal(a.newPepe().channels().length, 1);
+  } finally {
+    a.close();
+  }
+});
+
+test("pnpm agent with the default settings: no extra deposit while a whole answer still fits, then one top-up", async () => {
+  // 0.5 USDC, 300 tokens at 0.0001 USDC: the threshold is 300,000 base units (0.03 USDC).
+  const a = await agentRuns({ deposit: 5_000_000n, maxTokens: 300, tokens: 10 });
+  try {
+    await a.run();
+    const pepe = a.newPepe();
+    const c = pepe.current()!;
+    pepe.book.raiseSigned(c.channel, 4_700_000n); // exactly 300,000 left
+    await a.run();
+    assert.deepEqual(a.moves(), ["open"], "a whole answer fits: nothing is sent");
+    await a.run(); // 290,000 left
+    await a.run();
+    assert.deepEqual(a.moves(), ["open", "top_up"]);
+  } finally {
+    a.close();
+  }
+});
+
+test("pnpm agent never keeps adding deposits because Pepe's price cap is far above the real price", async () => {
+  // At the cap one answer could cost 3 USDC (six deposits); the provider really asks 0.0001 per token.
+  const a = await agentRuns({ deposit: 5_000_000n, maxTokens: 300, tokens: 10, maxPrice: 100_000n });
+  try {
+    for (let i = 0; i < 8; i++) await a.run();
+    assert.deepEqual(a.moves(), ["open", "top_up"], "at most one deposit beyond the first");
+  } finally {
+    a.close();
+  }
 });
 
 test("a voucher that cannot be saved locally is not sent, and the error says so (not 'bad message from the provider')", async () => {

@@ -13,12 +13,12 @@ import { Pepe } from "../agent/pepe.ts";
 import { loadAgent } from "../lib/actors.ts";
 import { providerUrl } from "../lib/cli.ts";
 import { explain } from "../lib/explain.ts";
-import { describePrice, inputPriceFromEnv, priceFromEnv } from "../lib/price.ts";
+import { depositFromEnv, describePrice, inputPriceFromEnv, priceFromEnv } from "../lib/price.ts";
 import { createGateway, payWithPepe } from "./gateway.ts";
 
 const port = Number(process.env.GATEWAY_PORT ?? 8788);
 const url = providerUrl();
-const deposit = BigInt(Math.round(Number(process.env.DEPOSIT_USDC ?? 0.5) * 1e7));
+const deposit = depositFromEnv();
 const a = loadAgent();
 const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"), inputPriceFromEnv("MAX_INPUT_PRICE_PER_TOKEN"));
 console.log(`· Pepe pays at most ${describePrice(pepe.maxPricePerToken)}`);

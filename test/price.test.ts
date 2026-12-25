@@ -9,7 +9,7 @@ import { WebSocketServer } from "ws";
 import { Pepe, type SavedChannel } from "../src/agent/pepe.ts";
 import { CommitmentSigner, readChannel } from "../src/lib/channel.ts";
 import type { Llm } from "../src/lib/llm.ts";
-import { describePrice, formatPrice, MAX_SANE_PRICE, parsePrice, priceFromEnv } from "../src/lib/price.ts";
+import { depositFromEnv, describePrice, formatPrice, MAX_SANE_PRICE, maxTokensFromEnv, parsePrice, priceFromEnv } from "../src/lib/price.ts";
 import { LIST_PRICE } from "../src/lib/protocol.ts";
 import { Provider } from "../src/provider/provider.ts";
 import { payWithPepe } from "../src/gateway/gateway.ts";
@@ -53,6 +53,21 @@ test("a price above 0.01 USDC per token is refused: '2.0' is 2 USDC, not 2 base 
     assert.throws(() => parsePrice(big, "MAX_PRICE_PER_TOKEN"), /above the 0\.01 USDC limit\. A number with a decimal point is USDC/, `"${big}" should be refused`);
   }
   assert.equal(parsePrice("2"), 2n, "a whole number is base units");
+});
+
+test("MAX_TOKENS is a whole number of at least 1, DEPOSIT_USDC an amount above zero; unset or empty means the default", async () => {
+  for (const [v, n] of [[undefined, 300], ["", 300], ["1", 1], [" 500 ", 500]] as const) {
+    await withEnv({ MAX_TOKENS: v }, () => assert.equal(maxTokensFromEnv(), n));
+  }
+  for (const bad of ["abc", "0", "-1", "1.5", "1e3", "NaN", "Infinity", "9007199254740992"]) {
+    await withEnv({ MAX_TOKENS: bad }, () => assert.throws(() => maxTokensFromEnv(), /^Error: MAX_TOKENS ".*" must be a whole number of tokens, at least 1$/, bad));
+  }
+  for (const [v, n] of [[undefined, 5_000_000n], ["", 5_000_000n], ["0.5", 5_000_000n], [".5", 5_000_000n], ["2", 20_000_000n], ["1.25", 12_500_000n], ["0.0000001", 1n]] as const) {
+    await withEnv({ DEPOSIT_USDC: v }, () => assert.equal(depositFromEnv(), n));
+  }
+  for (const bad of ["abc", "0", "0.0", "-1", ".", "1e3", "0.00000001", "0,5", "Infinity", "1".repeat(13)]) {
+    await withEnv({ DEPOSIT_USDC: bad }, () => assert.throws(() => depositFromEnv(), /^Error: DEPOSIT_USDC ".*" must be an amount of USDC above zero/, bad));
+  }
 });
 
 test("an unset or empty variable means the list price; a bad one stops the start", async () => {

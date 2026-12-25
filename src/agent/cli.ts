@@ -3,13 +3,14 @@
  * Options via env: PROVIDER_URL (default ws://localhost:${PORT:-8787}), MAX_TOKENS (300), DEPOSIT_USDC (0.5),
  * MAX_PRICE_PER_TOKEN (1000 base units: a provider asking more is refused),
  * MAX_INPUT_PRICE_PER_TOKEN (0: a provider that charges for the prompt is refused).
+ * A MAX_TOKENS or DEPOSIT_USDC that is not a valid amount stops it before anything else.
  * It checks that the provider answers before it opens or tops up a channel: with no provider it
  * exits 1 and sends nothing. Errors print one named line; VERBOSE=1 adds the stack.
  */
 import { loadAgent } from "../lib/actors.ts";
 import { providerUrl, runCli } from "../lib/cli.ts";
 import { loadDeployment } from "../lib/config.ts";
-import { inputPriceFromEnv, priceFromEnv } from "../lib/price.ts";
+import { depositFromEnv, inputPriceFromEnv, maxTokensFromEnv, priceFromEnv } from "../lib/price.ts";
 import { runAgent } from "./agent-run.ts";
 import { Pepe } from "./pepe.ts";
 
@@ -19,8 +20,8 @@ await runCli(
     await runAgent({
       url: providerUrl(),
       prompt: process.argv.slice(2).join(" ") || "Explain in three sentences why per-token payments need payment channels.",
-      maxTokens: Number(process.env.MAX_TOKENS ?? 300),
-      deposit: BigInt(Math.round(Number(process.env.DEPOSIT_USDC ?? 0.5) * 1e7)),
+      maxTokens: maxTokensFromEnv(),
+      deposit: depositFromEnv(),
       pepe: () => new Pepe(loadAgent(), priceFromEnv("MAX_PRICE_PER_TOKEN"), inputPriceFromEnv("MAX_INPUT_PRICE_PER_TOKEN")),
     });
   },

@@ -135,6 +135,8 @@ test("runAgent: with no provider, Pepe is never built and no channel call is mad
         calls.push("pepe");
         return {
           maxPricePerToken: 1000n,
+          expectedPrice: () => 1000n,
+          expectedInputCost: () => 0n,
           ensureChannel: async () => {
             calls.push("ensureChannel");
             throw new Error("must not be called");
@@ -167,8 +169,10 @@ test("runAgent: the check comes before the channel, and the answer after", async
       calls.push("pepe");
       return {
         maxPricePerToken: 1000n,
-        ensureChannel: async (deposit) => {
-          calls.push(`ensureChannel ${deposit}`);
+        expectedPrice: () => 1000n,
+        expectedInputCost: () => 7n,
+        ensureChannel: async (deposit, _provider, _log, atLeast) => {
+          calls.push(`ensureChannel ${deposit} with at least ${atLeast} left`);
           return { channel: "C1" } as never;
         },
         ask: async (u, c) => {
@@ -181,7 +185,7 @@ test("runAgent: the check comes before the channel, and the answer after", async
     write: () => {},
   });
   assert.equal(r.text, "ok");
-  assert.deepEqual(calls, ["check ws://provider.test", "pepe", "ensureChannel 5000000", "ask ws://provider.test C1"]);
+  assert.deepEqual(calls, ["check ws://provider.test", "pepe", "ensureChannel 5000000 with at least 10007 left", "ask ws://provider.test C1"]);
 });
 
 test("describeError: channel-guard's refusal is named as in the attack harness", () => {
@@ -262,6 +266,29 @@ for (const [script, name] of [
     assert.doesNotMatch(r.stderr, /cli-test-none|ENOENT|\n\s+at /);
   });
 }
+
+test("src/agent/cli.ts: a bad MAX_TOKENS or DEPOSIT_USDC exits 1 with one named line, before the provider is contacted", async () => {
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  let connections = 0;
+  wss.on("connection", () => connections++);
+  await new Promise((r) => wss.once("listening", r));
+  try {
+    const PROVIDER_URL = `ws://127.0.0.1:${(wss.address() as AddressInfo).port}`;
+    for (const [name, value, line] of [
+      ["MAX_TOKENS", "abc", 'agent: MAX_TOKENS "abc" must be a whole number of tokens, at least 1'],
+      ["MAX_TOKENS", "0", 'agent: MAX_TOKENS "0" must be a whole number of tokens, at least 1'],
+      ["DEPOSIT_USDC", "abc", 'agent: DEPOSIT_USDC "abc" must be an amount of USDC above zero, with at most 7 decimals (0.5)'],
+    ] as const) {
+      const r = await runEntry("src/agent/cli.ts", { PROVIDER_URL, [name]: value });
+      assert.equal(r.code, 1, r.stderr);
+      assert.equal(r.stdout, "");
+      assert.deepEqual(r.stderr.split("\n").filter(Boolean), [line, "(VERBOSE=1 shows the full error)"]);
+    }
+    assert.equal(connections, 0, "stopped before the provider check, so before any channel");
+  } finally {
+    wss.close();
+  }
+});
 
 test("src/agent/cli.ts: PORT alone moves the default PROVIDER_URL", async () => {
   const port = await closedPort();
