@@ -22,7 +22,7 @@ The period opened on 14 December 2026, 10:00 (UTC-6). Git records when code was 
 | **A real freeze and a pinned voucher key** (v5): `set_frozen` (`#4114`) and the owner's `commitment_key` (`#4115`), so a thief with only Pepe's agent key cannot spend the budget on answers for itself | 18 Dec | `contracts/channel-guard` |
 | **The owner CLI**: `pnpm run owner` with the owner's file only (freeze, providers, limits, merchants, terms, `keep-alive`), run on testnet | 22 Dec | `src/owner` |
 | **Stellar Registry**: the v6 guard wasm published as `unverified/channel-guard` 0.6.0, same hash as the deployed guard | 21 Dec | [Proof on v6](../README.md#proof-on-v6) |
-| **Interop on testnet**: Smart Account Kit 0.11.1 with a canonical OpenZeppelin wallet (v5 and v6), and the official MPP SDK serving and closing channels Pepe opened through channel-guard | 19 to 22 Dec | `interop/`, [`docs/MPP-INTEROP.md`](MPP-INTEROP.md) |
+| **Interop on testnet**: Smart Account Kit 0.11.1 with a canonical OpenZeppelin wallet (v5 and v6), and the official MPP SDK serving and closing channels Pepe opened through channel-guard (v5, and v6 on 25 Dec) | 19 to 25 Dec | `interop/`, [`docs/MPP-INTEROP.md`](MPP-INTEROP.md) |
 | Limits per provider (v2, `#4112`) and removed providers get no new money (v3, `#4104`) | 14 Dec | `contracts/channel-guard` |
 | Pepe gets its money back alone, and the provider cashes in time | 14 Dec | `src/agent/pepe.ts`, `src/provider/provider.ts` |
 | Provider and Pepe rewritten to survive a hostile peer | 14 to 21 Dec | `src/provider`, `src/agent` |
