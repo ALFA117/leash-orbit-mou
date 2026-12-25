@@ -182,3 +182,12 @@ test("the three run commands stay visible, and a reload keeps the reader's place
   assert.match(page, /const restored = !!nav && nav\.type !== "navigate";/);
   assert.match(page, /if \(restored\) \{ if \(savedY > 0\) scrollTo/, "a reload goes back to the saved place, not the hash");
 });
+
+test("the hero names who it is for, and the video has a real play button", () => {
+  const sub = page.match(/<p class="sub">([^<]+)</)?.[1] ?? "";
+  assert.match(sub, /^For teams that run AI agents, and providers that sell answers per token\./);
+  const section = page.match(/<section id="video"[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.match(section, /<video controls/, "the native controls stay, for people without JavaScript");
+  assert.match(section, /Play the demo/);
+  assert.match(section, /video\.play\(\)/, "the button plays the video");
+});

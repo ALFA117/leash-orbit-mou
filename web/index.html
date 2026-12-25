@@ -116,6 +116,7 @@
 
   section { margin-top: var(--section); }
   video { width: 100%; height: auto; aspect-ratio: 16/9; border: 1px solid var(--line); border-radius: var(--r); background: #141416; display: block; box-shadow: 0 24px 60px -30px rgb(20 20 22 / .35); }
+  .vframe { position: relative; } .vframe > .btn { position: absolute; top: 50%; left: 50%; translate: -50% -50%; white-space: nowrap; box-shadow: 0 0 0 6px rgba(17,17,19,.18); }
   #video { margin-top: clamp(40px, 6vw, 72px); max-width: 1040px; margin-left: auto; margin-right: auto; } #video .small { margin: 14px auto 0; max-width: 70ch; text-align: center; }
 
   /* five words, at first use */
@@ -398,7 +399,7 @@
     <!-- ============ landing ============ -->
     <div class="hero" data-static>
       <h1><span class="l">Your agent pays.</span> <span class="l"><span class="hl">You set the limit.</span></span></h1>
-      <p class="sub">Pepe, an AI agent, pays for each word (token) of an answer as it arrives, on Stellar, from an account it cannot overspend.</p>
+      <p class="sub">For teams that run AI agents, and providers that sell answers per token. Pepe, our demo agent, pays for each word (token) as it arrives, on Stellar, from an account it cannot overspend.</p>
       <p class="hard"><b>Why it is hard:</b> wallet rules pay only addresses listed in advance, and each payment channel is a new address. <span class="nw">channel-guard</span>, our on-chain rulebook, checks it first.</p>
       <div class="row">
         <a class="btn primary" href="#try"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Try to break it, live</a>
@@ -413,6 +414,17 @@
         <track kind="captions" src="/demo.vtt" srclang="en" label="English" default>
         <a href="/demo.mp4">Download the demo video (MP4)</a>
       </video>
+      <script>
+      // The poster is a picture of the app, so its buttons look real. A real play button on top says it is a video. Without JavaScript the native controls stay alone.
+      (() => {
+        const video = document.querySelector("#video video"), frame = document.createElement("div"), b = document.createElement("button");
+        frame.className = "vframe"; b.type = "button"; b.className = "btn primary big";
+        b.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Play the demo';
+        video.before(frame); frame.append(video, b);
+        b.addEventListener("click", () => { video.focus(); video.play().catch(() => {}); });
+        video.addEventListener("play", () => b.remove(), { once: true });
+      })();
+      </script>
       <script>
       // The video has on-screen titles at the bottom. The captions, on by default, go to the top so they never cover them.
       (() => {
