@@ -3101,3 +3101,9 @@ fn a_seeded_random_sequence_keeps_every_invariant() {
     assert!(midnights >= 2);
     assert!(refused_while_frozen >= 1);
 }
+
+// Later attacks, in their own files.
+#[path = "test_attacks.rs"]
+mod attacks;
+#[path = "test_model.rs"]
+mod model;
