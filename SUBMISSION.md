@@ -2,7 +2,7 @@
 
 Copy each block into the matching field on DoraHacks. Everything here runs on Stellar **testnet**.
 
-**Three names, one thing.** **channel-guard** is the product: a Soroban policy for OpenZeppelin smart accounts. **Pepe** is our demo AI agent that pays through it. **Leash Orbit Mou** is the project. One leash covers both ways Pepe pays: deposits into payment channels (pay per token) and direct x402 payments to approved merchants, inside one daily budget. Pepe has two keys: the **agent key** signs its transactions, and a separate **voucher key**, pinned on-chain by the owner, signs the per-token vouchers. A thief with the agent key alone can pay approved merchants (at most 0.1 USDC each) or lock Pepe's money in channels to approved providers, inside the budget. They cannot pay anyone else, spend the channel money, change the rules or lift a freeze.
+**Three names, three roles.** **channel-guard** is the product: a Soroban policy for OpenZeppelin smart accounts. **Pepe** is our demo AI agent that pays through it. **Leash Orbit Mou** is the project. One leash covers both ways Pepe pays: deposits into payment channels (pay per token) and direct x402 payments to approved merchants, inside one daily budget. Pepe has two keys: the **agent key** signs its transactions, and a separate **voucher key**, pinned on-chain by the owner, signs the per-token vouchers. A thief with the agent key alone can pay approved merchants (at most 0.1 USDC each) or lock Pepe's money in channels to approved providers, inside the budget, or use up the day's budget with a hidden open that moves no money (a known v6 gap, see below). They cannot pay anyone else, spend the channel money, change the rules or lift a freeze.
 
 **What it is meant to be.** channel-guard is an open, MIT-licensed public-good primitive, meant to be proposed upstream as an OpenZeppelin stellar-accounts policy. A business could sit on top, such as a hosted gateway or managed keepers with a fee per channel; that is an idea, not a product.
 
@@ -52,7 +52,7 @@ stellar, soroban, ai-agents, payments, x402, mpp, smart-accounts
 
 ## Description
 
-**The problem.** Paying on-chain for every token costs more than the answer. An agent with a wallet can be prompt-injected, and then whoever controls it controls the money. The [OECD AI Incidents Monitor](https://oecd.ai/en/incidents/2026-05-04-4a73) records one from 4 May 2026: a Morse-code prompt sent on X tricked the AI agents Grok and Bankrbot into transferring 3 billion DRB tokens, worth $150,000 to $200,000, from a verified wallet on Base. Wallet rules today cap the amount or allow known addresses, but a payment channel is a new address every time.
+**The problem.** Paying on-chain for every token costs more than the answer. An agent with a wallet can be prompt-injected, and then whoever controls it controls the money. The [OECD AI Incidents Monitor](https://oecd.ai/en/incidents/2026-05-04-4a73) lists an incident reported on 4 May 2026: a Morse-code prompt sent on X tricked the AI agents Grok and Bankrbot into transferring 3 billion DRB tokens, worth about $150,000 to $200,000 (OECD summary), from a verified wallet on Base. Wallet rules today cap the amount or allow known addresses, but a payment channel is a new address every time.
 
 **What we built.** Pepe buys tokens from an LLM provider and pays as they stream in. It locks USDC once in a one-way payment channel, signs a voucher for each batch of tokens off-chain (about 1 ms), and the provider cashes the last voucher once. Pepe can also pay an approved merchant directly over x402. Pepe pays from an OpenZeppelin smart account, and channel-guard runs inside its signature check. Only the owner can change the rules or freeze Pepe.
 
@@ -86,7 +86,7 @@ The period opened on 14 December, 10:00 (UTC-6). Judge the second list: [every c
 - **19 to 21 Dec:** direct payments to approved merchants (`#4116`, `#4117`), silent enough for x402.org to settle [`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e); v6 on testnet and the Registry entry (21 Dec); Smart Account Kit runs (21 and 22 Dec).
 - **22 Dec:** the [owner CLI](https://github.com/ALFA117/leash-orbit-mou/commit/4d65bff); attacks 7 and 8 and a control payment.
 - **24 Dec:** the [no-Rust deploy](https://github.com/ALFA117/leash-orbit-mou/commit/5fcaae4) and a [fresh-deploy run](https://github.com/ALFA117/leash-orbit-mou/actions/runs/51669048046) on a clean runner; the [prompt-injection test](https://github.com/ALFA117/leash-orbit-mou/commit/e8d8e94); the try box's real capped send; the v6 headline run.
-- In numbers: channel-guard tests from 16 to 87, the TypeScript suite from 11 tests to 286 TypeScript tests, attacks from 8 to 11.
+- In numbers: channel-guard tests from 16 to 87, the TypeScript tests from 11 to 286 TypeScript tests, attacks from 8 to 11.
 
 ## Proof
 
