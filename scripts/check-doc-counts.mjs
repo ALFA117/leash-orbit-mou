@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const DOCS = ["README.md", "SUBMISSION.md", "AGENTS.md", "docs/AI-USE.md", "docs/HISTORY.md"];
+const DOCS = ["README.md", "SUBMISSION.md", "AGENTS.md", "docs/AI-USE.md", "docs/OPERATIONS.md", "docs/HISTORY.md"];
 
 function testOutput(arg) {
   if (arg === "-") return readFileSync(0, "utf8");

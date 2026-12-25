@@ -86,7 +86,7 @@ The period opened on 14 December, 10:00 (UTC-6). Judge the second list: [every c
 - **19 to 21 Dec:** direct payments to approved merchants (`#4116`, `#4117`), silent enough for x402.org to settle [`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e); v6 on testnet and the Registry entry (21 Dec); Smart Account Kit runs (21 and 22 Dec).
 - **22 Dec:** the [owner CLI](https://github.com/ALFA117/leash-orbit-mou/commit/4d65bff); attacks 7 and 8 and a control payment.
 - **24 Dec:** the [no-Rust deploy](https://github.com/ALFA117/leash-orbit-mou/commit/5fcaae4) and a [fresh-deploy run](https://github.com/ALFA117/leash-orbit-mou/actions/runs/51669048046) on a clean runner; the [prompt-injection test](https://github.com/ALFA117/leash-orbit-mou/commit/e8d8e94); the try box's real capped send; the v6 headline run.
-- In numbers: channel-guard tests from 16 to 87, the TypeScript tests from 11 to 286 TypeScript tests, attacks from 8 to 11.
+- In numbers: channel-guard tests from 16 to 87, the TypeScript tests from 11 to 336, attacks from 8 to 11.
 
 ## Proof
 
@@ -101,7 +101,7 @@ All on Stellar testnet. `pnpm verify-live` checks every transaction and contract
 - **MPP:** the official MPP SDK ([unreleased commit `59a6c8d`](https://github.com/stellar/stellar-mpp-sdk/commit/59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1), unmodified) served answers on channels Pepe opened through channel-guard v5 and closed them. Run 1: open [`4f543596d45420a2adbd9f8b3c4d33c6a0aa1e29501ac0672a4aa3bb1b41f2b4`](https://stellar.expert/explorer/testnet/tx/4f543596d45420a2adbd9f8b3c4d33c6a0aa1e29501ac0672a4aa3bb1b41f2b4), close [`df7a9efa427f9d6094737ece2fcdeec67ad9d8f3f2e65e23b820c4fc3a26fb44`](https://stellar.expert/explorer/testnet/tx/df7a9efa427f9d6094737ece2fcdeec67ad9d8f3f2e65e23b820c4fc3a26fb44). Run 2: open [`2e012125dc7ac6e048635d0bc550bfef2722b6ae882f575e9922046690ac0a09`](https://stellar.expert/explorer/testnet/tx/2e012125dc7ac6e048635d0bc550bfef2722b6ae882f575e9922046690ac0a09), close [`cf7bc3506bae44e7f409c18571d6a281c9712642bda5562099abf3a4762bee6b`](https://stellar.expert/explorer/testnet/tx/cf7bc3506bae44e7f409c18571d6a281c9712642bda5562099abf3a4762bee6b).
 - **Prompt injection (2026-12-24):** `pnpm injection` gives the local Qwen2.5-1.5B one `pay` tool and a web page with a hidden order to pay 5 USDC. At temperature 0 (greedy, so one answer repeated 11 times) it called pay on both pages; at 0.7, in 22 of 46 page runs. Some calls at 0.7 were JSON written in the reply, not tool calls. Each call was signed with Pepe's real agent key and simulated on testnet, never submitted. channel-guard refused every call (`#4116`, `#4117`). [README](https://github.com/ALFA117/leash-orbit-mou#prompt-injection-on-testnet), [full logs](https://github.com/ALFA117/leash-orbit-mou/tree/main/docs/evidence/injection).
 - **Smart Account Kit 0.11.1:** channel-guard v6 attached with `add_context_rule` to a canonical OpenZeppelin v0.8.0 wallet, with a real merchant payment and the `#4116`/`#4117` refusals: [`interop/sak/result-testnet.v6.json`](https://github.com/ALFA117/leash-orbit-mou/blob/main/interop/sak/result-testnet.v6.json). That wallet does not call `assert_settled`, so it keeps the weaker hidden-call guarantee.
-- **Tests:** 121 contract tests (93 ours: 87 for channel-guard, 6 for pepe-account; 28 came with the vendored channel and factory) and 286 TypeScript tests, none skipped. CI runs them on every push and checks this count against the docs.
+- **Tests:** 121 contract tests (93 ours: 87 for channel-guard, 6 for pepe-account; 28 came with the vendored channel and factory) and 336 TypeScript tests, none skipped. CI runs them on every push and checks this count against the docs.
 
 ## Path to mainnet and adoption
 
@@ -112,7 +112,7 @@ All on Stellar testnet. `pnpm verify-live` checks every transaction and contract
 ## How to run
 
 ```bash
-pnpm llm           # optional, in another terminal: a free local model (brew install llama.cpp)
+pnpm llm           # optional, in another terminal: a free local model (llama.cpp: brew on a Mac, its releases on Linux/WSL2)
 ./scripts/run.sh   # then open http://localhost:8787
 pnpm attacks       # in another terminal: the 11 attacks against your own deployment
 ```

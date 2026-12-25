@@ -28,7 +28,7 @@
 - **pepe-account**: the agent key can never sit in an owner rule (`#4200`), and the agent's rule can never authorize `upgrade`.
 - **Storage lifetimes**: what happens when an entry is archived and later restored.
 
-**2. Close the v6 gap.** Two candidate fixes, neither built: charge the budget only when the deposit transfer really runs, or have pepe-account refuse a guarded signature whose root call is not `factory.open` or `channel.top_up`. channel-guard cannot be upgraded, so a fix is a new contract the owner attaches, with the same tests and attacks as v6.
+**2. Close the v6 gap.** Two candidate fixes, neither built: charge the budget only when the deposit transfer really runs, or have pepe-account refuse a guarded signature whose root call is not `factory.open`, `channel.top_up` or a `token.transfer` to an approved merchant. channel-guard cannot be upgraded, so a fix is a new contract the owner attaches, with the same tests and attacks as v6.
 
 **3. Mainnet USDC.** Circle's USDC on mainnet is `USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN` (home domain `circle.com`), Stellar Asset Contract `CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75`. Read from Horizon mainnet on 2026-12-24: `curl "https://horizon.stellar.org/assets?asset_code=USDC&asset_issuer=GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"`. The guard takes the token at install or through `set_terms`. Both USDCs have 7 decimals, so limits keep their meaning. The TypeScript side reads `deployments/<network>.json` (`LEASH_NETWORK`), but `scripts/deploy-testnet.sh` and `src/owner/approve-provider.ts` are testnet only (friendbot, the testnet DEX swap and the testnet USDC issuer are written into them).
 

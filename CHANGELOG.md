@@ -4,6 +4,15 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 ## During the submission period
 
+### 2026-12-24 (fixes from a fresh-judge test)
+
+- **A test with five new judges** (public sources only, each finding checked by a verifier): consensus 78/100, no blockers. These entries fix what they found.
+- **Submission text:** before and during the period in two lists checked against git; one name per thing; positioning as an open public-good primitive; one external, dated datum (OECD AI Incidents Monitor, 2026-05-04); the real send is live; no Rust needed; one fee basis (the recorded v6 open and close, 375,469 stroops). CI checks that the docs state the real TypeScript test count (`scripts/check-doc-counts.mjs`).
+- **Landing:** why it is hard, on the first screen; long developer and cost sections fold on phones; clearer copy; prerequisites without Rust.
+- **CLIs:** `pnpm agent` and `pnpm attacks` check the provider answers before any channel call, `PROVIDER_URL` follows `PORT`, errors print one named line (`VERBOSE=1` for the stack), `LEASH_ID_PREFIX`, cleanup that honours `LEASH_DATA_DIR`, a Linux/WSL note.
+- **Input tokens:** the provider caps prompts (`MAX_INPUT_TOKENS`) and can charge for them (`INPUT_PRICE_PER_TOKEN`, paid by a voucher before the model runs); Pepe refuses more than `MAX_INPUT_PRICE_PER_TOKEN`. COSTS.md has one fee basis and the tokens per channel for a fixed cost under 1% or 5%.
+- **Evidence:** `pnpm verify-close <tx>` checks a close from the chain alone: the final voucher's ed25519 signature against the pinned key, and where the money went (30 of 30 checks on the v6 headline close `7c27ec1b`). The run's voucher log and the model file hash are in `docs/evidence/v6-run/`. USE-CHANNEL-GUARD.md says `ChannelApproved` does not prove a channel exists.
+
 ### 2026-12-24
 
 - **Submission text split into before and during the period.** SUBMISSION.md, README.md and docs/HISTORY.md list what the 13 December commits already had (channel-guard v1 with address prediction, the TypeScript client, the provider and Pepe paying per token, 8 attacks, the demo page, the first landing) and, with dates, what came after. The try box's real send is live on the hosted site since 21:20 UTC (first hosted send [`7d4a535e…`](https://stellar.expert/explorer/testnet/tx/7d4a535e07a1e645d50fe7f3cb4209ac40176d72ef7c4700953f4b16a1c70764)). README.md and SUBMISSION.md use one channel fee basis, the recorded v6 open and close (375,469 stroops), and one x402 basis, `877e15fc…` (11,888 stroops); docs/COSTS.md and the landing still use 393,269 and 453,398 stroops for the channel until their owners update them. `scripts/check-doc-counts.mjs` runs in CI after the tests and fails if README.md, SUBMISSION.md, AGENTS.md, docs/AI-USE.md or docs/HISTORY.md state another number of TypeScript tests.
