@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { WebSocketServer } from "ws";
 import { ROOT } from "../lib/config.ts";
 import type { Actors } from "../lib/actors.ts";
 import { readChannel } from "../lib/channel.ts";
@@ -57,6 +58,29 @@ export const NOTHING_TO_CASH = "nothing to cash yet: the provider holds no payme
 const SPENDING = new Set(["/api/ask", "/api/reclaim"]);
 const MAX_ANSWER_TOKENS = 1500;
 
+/** A request with a missing or misspelt setting. Nothing is signed, and the answer is a 400. */
+class BadRequest extends Error {}
+
+/** True for the owner's key, false for Pepe's. A misspelt "agent" must never sign with the owner's key. */
+function signsAsOwner(url: URL): boolean {
+  const as = url.searchParams.get("as") ?? "owner";
+  if (as !== "owner" && as !== "agent") throw new BadRequest('as must be "owner" or "agent"');
+  return as === "owner";
+}
+
+/** JSON for the page. U+2028 and U+2029 are escaped: the page reads an event's data as one line, and they end a line. */
+const toJson = (body: unknown) =>
+  JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)).replace(/[\u2028\u2029]/g, (c) => (c === "\u2028" ? "\\u2028" : "\\u2029"));
+
+/** Takes payments over WebSocket on the demo's port. Each provider answers on its own path, and the first one on any other. */
+export function acceptPayments(demo: Pick<Demo, "http" | "sameSite">, providers: DemoProvider[]): WebSocketServer {
+  const wss = new WebSocketServer({ server: demo.http, verifyClient: (info: { req: IncomingMessage }) => demo.sameSite(info.req) });
+  return wss.on("connection", (ws, req) => {
+    const path = URL.parse(req.url ?? "/", "http://x")?.pathname;
+    (providers.find((x) => x.path === path) ?? providers[0]!).p.handle(ws);
+  });
+}
+
 export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, controls = CONTROLS }: DemoDeps): Demo {
   // Port 0 means "any free port" (tests): check against the port the server actually got.
   const livePort = () => port || ((http.address() as AddressInfo | null)?.port ?? 0);
@@ -65,7 +89,13 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
   const txs: { label: string; hash: string; at: string }[] = [];
   const recordTx = (label: string, hash: string) => void txs.unshift({ label, hash, at: new Date().toISOString() });
   const provider = providers[0]!;
-  const pick = (url: URL) => providers.find((x) => x.id === url.searchParams.get("p")) ?? providers[0]!;
+  /** The provider named in ?p, or the first one when the request names none. */
+  const pick = (url: URL) => {
+    const id = url.searchParams.get("p");
+    const found = id === null ? provider : providers.find((x) => x.id === id);
+    if (!found) throw new BadRequest("unknown provider");
+    return found;
+  };
   /**
    * Pepe's channel to this provider, able to pay a whole answer. Whatever that took is on the page's list:
    * an open, or a top-up, which `ensureChannel` reports only in its log (test/demo-app.test.ts runs the real Pepe).
@@ -82,7 +112,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
     return c;
   }
   const json = (res: ServerResponse, code: number, body: unknown) =>
-    res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
+    res.writeHead(code, { "content-type": "application/json" }).end(toJson(body));
 
   async function state(prov = providers[0]!) {
     const c = pepe.current(prov.p.address);
@@ -162,16 +192,29 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
     "/demo.vtt": ["docs/demo.vtt", "text/vtt; charset=utf-8"],
   };
 
+  /** Reads the file before it sends anything, so a missing one is a clean 404. */
+  const sendFile = (res: ServerResponse, file: string, headers: Record<string, string>) => {
+    let body: Buffer;
+    try {
+      body = readFileSync(join(ROOT, file));
+    } catch {
+      return json(res, 404, { error: `${file} is missing on this machine` });
+    }
+    res.writeHead(200, headers).end(body);
+  };
+
   const http = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://x");
     if (!sameSite(req)) return json(res, 403, { error: "the demo only answers its own page on this machine" });
+    // "//" is a valid request line but not a valid URL, and an error thrown here would end the process.
+    const url = URL.parse(req.url ?? "/", "http://x");
+    if (!url) return json(res, 400, { error: "that is not a valid address" });
     try {
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
         // Like the hosted page (scripts/site-config.mjs): no other site may show it in a frame.
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "frame-ancestors 'none'", "x-frame-options": "DENY" }).end(readFileSync(join(ROOT, "web", "index.html")));
+        sendFile(res, "web/index.html", { "content-type": "text/html; charset=utf-8", "content-security-policy": "frame-ancestors 'none'", "x-frame-options": "DENY" });
       } else if (req.method === "GET" && STATIC[url.pathname]) {
         const [file, type] = STATIC[url.pathname]!;
-        res.writeHead(200, { "content-type": type, "cache-control": "public, max-age=300" }).end(readFileSync(join(ROOT, file)));
+        sendFile(res, file, { "content-type": type, "cache-control": "public, max-age=300" });
       } else if (req.method === "GET" && url.pathname === "/api/state") {
         json(res, 200, await state(pick(url)));
       } else if (req.method === "GET" && url.pathname === "/api/attacks") {
@@ -192,18 +235,18 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         const asked = Number(url.searchParams.get("max") ?? 300);
         if (!Number.isSafeInteger(asked) || asked < 1) return json(res, 400, { error: "max must be a whole number of tokens, 1 or more" });
         const maxTokens = Math.min(asked, MAX_ANSWER_TOKENS);
+        const prov = pick(url);
         if (busy) return json(res, 409, { error: BUSY });
         busy = true;
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
         const emit = (event: string, data: unknown) =>
-          res.write(`event: ${event}\ndata: ${JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}\n\n`);
+          res.write(`event: ${event}\ndata: ${toJson(data)}\n\n`);
         // The page closed or lost the stream: stop paying for an answer nobody reads.
         // (The response's "close", not the request's: a request with no body closes as soon as it is read.)
         const gone = new AbortController();
         res.on("close", () => gone.abort());
         try {
           const prompt = (url.searchParams.get("prompt") || "What is a payment channel?").slice(0, 500);
-          const prov = pick(url);
           const c = await readyChannel(prov, prompt, maxTokens, (s) => emit("info", s));
           const r = await pepe.ask(`ws://localhost:${port}${prov.path}`, c, prompt, maxTokens, {
             signal: gone.signal,
@@ -241,13 +284,14 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         }
       } else if (req.method === "POST" && url.pathname === "/api/reclaim") {
         // Server-sent events: info, done, error. Takes about a minute (the refund waiting period).
+        const prov = pick(url);
         if (busy) return json(res, 409, { error: BUSY });
         busy = true;
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
         const emit = (event: string, data: unknown) =>
-          res.write(`event: ${event}\ndata: ${JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}\n\n`);
+          res.write(`event: ${event}\ndata: ${toJson(data)}\n\n`);
         try {
-          const r = await pepe.reclaim((s) => emit("info", s), pick(url).p.address);
+          const r = await pepe.reclaim((s) => emit("info", s), prov.p.address);
           // One pair of transactions per channel reclaimed (several after a key rotation or a lost open).
           for (const c of r.channels ?? [r]) {
             if (c.closeTx) recordTx(`Pepe starts the close of ${c.channel.slice(0, 6)}… alone (the provider gets 12 ledgers to cash its last voucher)`, c.closeTx);
@@ -264,13 +308,16 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
       } else if (req.method === "POST" && url.pathname === "/api/limit") {
         // The owner (rule 0) changes the daily budget, or one provider's share of it
         // (?scope=a|b, 0 removes the cap). The same call signed with Pepe's key must fail.
-        const usdc = Number(url.searchParams.get("usdc"));
+        const amountText = url.searchParams.get("usdc") ?? "";
+        // Plain digits only: 0 removes a provider's cap, so a missing or too small amount must not turn into 0.
+        if (!/^\d+(\.\d{1,7})?$/.test(amountText)) return json(res, 400, { error: "usdc must be a plain number with at most 7 decimals" });
+        const usdc = Number(amountText);
         const scope = url.searchParams.get("scope");
-        const target = scope ? providers.find((x) => x.id === scope) : undefined;
-        if (scope && !target) return json(res, 400, { error: "unknown provider" });
-        const tooLow = target ? usdc < 0 : usdc <= 0;
-        if (!Number.isFinite(usdc) || tooLow || usdc > 100) return json(res, 400, { error: "the limit must be between 0 and 100 USDC" });
-        const asOwner = url.searchParams.get("as") !== "agent";
+        const target = scope === null ? undefined : providers.find((x) => x.id === scope);
+        if (scope !== null && !target) return json(res, 400, { error: "unknown provider" });
+        const tooLow = !target && usdc === 0;
+        if (tooLow || usdc > 100) return json(res, 400, { error: "the limit must be between 0 and 100 USDC" });
+        const asOwner = signsAsOwner(url);
         const amount = nativeToScVal(BigInt(Math.round(usdc * 1e7)), { type: "i128" });
         const rest = [xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal()];
         const [fn, args, what] = target
@@ -285,8 +332,11 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         }
       } else if (req.method === "POST" && url.pathname === "/api/freeze") {
         // The owner's emergency stop (?on=1|0). ?as=agent shows Pepe's key failing to lift it.
-        const on = url.searchParams.get("on") === "1";
-        const asOwner = url.searchParams.get("as") !== "agent";
+        // Any other value is refused: a mistyped stop must not lift the freeze and answer "ok".
+        const onText = url.searchParams.get("on");
+        if (onText !== "1" && onText !== "0") return json(res, 400, { error: "on must be 1 (freeze) or 0 (unfreeze)" });
+        const on = onText === "1";
+        const asOwner = signsAsOwner(url);
         if (on && !asOwner) return json(res, 400, { error: "only unfreezing can be tried as Pepe" });
         try {
           const tx = on ? await freeze(a) : await unfreeze(a, asOwner ? a.owner : a.agent);
@@ -305,7 +355,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         json(res, 200, tx);
       } else res.writeHead(404).end();
     } catch (e) {
-      json(res, 500, { error: (e as Error).message });
+      json(res, e instanceof BadRequest ? 400 : 500, { error: (e as Error).message });
     }
   });
 

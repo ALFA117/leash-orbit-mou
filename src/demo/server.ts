@@ -3,14 +3,12 @@
  * at http://localhost:8787 that streams paid tokens and fires the attacks.
  * The routes live in `app.ts`.
  */
-import type { IncomingMessage } from "node:http";
-import { WebSocketServer } from "ws";
 import { pickLlm } from "../lib/llm.ts";
 import { describePrice, inputPriceFromEnv, maxInputTokensFromEnv, priceFromEnv } from "../lib/price.ts";
 import { loadActors } from "../lib/actors.ts";
 import { Provider } from "../provider/provider.ts";
 import { Pepe } from "../agent/pepe.ts";
-import { createDemo, type Demo, type DemoProvider } from "./app.ts";
+import { acceptPayments, createDemo, type Demo, type DemoProvider } from "./app.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 // The demo signs with Pepe's keys, so it only listens on this machine unless HOST says otherwise.
@@ -39,10 +37,7 @@ for (const x of providers) x.p.watch();
 // An open whose answer was lost before a restart shows up on the page without waiting for a question.
 await pepe.reconcile(undefined, (s) => console.log(`· ${s}`)).catch((e: unknown) => console.log(`· could not check pending channels: ${(e as Error).message}`));
 
-new WebSocketServer({ server: demo.http, verifyClient: (info: { req: IncomingMessage }) => demo.sameSite(info.req) }).on("connection", (ws, req) => {
-  const path = new URL(req.url ?? "/", "http://x").pathname;
-  (providers.find((x) => x.path === path) ?? providers[0]!).p.handle(ws);
-});
+acceptPayments(demo, providers);
 demo.http.listen(PORT, HOST, () => {
   console.log(`Leash Orbit Mou demo on http://localhost:${PORT}`);
   console.log(`model: ${provider.llm.name}`);

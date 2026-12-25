@@ -4,16 +4,17 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import fs, { mkdtempSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Keypair, Networks, StrKey } from "@stellar/stellar-sdk";
-import { WebSocketServer } from "ws";
+import WebSocket, { WebSocketServer } from "ws";
 import { Pepe, type AskResult } from "../src/agent/pepe.ts";
-import { createDemo, type DemoProvider } from "../src/demo/app.ts";
-import { createGateway, type Pay } from "../src/gateway/gateway.ts";
+import { acceptPayments, createDemo, type DemoProvider } from "../src/demo/app.ts";
+import { createGateway, MAX_WAITING, type Pay } from "../src/gateway/gateway.ts";
 import type { Actors } from "../src/lib/actors.ts";
 import { type ChannelState, CommitmentSigner } from "../src/lib/channel.ts";
 import type { Deployment } from "../src/lib/config.ts";
@@ -35,11 +36,13 @@ const stop = (s: Server) => {
   s.close();
 };
 
-/** Sends bytes as they are and returns the status code and everything after the head. 0: closed with no answer. */
+/** Sends bytes as they are and returns the status code and everything after the head. 0: closed, or silent for 5 s. */
 function raw(port: number, bytes: string): Promise<{ status: number; head: string; body: string }> {
   return new Promise((resolve) => {
     let out = "";
     const s = connect(port, "127.0.0.1", () => s.write(bytes));
+    // A server that never answers must fail the test, not hang the run.
+    s.setTimeout(5_000, () => s.destroy());
     s.on("data", (d) => (out += String(d)));
     s.on("error", () => {});
     s.on("close", () => {
@@ -53,24 +56,26 @@ const http = (line: string, headers: Record<string, string>, body = "") =>
   `${line} HTTP/1.1\r\nConnection: close\r\n${Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join("")}${body ? `Content-Length: ${Buffer.byteLength(body)}\r\n` : ""}\r\n${body}`;
 
 /** The demo and the gateway, with keys that only count. */
-async function surfaces(run: (s: { demo: number; gateway: number; used: string[] }) => Promise<void>) {
+async function surfaces(run: (s: { demo: number; gateway: number; used: string[] }) => Promise<void>, frozen = false) {
   const used: string[] = [];
   const spend = (what: string) => async () => {
     used.push(what);
     throw new Error("not in this test");
   };
   const a = {
+    owner: "owner",
+    agent: "agent",
     dep: { channelGuard: contract, pepeAccount: contract, agentRuleId: 1, provider: "GPROV" },
     sb: {
-      read: async () => false,
-      async invoke(_c: string, method: string) {
-        used.push(method);
+      read: async (_c: string, method: string) => method === "frozen" && frozen,
+      async invoke(_c: string, method: string, _args: unknown, signer: unknown) {
+        used.push(`${method} by ${String(signer)}`);
         return { hash: "ab".repeat(32) };
       },
     },
   } as unknown as Actors;
   const pepe = { current: () => undefined, expectedPrice: () => 1n, expectedInputCost: () => 0n, ensureChannel: spend("open"), reclaim: spend("reclaim") } as unknown as Pepe;
-  const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: "GPROV", llm: { name: "mock" }, close: spend("close") } }] as unknown as DemoProvider[];
+  const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: contract, llm: { name: "mock" }, close: spend("close") } }] as unknown as DemoProvider[];
   const d = createDemo({ a, pepe, providers, port: 0, host: "127.0.0.1", attacks: [{ id: "x", title: "X", who: "agent", run: spend("attack") }], controls: [] });
   const pay: Pay = async () => {
     used.push("pay");
@@ -177,7 +182,7 @@ test("no path reaches a file outside the fixed list, and only POST reaches a key
 test("hostile gateway bodies: a clear 4xx, no stack trace, and nothing is paid", { timeout: 20_000 }, async () => {
   await surfaces(async ({ gateway, used }) => {
     const m = '"messages":[{"role":"user","content":"x"}]';
-    const bodies = ["", "{", "[]", "1", "null", '"x"', `\ufeff{${m}}`, '{"messages":{"length":1}}', `{"__proto__":{${m}}}`, '{"messages":[{"role":"__proto__","content":"x"}]}', '{"messages":[{"role":"user","content":{"toString":1}}]}'];
+    const bodies = ["", "{", "[]", "1", "null", '"x"', `\ufeff{${m}}`, '{"messages":{"length":1}}', `{"__proto__":{${m}}}`, '{"messages":[{"role":"__proto__","content":"x"}]}', '{"messages":[{"role":"user","content":{"toString":1}}]}', '{"messages":[{"role":{"toString":1},"content":"x"}]}'];
     bodies.push(...["1e400", '"5"', "0", "-1", "1.5", "9007199254740993", "[5]", "{}"].map((max) => `{${m},"max_tokens":${max}}`));
     bodies.push(...['"n":"1"', '"n":2', '"tools":[1]', '"stop":"x"', '"response_format":{"type":"json_object"}'].map((x) => `{${m},${x}}`));
     bodies.push(`{"messages":${"[".repeat(100_000)}${"]".repeat(100_000)}}`);
@@ -200,11 +205,145 @@ test("half-sent bodies do not take places in the gateway's waiting line", { time
       return s;
     });
     await Promise.all(slow.map((s) => new Promise((r) => s.once("connect", r))));
-    const r = await fetch(`http://127.0.0.1:${gateway}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: chat });
+    const r = await fetch(`http://127.0.0.1:${gateway}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: chat, signal: AbortSignal.timeout(5_000) });
     assert.equal(r.status, 200);
     assert.deepEqual(used, ["pay"]);
     for (const s of slow) s.destroy();
   });
+});
+
+test("a request line that is not a valid address gets an answer, and both servers stay up", { timeout: 20_000 }, async () => {
+  await surfaces(async ({ demo, gateway, used }) => {
+    for (const [port, status] of [[demo, 400], [gateway, 404]] as const) {
+      for (const p of ["//", "///", "http://", "//[", "//a:b"]) {
+        assert.equal((await raw(port, http(`GET ${p}`, { Host: "evil.example", Origin: "http://evil.example" }))).status, 403, p);
+        // What a link or a redirect from any page sends: this machine's Host and no Origin.
+        assert.equal((await raw(port, http(`GET ${p}`, { Host: `localhost:${port}` }))).status, status, p);
+      }
+    }
+    assert.equal((await raw(demo, http("GET /", { Host: `localhost:${demo}` }))).status, 200);
+    assert.deepEqual(used, []);
+  });
+});
+
+test("a WebSocket to // reaches the first provider, like any unknown path, and the demo stays up", { timeout: 10_000 }, async () => {
+  const handled: string[] = [];
+  const one = (id: string, path: string) => ({ id, label: id, path, p: { handle: (ws: WebSocket) => { handled.push(id); ws.close(); } } });
+  const providers = [one("a", "/"), one("b", "/b")] as unknown as DemoProvider[];
+  const d = createDemo({ a: {} as Actors, pepe: {} as Pepe, providers, port: 0, host: "127.0.0.1", attacks: [], controls: [] });
+  const wss = acceptPayments(d, providers);
+  const port = await listen(d.http);
+  const open = (path: string, origin?: string) =>
+    new Promise<string>((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`, { origin, handshakeTimeout: 5_000 });
+      const late = setTimeout(() => (resolve("silent"), ws.terminate()), 5_000);
+      ws.on("close", () => (clearTimeout(late), resolve("closed")));
+      ws.on("error", (e) => resolve(e.message));
+    });
+  try {
+    for (const path of ["//", "/b", "/none"]) assert.equal(await open(path), "closed", path);
+    assert.deepEqual(handled, ["a", "b", "a"]);
+    assert.match(await open("//", "http://evil.example"), /401/);
+    assert.equal(handled.length, 3);
+  } finally {
+    wss.close();
+    stop(d.http);
+  }
+});
+
+test("a listed file that is missing on disk is a 404, and the demo stays up", { timeout: 10_000 }, async () => {
+  const real = fs.readFileSync;
+  fs.readFileSync = ((path: string, ...rest: []) => {
+    if (/demo\.mp4$|index\.html$/.test(String(path))) throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+    return real(path, ...rest);
+  }) as typeof real;
+  syncBuiltinESMExports();
+  try {
+    await surfaces(async ({ demo }) => {
+      for (const p of ["/demo.mp4", "/"]) {
+        const r = await raw(demo, http(`GET ${p}`, { Host: `localhost:${demo}` }));
+        assert.equal(r.status, 404, p);
+        assert.doesNotMatch(r.body, /ENOENT|"\//, "no local path in the answer");
+      }
+      assert.equal((await raw(demo, http("GET /icon.svg", { Host: `localhost:${demo}` }))).status, 200);
+    });
+  } finally {
+    fs.readFileSync = real;
+    syncBuiltinESMExports();
+  }
+});
+
+test("a misspelt freeze, limit, key or provider is a 400 and signs nothing", { timeout: 20_000 }, async () => {
+  await surfaces(async ({ demo, used }) => {
+    const post = (path: string) => raw(demo, http(`POST ${path}`, { Host: `localhost:${demo}` }));
+    const bad = ["", "?on=", "?on=true", "?on=yes", "?on=01", "?on=2", "?on=0&as=Agent", "?on=0&as=", "?on=1&as=pepe", "?on=1&as=agent"].map((q) => `/api/freeze${q}`);
+    for (const usdc of ["", "&usdc=", "&usdc=%20", "&usdc=0.00000001", "&usdc=1e-9", "&usdc=0x10", "&usdc=-1", "&usdc=NaN", "&usdc=1,5", "&usdc=101"]) bad.push(`/api/limit?scope=a${usdc}`, `/api/limit?as=owner${usdc}`);
+    bad.push("/api/limit?usdc=0", "/api/limit?usdc=9&as=Agent", "/api/limit?usdc=9&scope=", "/api/limit?usdc=9&scope=A", "/api/reclaim?p=zz", "/api/reclaim?p=", "/api/ask?prompt=hi&p=A");
+    for (const path of bad) assert.equal((await post(path)).status, 400, path);
+    assert.match((await post("/api/close?p=B")).body, /unknown provider/);
+    assert.equal((await raw(demo, http("GET /api/state?p=B", { Host: `localhost:${demo}` }))).status, 400);
+    assert.deepEqual(used, [], "nothing was signed");
+    // The exact values still work, each with the key it names.
+    for (const path of ["/api/freeze?on=0", "/api/freeze?on=0&as=agent", "/api/limit?usdc=0.5&as=owner", "/api/limit?usdc=0&scope=a", "/api/limit?usdc=5&as=agent"]) assert.match((await post(path)).body, /"ok":true/, path);
+    assert.deepEqual(used, ["set_frozen by owner", "set_frozen by agent", "set_daily_limit by owner", "set_provider_limit by owner", "set_daily_limit by agent"]);
+  }, true);
+});
+
+test("a line separator in the model's text reaches the page like any other letter", { timeout: 10_000 }, async () => {
+  const text = "one\u2028two\u2029three";
+  const pepe = {
+    current: () => undefined, expectedPrice: () => 1n, expectedInputCost: () => 0n, ensureChannel: async () => ({ channel: "C" }),
+    ask: async (_u: string, _c: unknown, _p: unknown, _m: number, ev: { onText(t: string): void }) => (ev.onText(text), { ...answer, text }),
+  } as unknown as Pepe;
+  const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: contract } }] as unknown as DemoProvider[];
+  const d = createDemo({ a: { dep: {} } as unknown as Actors, pepe, providers, port: 0, host: "127.0.0.1", attacks: [], controls: [] });
+  const port = await listen(d.http);
+  try {
+    // The page's own reader, from web/index.html.
+    const src = readFileSync(join(import.meta.dirname, "..", "web", "index.html"), "utf8").match(/async function postStream\([\s\S]*?\n}\n/)?.[0];
+    const postStream = new Function(`${src}; return postStream;`)() as (url: string, on: object) => Promise<void>;
+    const seen: string[] = [];
+    await postStream(`http://127.0.0.1:${port}/api/ask?prompt=hi`, { text: (t: string) => seen.push(t), done: (r: AskResult) => seen.push(r.text) });
+    assert.deepEqual(seen, [text, text]);
+  } finally {
+    stop(d.http);
+  }
+});
+
+test("apps that hang up while they wait give their place back at once, and the rest are served in order", { timeout: 15_000 }, async () => {
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  const paid: string[] = [];
+  const g = createGateway({ pay: async (messages) => {
+    paid.push(messages[0]!.content);
+    await held;
+    return answer;
+  } });
+  const port = await listen(g);
+  const post = (content: string, signal: AbortSignal = AbortSignal.timeout(10_000)) =>
+    fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: [{ role: "user", content }] }), signal }).then((r) => r.status, () => 0);
+  try {
+    const first = post("first");
+    while (!paid.length) await sleep(5);
+    const app = new AbortController();
+    const quitters = Array.from({ length: MAX_WAITING - 1 }, (_, i) => post(`quitter ${i}`, app.signal));
+    await sleep(200);
+    assert.equal(await post("too many"), 429, "the line is full");
+    app.abort();
+    await Promise.all(quitters);
+    await sleep(200);
+    const later: Promise<number>[] = [];
+    for (let i = 0; i < MAX_WAITING - 1; i++) {
+      later.push(post(`later ${i}`));
+      await sleep(20);
+    }
+    assert.equal(await post("too many again"), 429, "the line is full again, not longer than before");
+    release();
+    assert.deepEqual(await Promise.all([first, ...later]), Array(MAX_WAITING).fill(200));
+    assert.deepEqual(paid, ["first", ...later.map((_, i) => `later ${i}`)], "in order, and nothing for those who left");
+  } finally {
+    stop(g);
+  }
 });
 
 test("the demo page closed mid-answer stops the vouchers (real Pepe, real provider)", { timeout: 15_000 }, async () => {
@@ -248,7 +387,7 @@ test("the demo page closed mid-answer stops the vouchers (real Pepe, real provid
     assert.equal(provider.bestVoucher(channel)!.amount, paid, "nothing more is signed");
     assert.ok(paid < 1_500_000n / 2n, `stopped early, paid ${paid}`);
     // The server is free again: the next question is served.
-    const next = await (await fetch(`http://127.0.0.1:${port}/api/ask?prompt=hi&max=3`, { method: "POST" })).text();
+    const next = await (await fetch(`http://127.0.0.1:${port}/api/ask?prompt=hi&max=3`, { method: "POST", signal: AbortSignal.timeout(5_000) })).text();
     assert.match(next, /event: done/);
   } finally {
     stop(d.http);

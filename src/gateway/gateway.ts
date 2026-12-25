@@ -97,7 +97,7 @@ export function parseChatRequest(raw: string): ChatRequest {
     const { role, content } = (m ?? {}) as { role?: unknown; content?: unknown };
     // "developer" is OpenAI's newer name for "system".
     const r = role === "developer" ? "system" : role;
-    if (r !== "system" && r !== "user" && r !== "assistant") throw new HttpError(400, `messages[${i}]: role "${String(role)}" is not supported`);
+    if (r !== "system" && r !== "user" && r !== "assistant") throw new HttpError(400, `messages[${i}]: role "${typeof role === "string" ? role : typeof role}" is not supported`);
     if (typeof content === "string") return { role: r, content };
     const parts = Array.isArray(content) ? (content as ({ type?: unknown; text?: unknown } | null)[]) : [];
     if (!parts.length || !parts.every((p) => p?.type === "text" && typeof p.text === "string")) throw new HttpError(400, `messages[${i}]: only text content is supported`);
@@ -131,20 +131,40 @@ const usdc = (amount: bigint) => Number(amount) / 1e7;
 
 export function createGateway(o: GatewayOptions): Server {
   const total = { answers: 0, tokens: 0, vouchers: 0, paid: 0n };
-  let waiting = 0;
-  let last: Promise<unknown> = Promise.resolve();
-  /** Runs one payment at a time, in order of arrival. */
-  const inTurn = <T>(job: () => Promise<T>): Promise<T> => {
-    const run = last.then(job);
-    last = run.catch(() => {});
-    return run;
+  /** One payment at a time: true while an answer is being paid. */
+  let paying = false;
+  /** The apps waiting for their turn, in order of arrival. */
+  const line: (() => void)[] = [];
+  /** Waits for this app's turn. An app that hangs up leaves the line at once, so its place is free for another. */
+  const myTurn = (signal: AbortSignal): Promise<void> => {
+    if (!paying) {
+      paying = true;
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      const leave = () => {
+        line.splice(line.indexOf(start), 1);
+        reject(new Error("the app hung up while waiting"));
+      };
+      const start = () => {
+        signal.removeEventListener("abort", leave);
+        resolve();
+      };
+      signal.addEventListener("abort", leave, { once: true });
+      line.push(start);
+    });
+  };
+  const endTurn = () => {
+    const next = line.shift();
+    if (next) next();
+    else paying = false;
   };
 
   async function chat(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // Also makes browsers ask for permission first, which they do not get.
     if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) throw new HttpError(415, "send the body as application/json");
     const q = parseChatRequest(await readBody(req));
-    if (waiting >= MAX_WAITING) throw new HttpError(429, "too many requests are waiting for the payment channel");
+    if (line.length + Number(paying) >= MAX_WAITING) throw new HttpError(429, "too many requests are waiting for the payment channel");
 
     const gone = new AbortController();
     res.on("close", () => gone.abort());
@@ -169,19 +189,16 @@ export function createGateway(o: GatewayOptions): Server {
       total.paid += r.paid;
       o.onPaid?.(r);
     };
-    waiting++;
+    await myTurn(gone.signal);
     let r: AskResult;
     try {
-      r = await inTurn(() => {
-        if (gone.signal.aborted) throw new Error("the app hung up while waiting");
-        return o.pay(q.messages, q.maxTokens, onText, gone.signal);
-      });
+      r = await o.pay(q.messages, q.maxTokens, onText, gone.signal);
     } catch (e) {
       // The app hung up mid-answer: what already arrived was paid for, so it still counts.
       if (e instanceof CancelledError && (e.partial.paid > 0n || e.partial.tokens > 0)) count(e.partial);
       throw e;
     } finally {
-      waiting--;
+      endTurn();
     }
     count(r);
 
@@ -206,7 +223,7 @@ export function createGateway(o: GatewayOptions): Server {
         const sent = /^Bearer (.+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? "";
         if (!timingSafeEqual(digest(sent), digest(o.apiKey))) throw new HttpError(401, "wrong or missing API key");
       }
-      const path = new URL(req.url ?? "/", "http://x").pathname;
+      const path = URL.parse(req.url ?? "/", "http://x")?.pathname ?? req.url;
       if (req.method === "POST" && path === "/v1/chat/completions") return chat(req, res);
       if (req.method === "GET" && path === "/v1/models") return json(res, 200, { object: "list", data: [{ id: "leash", object: "model", created: 0, owned_by: "leash-orbit-mou" }] });
       if (req.method === "GET" && path === "/leash") return json(res, 200, { answers: total.answers, tokens: total.tokens, vouchers: total.vouchers, paid_usdc: usdc(total.paid) });
