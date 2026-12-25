@@ -15,14 +15,14 @@
   },
   "dependencies": {
     "@stellar/mpp": "github:stellar/stellar-mpp-sdk#59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1",
-    "@stellar/stellar-sdk": "17.4.0",
-    "mppx": "0.13.4",
-    "viem": "2.57.3"
+    "@stellar/stellar-sdk": "17.5.0",
+    "mppx": "0.23.7",
+    "viem": "2.58.15"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
     "tsx": "4.23.16",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "packageManager": "pnpm@12.23.0"
 }
