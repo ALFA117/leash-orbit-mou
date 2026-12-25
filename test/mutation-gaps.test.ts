@@ -20,6 +20,7 @@ import { DEFAULT_MAX_INPUT_TOKENS, maxInputTokensFromEnv } from "../src/lib/pric
 import { type AgentMsg, MAX_PROMPT_CHARS, parseAgentMsg, type ProviderMsg } from "../src/lib/protocol.ts";
 import { FEE_MIN, feeAccountProblem, parseTry } from "../src/live/try.ts";
 import { fakeChain } from "./fake-chain.ts";
+import { fakeRpc } from "./fake-rpc.ts";
 
 process.env.LEASH_DATA_DIR = mkdtempSync(join(tmpdir(), "leash-gaps-"));
 const channel = StrKey.encodeContract(Buffer.alloc(32, 9));
@@ -272,6 +273,20 @@ test("a resume of what is already paid is not reported as a new payment", async 
     c.ws.close();
   }
   assert.deepEqual(paid, [PRICE]);
+});
+
+test("the watcher reports only the new money as cashed, not what an earlier settle took", async () => {
+  const cashed: bigint[] = [];
+  const s = setup({ withdrawn: 4n * PRICE }, { soroban: { server: fakeRpc({ ledger: 1_000 }).server, pollMs: 5 } }, { onCashed: (_c, amount) => cashed.push(amount) });
+  s.plan.pieces = 6;
+  const c = s.connect();
+  c.open({ resume: s.sig(4n * PRICE) });
+  await c.seen("done");
+  c.voucher(10n * PRICE);
+  assert.equal(s.provider.bestVoucher(channel)?.amount, 10n * PRICE);
+  s.state.closeEffectiveAt = 1_005;
+  await s.provider.check();
+  assert.deepEqual(cashed, [6n * PRICE]);
 });
 
 // --- The credit window belongs to the channel ---
