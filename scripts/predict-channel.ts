@@ -11,6 +11,7 @@
 // Exit code 1 if the three addresses differ or the tx is not a successful factory.open.
 import { Networks, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { channelAddress } from "../src/lib/channel.ts";
+import { describeError, verboseStack } from "../src/lib/cli.ts";
 
 type Val = { bytes?: string; address?: string; i128?: string };
 type Call = { contract_address: string; function_name: string; args: Val[] };
@@ -65,7 +66,9 @@ let loaded: Loaded;
 try {
   loaded = await load(hashArg);
 } catch (e) {
-  console.error((e as Error).message);
+  // One line (for example a network error reaching RPC or Horizon); VERBOSE=1 adds the stack.
+  console.error(`predict-channel: ${describeError(e)}`);
+  verboseStack(e);
   process.exit(1);
 }
 const env = loaded.env;

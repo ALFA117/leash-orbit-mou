@@ -5,6 +5,7 @@
  * signs and simulates the call but sends nothing. Run `pnpm run owner help` for the list.
  * (Not `pnpm owner`: that runs pnpm's own registry command, not this script.)
  */
+import { verboseStack } from "../lib/cli.ts";
 import { explain } from "../lib/explain.ts";
 import {
   approveProvider,
@@ -156,5 +157,6 @@ try {
 } catch (e) {
   const { by, detail } = explain(e, o?.dep.channelGuard ?? "");
   console.error(by === "client" ? `owner ${cmd}: ${detail}` : `owner ${cmd}${dryRun ? " (dry run)" : ""} refused by ${by}: ${detail}`);
+  verboseStack(e);
   process.exit(1);
 }
