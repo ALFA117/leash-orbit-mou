@@ -24,8 +24,10 @@ export interface AskEvents {
   signal?: AbortSignal;
   onText?(text: string): void;
   onVoucher?(amount: bigint, tokens: number, signMs: number): void;
-  /** How long the provider may stay silent before Pepe gives up. Defaults to LEASH_IDLE_MS, else 30 s. */
+  /** How long the provider may send nothing useful before Pepe gives up. Defaults to LEASH_IDLE_MS, else 30 s. */
   idleMs?: number;
+  /** The longest one answer may take. Default: 10 minutes, or 1 s per token asked if that is longer. */
+  totalMs?: number;
 }
 
 export interface AskResult {
@@ -63,6 +65,15 @@ export interface ReclaimResult {
 
 /** How long an open can still land after it was sent: the transaction is valid 120 s, Pepe waits 130 s. */
 export const PENDING_MS = 180_000;
+/** How long after its open Pepe looks again, before each request, for a channel the RPC did not know. `reclaim` always looks. */
+const LOOK_AGAIN_MS = 60 * 60_000;
+/** A record written this far ahead of the chain's clock says nothing about when it was written. */
+const CLOCK_ERROR_MS = 10 * 60_000;
+/**
+ * What Pepe pays, in all, per channel, for text it has no record of: the provider's credit window. After a
+ * crash Pepe cannot know what it received last, so it takes the provider's word for this much and no more.
+ */
+const MAX_CARRIED_TOKENS = 32n;
 /** The wait Pepe asks for when it opens a channel (ledgers). */
 const REFUND_WAIT = 12;
 
@@ -78,6 +89,11 @@ export function maxProviderMessageBytes(maxTokens: number): number {
 const notFound = (e: unknown) => (e as { code?: number }).code === 404;
 /** channel-guard's #4109 UnknownChannel: the refusal is about this channel, not about Pepe's budget or a freeze. */
 const unknownToGuard = (e: unknown, guard: string) => e instanceof SorobanError && e.contractId === guard && e.contractCode === 4109;
+/**
+ * Nothing is left in the channel, by two answers of the RPC that agree: its balance, and its record of a close
+ * (or of everything paid out). One wrong "balance 0" alone must not make Pepe forget a deposit.
+ */
+const emptied = (st: ChannelState) => st.balance === 0n && (st.closeEffectiveAt !== undefined || (st.deposited > 0n && st.withdrawn >= st.deposited));
 const usdc = (n: bigint) => Number(n) / 1e7;
 
 export class Pepe {
@@ -156,19 +172,40 @@ export class Pepe {
   }
 
   /**
-   * Settles records whose open may or may not have landed: one found on chain is open,
-   * one still missing after the open could have landed is closed. Network errors leave it pending.
+   * Settles records whose open may or may not have landed: one found on chain is open, one still
+   * missing after the open could have landed is closed. Network errors leave it pending. The time is
+   * the chain's, from the same RPC: a node that is behind, or a wrong clock here, settles nothing.
+   * One closed that way is looked for again for an hour, and at every `reclaim` (`all`).
    */
-  async reconcile(provider?: string, log: (s: string) => void = () => {}): Promise<void> {
+  async reconcile(provider?: string, log: (s: string) => void = () => {}, all = false): Promise<void> {
     for (const c of this.book.all()) {
-      if (c.status !== "pending" || (provider !== undefined && c.provider !== provider)) continue;
+      if (provider !== undefined && c.provider !== provider) continue;
+      // Books from before `unproven` do not say how a record without any transaction was closed.
+      const lost = c.status === "closed" && !!c.salt && !c.openTx && !c.closeTx && !c.refundTx && (all ? c.unproven !== false : c.unproven === true && Math.abs(Date.now() - c.createdAt) < LOOK_AGAIN_MS);
+      if (c.status !== "pending" && !lost) continue;
       try {
-        await readChannel(this.a.sb, c.channel);
+        const st = await readChannel(this.a.sb, c.channel);
+        if (lost && emptied(st)) {
+          this.book.patch(c.channel, { unproven: false });
+          continue;
+        }
+        if (lost && c.unproven !== true) this.book.patch(c.channel, { unproven: true });
         this.book.patch(c.channel, { status: "open" });
         log(`found channel ${c.channel} on chain: its open landed although its answer was lost`);
       } catch (e) {
-        if (notFound(e) && Date.now() - c.createdAt > PENDING_MS) this.book.patch(c.channel, { status: "closed" });
+        if (c.status === "pending" && notFound(e) && (await this.tooLateToLand(c))) this.book.patch(c.channel, { status: "closed", unproven: true });
       }
+    }
+  }
+
+  /** Whether the RPC has seen a ledger that closed after this open's time ran out. */
+  private async tooLateToLand(c: SavedChannel): Promise<boolean> {
+    try {
+      const { closeTime } = await this.a.sb.server.getLatestLedger();
+      const chainNow = closeTime === undefined ? Date.now() : Number(closeTime) * 1000;
+      return chainNow - c.createdAt > PENDING_MS || c.createdAt - chainNow > CLOCK_ERROR_MS;
+    } catch {
+      return false;
     }
   }
 
@@ -202,11 +239,12 @@ export class Pepe {
       const reuse = await this.reuse(saved, st, pinned, deposit, log, atLeast);
       if (reuse) return reuse;
     }
+    const busy = (channel: string) => new Error(`an open of channel ${channel} to this provider may still land; try again in a few minutes`);
     // Only a new open is held up by one in flight: a usable open channel is used above either way.
     const inFlight = this.channels(provider).find((c) => c.status === "pending");
     if (inFlight) {
       // Another process (or a lost answer) may still land this open. A second one would lock a second deposit.
-      throw new Error(`an open of channel ${inFlight.channel} to this provider may still land; try again in a few minutes`);
+      throw busy(inFlight.channel);
     }
     const commitment = this.a.commitment;
     if (commitment.publicHex !== pinned) {
@@ -218,8 +256,11 @@ export class Pepe {
     const salt = randomBytes(32);
     const predicted = channelAddress(this.a.dep.factory, this.a.dep.pepeAccount, salt, this.a.sb.passphrase);
     // Written down before the open is sent: if the answer is lost, Pepe still knows where its money went.
-    const rec: SavedChannel = { channel: predicted, provider, commitmentPublicHex: commitment.publicHex, signed: "0", status: "pending", salt: salt.toString("hex"), createdAt: Date.now() };
-    this.book.put(rec);
+    const rec: SavedChannel = { channel: predicted, provider, commitmentPublicHex: commitment.publicHex, signed: "0", status: "pending", salt: salt.toString("hex"), createdAt: Date.now(), deposited: deposit.toString() };
+    const other = this.book.claim(rec);
+    if (other?.status === "pending") throw busy(other.channel);
+    // Another process opened one while this one was asking the RPC: use that one.
+    if (other) return this.ensureNow(deposit, provider, log, atLeast);
     log(`opening a channel with ${provider.slice(0, 6)}… for ${usdc(deposit)} USDC (checked by channel-guard)`);
     let opened: Awaited<ReturnType<typeof openChannel>>;
     try {
@@ -234,14 +275,15 @@ export class Pepe {
         return this.book.patch(predicted, { status: "open" })!;
       }
       // Refused or failed for sure (a contract error, or the transaction expired): nothing was locked.
-      if (landed === false && e instanceof SorobanError) this.book.patch(predicted, { status: "closed" });
+      // Anything less sure stays pending, and `reconcile` settles it.
+      if (landed === false && e instanceof SorobanError && e.didNothing) this.book.patch(predicted, { status: "closed", unproven: false });
       throw e;
     }
     const { channel, tx } = opened;
     if (channel !== predicted) {
       // Never expected (the address follows from the salt), but the chain's answer wins.
       this.book.put({ ...rec, channel, status: "open", openTx: tx.hash, salt: undefined });
-      this.book.patch(predicted, { status: "closed" });
+      this.book.patch(predicted, { status: "closed", unproven: false });
     } else this.book.patch(channel, { status: "open", openTx: tx.hash });
     log(`channel ${channel} open, tx ${tx.hash}`);
     return this.book.get(channel)!;
@@ -255,7 +297,7 @@ export class Pepe {
       return undefined;
     }
     if (st.closeEffectiveAt !== undefined || st.balance === 0n) {
-      this.book.patch(saved.channel, { status: st.balance === 0n ? "closed" : "closing" });
+      this.book.patch(saved.channel, { status: emptied(st) ? "closed" : "closing" });
       return undefined;
     }
     const key = st.commitmentKey || saved.commitmentPublicHex;
@@ -265,11 +307,17 @@ export class Pepe {
       this.book.patch(saved.channel, { status: "closing" });
       return undefined;
     }
-    const left = st.deposited - BigInt(saved.signed);
-    if (left > 0n && left >= atLeast) return saved;
-    if (atLeast > 0n) {
+    // Read again: another process may have topped it up, or signed, while this one asked the RPC.
+    const now = this.book.get(saved.channel) ?? saved;
+    const deposited = BigInt(now.deposited ?? 0) > st.deposited ? BigInt(now.deposited!) : st.deposited;
+    const left = deposited - BigInt(now.signed);
+    if (left > 0n && left >= atLeast) return this.deposited(now, deposited);
+    // Signed above the deposit: a top-up would only go to what is already signed, and still not pay for an answer.
+    if (atLeast > 0n && left >= 0n) {
+      let total = deposited;
       try {
         const tx = await topUp(this.a.sb, this.a.agent, saved.channel, deposit);
+        total += deposit;
         log(`topped the channel up with ${usdc(deposit)} USDC (checked by channel-guard), tx ${tx.hash}`);
       } catch (e) {
         // Refused (budget spent, or frozen): what is already in the channel can still be used.
@@ -282,11 +330,17 @@ export class Pepe {
         }
         log(`no top-up (${(e as Error).message.split("\n")[0]}); ${usdc(left)} USDC left in the channel`);
       }
-      return this.book.get(saved.channel) ?? saved;
+      return this.deposited(now, total);
     }
     // All of it is signed away: the provider cashes it when the channel closes. Pepe opens a new one.
     this.book.patch(saved.channel, { status: "closing" });
     return undefined;
+  }
+
+  /** The channel's record, once it says how much is deposited: `ask` never signs above it. */
+  private deposited(c: SavedChannel, amount: bigint): SavedChannel {
+    if (c.deposited === amount.toString()) return c;
+    return this.book.patch(c.channel, { deposited: amount.toString() }) ?? { ...c, deposited: amount.toString() };
   }
 
   /**
@@ -297,7 +351,7 @@ export class Pepe {
    * back everything left. channel-guard allows both calls only on channels it saw Pepe open.
    */
   async reclaim(log: (s: string) => void = () => {}, provider = this.a.dep.provider, pollMs = 4000): Promise<ReclaimResult> {
-    await this.reconcile(provider, log);
+    await this.reconcile(provider, log, true);
     // Pending ones too: reconcile settles most, and one it could not reach may have landed by now.
     const todo = this.channels(provider).filter((c) => c.status !== "closed");
     if (!todo.length) throw new Error("Pepe has no channel with this provider");
@@ -313,10 +367,11 @@ export class Pepe {
           if (c.status === "pending" && notFound(e)) throw new Error("its open has not landed (yet); run reclaim again in a few minutes");
           throw e;
         });
-        if (st.balance === 0n) {
+        if (emptied(st)) {
           this.book.patch(c.channel, { status: "closed" });
           continue;
         }
+        if (st.balance === 0n) throw new Error("the RPC says it is empty, but not that it was closed; run reclaim again");
         const job: Job = { c, st, start: st };
         if (st.closeEffectiveAt === undefined) {
           log(`starting the close of ${c.channel.slice(0, 6)}… from Pepe's account (checked by channel-guard)`);
@@ -354,7 +409,7 @@ export class Pepe {
         j.refundTx = (await refund(this.a.sb, this.a.agent, j.c.channel)).hash;
       }
       j.st = await readChannel(this.a.sb, j.c.channel);
-      this.book.patch(j.c.channel, { status: j.st.balance === 0n ? "closed" : "closing", refundTx: j.refundTx });
+      this.book.patch(j.c.channel, { status: emptied(j.st) ? "closed" : "closing", refundTx: j.refundTx });
     }
     const refunded = (await balanceOf()) - before;
     log(`${usdc(refunded)} USDC back in Pepe's account${jobs.map((j) => (j.refundTx ? ` (refund ${j.refundTx})` : "")).join("")}`);
@@ -386,12 +441,14 @@ export class Pepe {
       );
     }
     const passphrase = this.a.sb.passphrase;
+    const totalMs = ev.totalMs ?? Math.max(10 * 60_000, maxTokens * 1_000);
     const idleMs = ev.idleMs ?? (Number(process.env.LEASH_IDLE_MS) || 30_000);
     // Twice maxTokens at the accepted price: Pepe counts tokens from the text, which can run above the model's count.
     const capPerRequest = 2n * BigInt(maxTokens) * this.maxPricePerToken;
     // 0 until the provider's one "ready" is accepted. Pepe refuses a price of 0, so an accepted one is never 0.
     let price = 0n;
     let gotReady = false;
+    let challenged = false;
     // What the prompt costs, once the provider's "ready" is accepted. Pepe counts the prompt's tokens itself.
     const promptTokens = inputTokens(prompt);
     let inputCost = 0n;
@@ -400,12 +457,21 @@ export class Pepe {
     const start = latest && BigInt(latest.signed) > BigInt(c.signed) ? BigInt(latest.signed) : BigInt(c.signed);
     // The start may include a debt Pepe acknowledged and has signed nothing after.
     const debt = latest?.debt?.signed === start.toString() ? BigInt(latest.debt.amount) : 0n;
+    // Never sign what the channel cannot pay. Unknown only for a record from an old book not used since.
+    const deposited = [c.deposited, latest?.deposited].reduce<bigint | undefined>((m, x) => (x !== undefined && (m === undefined || BigInt(x) > m) ? BigInt(x) : m), undefined);
+    // What the provider says earlier connections left unpaid, once Pepe accepts it on "ready".
+    let carried = 0n;
     let signed = start;
     let received = 0;
     let vouchers = 0;
     let text = "";
     let model = "";
-    const partial = (): AskResult => ({ text, tokens: received, vouchers, paid: signed - start, model, finish: "stop" });
+    const result = (more: Partial<AskResult> = {}): AskResult => {
+      // The first voucher pays everything old, and `paid` is only this answer.
+      const old = vouchers > 0 ? carried : 0n;
+      const settled = vouchers > 0 ? debt + carried : 0n;
+      return { text, tokens: received, vouchers, paid: signed - start - old, ...(settled > 0n ? { settled } : {}), model, finish: "stop", ...more };
+    };
 
     const maxPayload = maxProviderMessageBytes(maxTokens);
 
@@ -413,11 +479,19 @@ export class Pepe {
       const ws = new WebSocket(url, { maxPayload });
       let ended: string | undefined;
       let cancelled = false;
+      let answer: AskResult | undefined;
       let idle: NodeJS.Timeout | undefined;
-      const fail = (e?: Error) => {
+      const total = setTimeout(() => stop("the answer took too long"), totalMs);
+      const quiet = () => {
         clearTimeout(idle);
+        clearTimeout(total);
+      };
+      const fail = (e?: Error) => {
+        quiet();
+        // After "done" the answer stands, however the connection ends.
+        if (answer) return resolve(answer);
         ev.signal?.removeEventListener("abort", hangUp);
-        if (cancelled) reject(new CancelledError(partial()));
+        if (cancelled) reject(new CancelledError(result()));
         else reject(ended !== undefined ? new Error(ended) : (e ?? new Error("the provider hung up before finishing")));
       };
       // Both handlers come first: every path below may close the socket, even before it is open.
@@ -425,26 +499,32 @@ export class Pepe {
         if (e.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH") return stop(`the provider sent a message above ${maxPayload} bytes`);
         fail(e);
       });
-      // Without this, a provider that hangs up would leave Pepe waiting forever. No effect after "done".
+      // Without this, a provider that hangs up would leave Pepe waiting forever.
       ws.on("close", () => fail());
       const stop = (reason: string) => {
         ended ??= reason;
-        clearTimeout(idle);
+        quiet();
+        hangUpNow();
+      };
+      // The promise settles when the socket is really closed. A peer that never answers the close is cut off.
+      const hangUpNow = () => {
         ws.close();
-        // Rejects when the socket is really closed. A peer that never answers the close is cut off.
         setTimeout(() => ws.terminate(), 1_000).unref();
       };
       const finish = (reportedOutputTokens?: number, why: Finish = "stop") => {
-        clearTimeout(idle);
+        // From here on every message is ignored: text sent after "done" is not part of the answer, nor paid.
+        answer = result({ reportedOutputTokens, finish: why });
+        quiet();
         ev.signal?.removeEventListener("abort", hangUp);
-        ws.close();
-        resolve({ text, tokens: received, vouchers, paid: signed - start, ...(debt > 0n && vouchers > 0 ? { settled: debt } : {}), model, reportedOutputTokens, finish: why });
+        // Resolves once the socket is closed, so the provider has let go of the channel before the next request.
+        hangUpNow();
       };
       const hangUp = () => {
         cancelled = true;
         stop("the request was cancelled");
       };
-      // A provider that goes quiet would otherwise hold the channel (and the gateway's line) until the app gives up.
+      // A provider that goes quiet would otherwise hold the channel (and the gateway's line) until the app
+      // gives up. Only something new counts: a price, more text, or a payment due. Empty messages do not.
       const awake = () => {
         clearTimeout(idle);
         if (ended === undefined) idle = setTimeout(() => stop("the provider went silent"), idleMs);
@@ -459,8 +539,7 @@ export class Pepe {
       ws.on("message", (raw) => {
         // After a cancel, Pepe still signs for the tokens that were on their way. Otherwise each
         // cancel would leave a small debt, until the provider stops serving the channel.
-        if (ended !== undefined && !cancelled) return;
-        awake();
+        if (answer || (ended !== undefined && !cancelled)) return;
         const msg = parseProviderMsg(String(raw));
         if (!msg) return stop("bad message from the provider");
         try {
@@ -471,6 +550,12 @@ export class Pepe {
       });
       const onMessage = (msg: ProviderMsg) => {
         switch (msg.type) {
+          case "challenge":
+            // Only a voucher signs money away; this proves to the provider who is asking (see protocol.ts).
+            if (challenged || gotReady) return stop("the provider sent a challenge out of turn");
+            challenged = true;
+            awake();
+            return send(ws, { type: "proof", sig: signer.prove(c.channel, msg.nonce, passphrase) });
           case "ready": {
             // One price per answer: a second "ready" would change what the tokens already received cost.
             if (gotReady) return stop("the provider sent a second ready");
@@ -480,6 +565,12 @@ export class Pepe {
             if (asked <= 0n) return stop("the provider sent an invalid price");
             if (asked > this.maxPricePerToken) return stop(`the provider asks ${asked} per token, more than the ${this.maxPricePerToken} Pepe accepts`);
             if (BigInt(msg.paid) !== start) return stop(`the provider says ${msg.paid} is paid, but Pepe signed ${start}`);
+            const unpaid = BigInt(msg.unpaid ?? 0);
+            if (unpaid + BigInt(latest?.carried ?? 0) > MAX_CARRIED_TOKENS * asked) {
+              // The next request opens another channel; `pnpm reclaim` takes this one's money back.
+              this.book.patch(c.channel, { status: "closing" });
+              return stop(`the provider says ${unpaid} is unpaid from earlier answers, more than Pepe accepts on one channel; Pepe stops using this channel (pnpm reclaim takes the rest back)`);
+            }
             if (msg.inputPricePerToken !== undefined && msg.inputTokens !== undefined) {
               const inputPrice = BigInt(msg.inputPricePerToken);
               if (inputPrice > this.maxInputPricePerToken) {
@@ -490,6 +581,8 @@ export class Pepe {
             }
             // Set only now: after a cancel Pepe still reads messages, and must not pay a price it refused.
             price = asked;
+            carried = unpaid;
+            awake();
             this.quoted.set(c.provider, price);
             this.quotedInput.set(c.provider, msg.inputPricePerToken === undefined ? 0n : BigInt(msg.inputPricePerToken));
             return;
@@ -500,13 +593,15 @@ export class Pepe {
             const tokens = estimateTokens(text + msg.text) - received;
             // The prompt's price, once accepted on "ready", is part of every amount. A provider that
             // charges for it asks first with a "tokens" message with no text, before the model runs.
-            const amount = start + inputCost + BigInt(received + tokens) * price;
+            const amount = start + carried + inputCost + BigInt(received + tokens) * price;
             if (BigInt(msg.owed) > amount) {
               return stop(`provider claims ${msg.owed} but only ${amount} was delivered; refusing to pay`);
             }
-            if (amount - start > capPerRequest + inputCost) {
+            if (amount - start > capPerRequest + inputCost + carried) {
               return stop("per-request cap reached");
             }
+            if (deposited !== undefined && amount > deposited) return stop("the channel's deposit does not cover more text");
+            if (msg.text || amount !== signed) awake();
             // Only text Pepe agrees to pay for is kept and shown.
             text += msg.text;
             received += tokens;
@@ -517,7 +612,7 @@ export class Pepe {
             const signMs = performance.now() - t0;
             // Saved before it is sent: after a crash Pepe must never think it signed less than it did.
             try {
-              this.book.raiseSigned(c.channel, amount);
+              this.book.raiseSigned(c.channel, amount, vouchers === 0 ? carried : 0n);
             } catch (e) {
               // A local storage failure (lock held, disk full), not the provider's fault. Nothing unsaved is sent.
               return stop(`could not save the voucher locally: ${(e as Error).message}`);
@@ -529,6 +624,7 @@ export class Pepe {
             return;
           }
           case "done":
+            if (price === 0n) return stop("done before a price");
             return finish(msg.outputTokens, msg.finish === "length" ? "length" : "stop");
           case "error":
             return stop(`provider: ${msg.reason}`);

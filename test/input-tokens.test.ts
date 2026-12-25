@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, Networks } from "@stellar/stellar-sdk";
 import WebSocket, { WebSocketServer } from "ws";
 import { Pepe } from "../src/agent/pepe.ts";
 import { payWithPepe } from "../src/gateway/gateway.ts";
@@ -61,7 +61,7 @@ async function pair(providerOptions: ProviderOptions, pepeInputMax?: bigint) {
     for (const x of wss.clients) x.terminate();
     wss.close();
   };
-  return { provider, pepe, url, close, streams: () => streams };
+  return { provider, pepe, url, close, signer: s, streams: () => streams };
 }
 
 test("input tokens use the same 5-characters rule as output, over every message", () => {
@@ -240,13 +240,14 @@ test("the prompt's price counts against the channel: a deposit that cannot pay i
   }
 });
 
-/** Opens a raw connection on `channel`, never pays, and returns every message until the provider hangs up. */
-async function neverPay(url: string, channel: string, prompt: string, maxTokens: number, hangUpOn?: ProviderMsg["type"]): Promise<ProviderMsg[]> {
+/** Opens a raw connection on `channel`, proves the voucher key, never pays, and returns every message until the provider hangs up. */
+async function neverPay({ url, signer }: { url: string; signer: CommitmentSigner }, channel: string, prompt: string, maxTokens: number, hangUpOn?: ProviderMsg["type"]): Promise<ProviderMsg[]> {
   const ws = new WebSocket(url);
   const got: ProviderMsg[] = [];
   ws.on("message", (raw) => {
     const m = parseProviderMsg(String(raw));
     if (!m) return;
+    if (m.type === "challenge") return ws.send(JSON.stringify({ type: "proof", sig: signer.prove(channel, m.nonce, Networks.TESTNET) }));
     got.push(m);
     if (m.type === hangUpOn) ws.close();
   });
@@ -262,7 +263,7 @@ test("an agent that hangs up after 'ready' never gets a charged prompt read, how
   try {
     const c = await p.pepe.ensureChannel(5_000_000n);
     for (let n = 0; n < 5; n++) {
-      const got = await neverPay(p.url, c.channel, "x".repeat(20_000), 5, "ready");
+      const got = await neverPay(p, c.channel, "x".repeat(20_000), 5, "ready");
       assert.equal(got[0]?.type, "ready");
       await sleep(30);
     }
@@ -287,7 +288,7 @@ test("a prompt worth more than the credit window is paid before the model runs; 
     assert.equal(r.paid, 200_000n + 40_000n);
     assert.equal(p.streams(), 1);
     // On the same channel, an agent that never pays gets no output at all: only the request for the prompt.
-    const got = await neverPay(p.url, c.channel, "x".repeat(1_000), 40);
+    const got = await neverPay(p, c.channel, "x".repeat(1_000), 40);
     assert.deepEqual(
       got.map((m) => m.type),
       ["ready", "tokens", "error"],

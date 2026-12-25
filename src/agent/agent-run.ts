@@ -5,6 +5,7 @@
  */
 import { checkProvider } from "../lib/cli.ts";
 import { describePrice } from "../lib/price.ts";
+import { printable } from "../lib/protocol.ts";
 import type { AskEvents, AskResult, SavedChannel } from "./pepe.ts";
 
 /** The part of Pepe this command uses. */
@@ -30,7 +31,9 @@ export interface AgentRun {
 
 export async function runAgent(o: AgentRun): Promise<AskResult> {
   const log = o.log ?? ((s: string) => console.error(s));
-  const write = o.write ?? ((s: string) => process.stdout.write(s));
+  const out = o.write ?? ((s: string) => process.stdout.write(s));
+  // The provider's text goes to a terminal: without its control codes it cannot clear the screen or fake a line.
+  const write = (s: string) => out(printable(s));
   await (o.check ?? checkProvider)(o.url);
   const pepe = o.pepe();
   log(`· Pepe pays at most ${describePrice(pepe.maxPricePerToken)}`);

@@ -51,6 +51,8 @@ export const words = (size = 1, pauseMs = 0): Llm => ({
 });
 
 const running: WebSocketServer[] = [];
+/** The voucher key of the world each provider belongs to, by the provider's address. */
+const keyAt = new Map<string, CommitmentSigner>();
 /** For a test file's `after`: a failed test does not reach its own close(), and its server would keep the run from ending. */
 export function closeAll(): void {
   for (const wss of running) {
@@ -97,6 +99,7 @@ export function world(o: WorldOptions = {}) {
     sockets.push(wss);
     wss.on("connection", (ws) => p.handle(ws));
     const url = `ws://127.0.0.1:${(wss.address() as { port: number }).port}`;
+    keyAt.set(url, signer);
     /** As if the process died: every socket is cut, nothing more is said. */
     const kill = () => {
       for (const c of wss.clients) c.terminate();
@@ -131,16 +134,29 @@ export function world(o: WorldOptions = {}) {
   return { dir, signer, key, chain, dep, rpc, sb: fake.sb, provider, pepe, cash, close };
 }
 
-/** A raw client: says anything, remembers everything. With `pay`, it signs for all it is sent. */
-export async function client(url: string, pay?: { signer: CommitmentSigner; channel: string }) {
+/**
+ * A raw client: says anything, remembers everything. With `pay`, it signs for all it is sent. It answers
+ * the provider's challenge with the world's voucher key, or with `prove` (which may answer nothing).
+ */
+export async function client(url: string, pay?: { signer: CommitmentSigner; channel: string }, prove = (channel: string, nonce: string): string | undefined => keyAt.get(url)?.prove(channel, nonce, Networks.TESTNET)) {
   const ws = new WebSocket(url);
+  let opened = "";
   const got: ProviderMsg[] = [];
   let closed = false;
   ws.on("error", () => {});
   ws.on("close", () => (closed = true));
-  const say = (m: unknown) => ws.readyState === ws.OPEN && ws.send(typeof m === "string" || Buffer.isBuffer(m) ? m : JSON.stringify(m));
+  const say = (m: unknown) => {
+    if ((m as { type?: unknown } | null)?.type === "open") opened = String((m as { channel?: unknown }).channel);
+    return put(m);
+  };
+  const put = (m: unknown) => ws.readyState === ws.OPEN && ws.send(typeof m === "string" || Buffer.isBuffer(m) ? m : JSON.stringify(m));
   ws.on("message", (r) => {
     const m = JSON.parse(String(r)) as ProviderMsg;
+    if (m.type === "challenge") {
+      const sig = prove(opened, m.nonce);
+      if (sig !== undefined) put({ type: "proof", sig });
+      return;
+    }
     got.push(m);
     if (pay && m.type === "tokens") say({ type: "voucher", ...voucher(pay.signer, pay.channel, BigInt(m.owed)) });
   });

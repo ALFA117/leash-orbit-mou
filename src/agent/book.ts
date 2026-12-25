@@ -8,7 +8,9 @@
  * - `open`: Pepe pays through it.
  * - `closing`: Pepe no longer uses it (a close was started on chain, the voucher
  *   key was rotated, or it ran out). `pnpm reclaim` closes it and takes the rest back.
- * - `closed`: it holds nothing any more, or the open never landed.
+ * - `closed`: it holds nothing any more, or the open never landed. When that rests only on an
+ *   RPC that did not know the channel, the record says `unproven`: Pepe looks again, and a channel
+ *   that turns up with money in it is open after all. No other record leaves `closed`.
  *
  * `signed` (the highest amount Pepe signed) only ever goes up, whoever writes.
  * The voucher key's secret is never written here: only its public key.
@@ -39,6 +41,12 @@ export interface SavedChannel {
   createdAt: number;
   closeTx?: string;
   refundTx?: string;
+  /** The most Pepe has seen deposited in the channel. It never signs above it. Missing in old books. */
+  deposited?: string;
+  /** What Pepe paid here because the provider said earlier connections left it unpaid. Limited per channel. */
+  carried?: string;
+  /** Only while closed: true if only a "not found" says the open never landed, false once that is certain. */
+  unproven?: boolean;
 }
 
 interface BookFile {
@@ -49,24 +57,35 @@ interface BookFile {
 const RANK: Record<ChannelStatus, number> = { pending: 0, open: 1, closing: 2, closed: 3 };
 
 const max = (a: string, b: string) => (BigInt(a) >= BigInt(b) ? a : b);
+const maxOf = (a?: string, b?: string) => (a === undefined ? b : b === undefined ? a : max(a, b));
+/** Fields added later: left out of a record that does not have them. */
+const LATER = ["deposited", "carried"] as const;
 
 /**
  * Two versions of one record become one: the larger `signed`, the later status
- * (a channel never goes back from closing to open), and every hash either side knows.
+ * (a channel never goes back from closing to open, and only an unproven closed one opens again),
+ * and every hash either side knows.
  */
 export function mergeRecord(old: SavedChannel | undefined, next: SavedChannel): SavedChannel {
   if (!old) return next;
-  return {
+  const found = old.status === "closed" && old.unproven === true && next.status === "open";
+  const out: SavedChannel = {
     ...old,
     ...next,
     signed: max(old.signed, next.signed),
-    status: RANK[old.status] > RANK[next.status] ? old.status : next.status,
+    status: !found && RANK[old.status] > RANK[next.status] ? old.status : next.status,
     openTx: next.openTx ?? old.openTx,
     salt: next.salt ?? old.salt,
     closeTx: next.closeTx ?? old.closeTx,
     refundTx: next.refundTx ?? old.refundTx,
     createdAt: Math.min(old.createdAt, next.createdAt),
   };
+  for (const k of LATER) {
+    const v = maxOf(old[k], next[k]);
+    if (v !== undefined) out[k] = v;
+  }
+  if (out.status !== "closed") delete out.unproven;
+  return out;
 }
 
 /** Reads any earlier book into the current form, and drops every voucher secret it finds. */
@@ -74,12 +93,18 @@ export function migrateBook(raw: unknown): { book: BookFile; changed: boolean } 
   if (raw === undefined) return { book: { version: 2, channels: {} }, changed: false };
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Pepe's channel book is not an object");
   const r = raw as { version?: unknown; channels?: unknown };
+  // Written by a newer Pepe: reading it as empty would lose its channels at the next write.
+  if (typeof r.version === "number" && r.version !== 2) throw new Error(`Pepe's channel book is version ${r.version}, and this Pepe reads version 2: update it, or use another data directory`);
   const records: unknown[] = r.version === 2 && r.channels && typeof r.channels === "object" ? Object.values(r.channels) : Object.values(r);
   let changed = r.version !== 2;
   const channels: Record<string, SavedChannel> = {};
   for (const x of records) {
     const o = x as Partial<SavedChannel> & { commitmentSecretHex?: unknown };
-    if (!o || typeof o.channel !== "string" || typeof o.provider !== "string") continue;
+    if (!o || typeof o.channel !== "string" || typeof o.provider !== "string") {
+      // Dropping it could lose a deposit. (In the oldest books, anything else in the file is not a record.)
+      if (r.version === 2) throw new Error("Pepe's channel book has a record with no channel or no provider: repair the file, Pepe does not touch it");
+      continue;
+    }
     let pub = typeof o.commitmentPublicHex === "string" ? o.commitmentPublicHex : "";
     if ("commitmentSecretHex" in o) {
       // Up to v5 each record carried a copy of the voucher secret. Keep only its public key.
@@ -96,6 +121,8 @@ export function migrateBook(raw: unknown): { book: BookFile; changed: boolean } 
       createdAt: typeof o.createdAt === "number" ? o.createdAt : 0,
     };
     for (const k of ["openTx", "salt", "closeTx", "refundTx"] as const) if (typeof o[k] === "string" && o[k]) rec[k] = o[k];
+    for (const k of LATER) if (typeof o[k] === "string" && /^\d+$/.test(o[k])) rec[k] = o[k];
+    if (rec.status === "closed" && typeof o.unproven === "boolean") rec.unproven = o.unproven;
     if (typeof o.debt?.amount === "string" && /^\d+$/.test(o.debt.amount) && typeof o.debt.signed === "string") rec.debt = { amount: o.debt.amount, signed: o.debt.signed };
     channels[rec.channel] = mergeRecord(channels[rec.channel], rec);
   }
@@ -133,9 +160,26 @@ export class ChannelBook {
     return out;
   }
 
-  /** Pepe signed `amount`: written before the voucher is sent. */
-  raiseSigned(channel: string, amount: bigint): void {
-    this.patch(channel, { signed: amount.toString() });
+  /**
+   * Writes down a channel about to be opened, unless another process got there first: with one already
+   * open or in flight to the same provider, nothing is written and that one is returned.
+   */
+  claim(rec: SavedChannel): SavedChannel | undefined {
+    let other: SavedChannel | undefined;
+    this.change((ch) => {
+      other = Object.values(ch).find((c) => c.provider === rec.provider && (c.status === "open" || c.status === "pending"));
+      if (!other) ch[rec.channel] = rec;
+    });
+    return other;
+  }
+
+  /** Pepe signed `amount`: written before the voucher is sent. `carried`: how much of it pays for earlier connections. */
+  raiseSigned(channel: string, amount: bigint, carried = 0n): void {
+    if (carried === 0n) return void this.patch(channel, { signed: amount.toString() });
+    this.change((ch) => {
+      const old = ch[channel];
+      if (old) ch[channel] = mergeRecord(old, { ...old, signed: amount.toString(), carried: (BigInt(old.carried ?? 0) + carried).toString() });
+    });
   }
 
   /** Adds `delta` to what Pepe owes on `channel` (tokens it received and has not signed for yet). */

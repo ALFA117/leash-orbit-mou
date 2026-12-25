@@ -172,8 +172,11 @@ test("a hostile provider that repeats, reorders or skips messages is paid once, 
   assert.deepEqual(await run((s) => [ready(s), tok("abcde", s + 1_000n), tok("", s + 1_000n), tok("", s), done]), { r: 1_000n, up: 1_000n, vouchers: 1 });
   // An old, lower claim after a higher one: Pepe counts the text, not the claim.
   assert.deepEqual(await run((s) => [ready(s), tok("abcde", s + 1_000n), tok("abcde", 0n), done]), { r: 2_000n, up: 2_000n, vouchers: 2 });
+  // Text after "done" is not part of the answer: not shown, not signed, not in the book.
+  assert.deepEqual(await run((s) => [ready(s), tok("abcde", s + 1_000n), done, ...Array.from({ length: 50 }, (_, i) => tok("abcde", s + BigInt(i + 2) * 1_000n))]), { r: 1_000n, up: 1_000n, vouchers: 1 });
+  assert.deepEqual(await run(() => [done]), { r: "done before a price", up: 0n, vouchers: 0 });
   assert.deepEqual(await run((s) => [tok("abcde", s + 1_000n), ready(s), done]), { r: "tokens before a price", up: 0n, vouchers: 0 });
-  assert.deepEqual(await run((s) => [ready(s), tok("", s + 1n), done]), { r: `provider claims ${3_001n} but only ${3_000n} was delivered; refusing to pay`, up: 0n, vouchers: 0 });
+  assert.deepEqual(await run((s) => [ready(s), tok("", s + 1n), done]), { r: `provider claims ${4_001n} but only ${4_000n} was delivered; refusing to pay`, up: 0n, vouchers: 0 });
   // A provider that says nothing at all is dropped.
   assert.deepEqual(await run(() => []), { r: "the provider went silent", up: 0n, vouchers: 0 });
   w.close();

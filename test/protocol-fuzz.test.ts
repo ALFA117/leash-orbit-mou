@@ -2,14 +2,17 @@
  * Seeded fuzzing of both sides of the payment protocol, over real WebSockets on the fake chain.
  * The seed is fixed, so a failure repeats: FUZZ_SEED and FUZZ_ROUNDS explore further by hand.
  *
- * Provider: whatever a client sends, it never streams more than its credit window (and one batch) unpaid, never keeps a
+ * Provider: whatever a client sends, it never streams more than its credit window unpaid, never keeps a
  * voucher the channel would not pay, never holds more than was signed, and lets go of every channel.
  * Pepe: whatever a provider sends, every voucher is for its own channel, above the last one, for text it
- * really received, at a price it accepted, and inside the per-request cap.
+ * accepted, at the price that provider asked, never when that price is above Pepe's cap, and inside the
+ * per-request cap. What it pays for "earlier" debts stays under one credit window for the whole channel.
  */
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { Networks, StrKey } from "@stellar/stellar-sdk";
 import { CommitmentSigner, commitmentBytes, verifyVoucher } from "../src/lib/channel.ts";
 import { estimateTokens } from "../src/lib/llm.ts";
@@ -90,7 +93,7 @@ test("fuzz: the parsers return a clean message or nothing, never throw, and neve
   assert.equal(({} as { type?: unknown }).type, undefined);
 });
 
-test("fuzz: a hostile client never gets more than the credit window and one batch unpaid, and never leaves a voucher the channel would refuse", async () => {
+test("fuzz: a hostile client never gets more than the credit window unpaid, and never leaves a voucher the channel would refuse", async () => {
   const r = rng(SEED + 1);
   const w = world({ options: { afterDoneMs: 20 } });
   const thief = CommitmentSigner.random();
@@ -148,8 +151,7 @@ test("fuzz: a hostile client never gets more than the credit window and one batc
       const got = delivered.get(ch) ?? 0;
       total += got;
       assert.ok(paid <= (signed.get(ch) ?? 0n), "the provider holds more than was signed");
-      // One batch (here one token) may come on top: after a reconnect, the first batch does not count the carried debt.
-      assert.ok(BigInt(got) * LIST_PRICE - paid <= BigInt(CREDIT_TOKENS + 1) * LIST_PRICE, `${got} tokens for ${paid} on ${ch}`);
+      assert.ok(BigInt(got) * LIST_PRICE - paid <= BigInt(CREDIT_TOKENS) * LIST_PRICE, `${got} tokens for ${paid} on ${ch}`);
       if (best) assert.equal(w.cash(best), paid, "the channel pays the best voucher in full");
     }
     assert.ok(total > 200, `only ${total} tokens moved: the fuzz tested nothing`);
@@ -169,45 +171,63 @@ test("fuzz: a hostile provider never gets a voucher for text it did not send, ab
     const c = await pepe.ensureChannel(1_000_000_000n);
     let vouchers = 0;
     let refused = 0;
-    for (let i = 0; i < ROUNDS * 2; i++) {
+    let tooDear = 0;
+    let capped = 0;
+    for (let i = 0; i < ROUNDS * 4; i++) {
+      // Every other round is well formed and long for its maximum, so the per-request cap is really reached.
+      const clean = i % 2 === 0;
       const rr = rng(r.int(2 ** 31));
       const start = BigInt(pepe.book.get(c.channel)!.signed);
-      const maxTokens = 1 + rr.int(60);
-      let sent = "";
+      const maxTokens = 1 + rr.int(clean ? 5 : 60);
+      const oldBefore = BigInt(pepe.book.get(c.channel)!.carried ?? 0);
+      let asked: bigint | undefined;
+      let accepted = "";
       const p = fakeProvider((send) => {
         const price = rr.pick([cap, cap, cap, cap / 2n, 1n, cap + 1n, 0n]);
         const say = (m: Record<string, unknown>) => {
-          const raw = rr.chance(0.04) ? mutate(rr, m) : JSON.stringify(m);
+          const raw = !clean && rr.chance(0.04) ? mutate(rr, m) : JSON.stringify(m);
           const read = parseProviderMsg(raw);
-          if (read?.type === "tokens") sent += read.text;
+          if (read?.type === "ready") asked ??= BigInt(read.pricePerToken);
           send(raw);
         };
-        const ready = { type: "ready", pricePerToken: price.toString(), creditTokens: 32, model: "m", paid: (rr.chance(0.95) ? start : start + 1n).toString() };
-        if (rr.chance(0.97)) say(ready);
+        const ready = { type: "ready", pricePerToken: price.toString(), creditTokens: 32, model: "m", paid: (clean || rr.chance(0.95) ? start : start + 1n).toString(), ...(rr.chance(0.2) ? { unpaid: String(rr.int(4_000)) } : {}) };
+        const old = BigInt(ready.unpaid ?? 0);
+        if (clean || rr.chance(0.97)) say(ready);
+        let sent = "";
         for (let k = 0; k < 40; k++) {
           const text = rr.pick(["abcde", "a", "", "💸💸", "\ud83d", "é".repeat(rr.int(40)), "x".repeat(rr.int(30))]);
-          const honest = start + BigInt(estimateTokens(sent + text)) * price;
-          say({ type: "tokens", text, tokens: rr.int(9), owed: (rr.chance(0.97) ? honest : honest + BigInt(rr.int(1_000_000))).toString() });
-          if (rr.chance(0.01)) say(ready);
+          sent += text;
+          const honest = start + old + BigInt(estimateTokens(sent)) * price;
+          say({ type: "tokens", text, tokens: rr.int(9), owed: (clean || rr.chance(0.97) ? honest : honest + BigInt(rr.int(1_000_000))).toString() });
+          if (!clean && rr.chance(0.01)) say(ready);
         }
         say({ type: "done", outputTokens: 40, owed: "0" });
       });
-      await pepe.ask(p.url, c, "hi", maxTokens, { idleMs: 500 }).catch(() => refused++);
+      await pepe.ask(p.url, c, "hi", maxTokens, { idleMs: 500, onText: (t) => { accepted += t; } }).catch((e: Error) => {
+        refused++;
+        if (/per-request cap/.test(e.message)) capped++;
+      });
       await sleep(5);
+      if (asked !== undefined && asked > cap) {
+        tooDear++;
+        assert.equal(p.vouchers().length, 0, `signed at ${asked} per token, above the cap`);
+      }
+      const old = BigInt(pepe.book.get(c.channel)!.carried ?? 0) - oldBefore;
+      assert.ok(oldBefore + old <= BigInt(CREDIT_TOKENS) * cap, "more than one window of old debt on one channel");
       let last = start;
       for (const m of p.vouchers()) {
         const amount = BigInt((m as { amount: string }).amount);
         assert.ok(verifyVoucher({ channel: c.channel, amount, sig: (m as { sig: string }).sig }, w.signer.publicHex, Networks.TESTNET), "a voucher for something else");
         assert.ok(amount > last, "vouchers only go up");
-        assert.ok(amount - start <= BigInt(estimateTokens(sent)) * cap, `signed ${amount - start} for ${sent.length} characters`);
-        assert.ok(amount - start <= 2n * BigInt(maxTokens) * cap, "above the per-request cap");
+        assert.ok(amount - start - old <= BigInt(estimateTokens(accepted)) * asked!, `signed ${amount - start} for ${accepted.length} characters at ${asked}`);
+        assert.ok(amount - start - old <= 2n * BigInt(maxTokens) * cap, "above the per-request cap");
         last = amount;
         vouchers++;
       }
       assert.ok(BigInt(pepe.book.get(c.channel)!.signed) >= last, "the book never says less than Pepe signed");
       p.close();
     }
-    assert.ok(vouchers > 100 && refused > 10, `${vouchers} vouchers, ${refused} refusals`);
+    assert.ok(vouchers > 100 && refused > 10 && tooDear > 5 && capped > 5, `${vouchers} vouchers, ${refused} refusals, ${tooDear} too dear, ${capped} capped`);
   } finally {
     w.close();
   }
@@ -254,13 +274,20 @@ test("600 broken connections leave no socket, no locked channel and no growing m
           }),
         );
       await sleep(50);
+    };
+    // Collect first, so what is left is what something still holds on to.
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const settled = async (n: number) => {
+      await burst(n);
+      gc();
       return process.memoryUsage().heapUsed;
     };
-    const warm = await burst(200);
-    const end = await burst(400);
+    const warm = await settled(200);
+    const end = await settled(400);
     assert.equal(srv.wss.clients.size, 0);
     assert.equal((srv.p as unknown as { live: Map<string, unknown> }).live.size, 0);
-    assert.ok(end - warm < 60 * 1024 * 1024, `the heap grew ${(end - warm) / 1048576} MiB`);
+    assert.ok(end - warm < 8 * 1024 * 1024, `the heap grew ${(end - warm) / 1048576} MiB`);
   } finally {
     w.close();
   }

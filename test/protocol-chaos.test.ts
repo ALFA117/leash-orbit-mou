@@ -4,7 +4,7 @@
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import fs, { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
@@ -15,19 +15,25 @@ import type { Invoke } from "./fake-chain.ts";
 import { closeAll, fakeProvider, sleep, tempDir, voucher, words, world } from "./protocol-harness.ts";
 
 const DEPOSIT = 5_000_000n;
-const child = (dir: string, secret: string, ...args: string[]) =>
-  spawn(process.execPath, ["--import", "tsx", join(import.meta.dirname, "protocol-child.ts"), ...args], {
+const child = (dir: string, secret: string, ...args: string[]) => {
+  const p = spawn(process.execPath, ["--import", "tsx", join(import.meta.dirname, "protocol-child.ts"), ...args], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, LEASH_DATA_DIR: dir, CHILD_SECRET: secret },
   });
+  children.push(p);
+  return p;
+};
 
 const now = Date.now;
+/** Every child started here. A failed test does not reach its own kill. */
+const children: ChildProcess[] = [];
 after(() => {
   Date.now = now;
+  for (const p of children) p.kill("SIGKILL");
   closeAll();
 });
 
-test("Pepe is killed (SIGKILL) at every step of a voucher: the next Pepe never signed less than it sent, and gets its answer", async () => {
+test("Pepe is killed (SIGKILL) at every step of a voucher: the next Pepe never signed less than it sent, pays the text it had not signed for, and gets its answer", async () => {
   await Promise.all(
     (["text-not-signed", "before-save", "saved-not-sent", "voucher-sent"] as const).map(async (step) => {
       const w = world();
@@ -62,8 +68,14 @@ test("Pepe is killed (SIGKILL) at every step of a voucher: the next Pepe never s
         const again = await w.pepe().ask(srv.url, c, "again", 10);
         assert.equal(again.tokens, 10, step);
         await sleep(50);
-        assert.equal(srv.p.bestVoucher(c.channel)?.amount, book + 10_000n, step);
-        assert.equal(w.cash(srv.p.bestVoucher(c.channel)!), book + 10_000n);
+        assert.equal(again.paid, 10_000n, step);
+        // Three tokens were delivered and two are in the book: the third is settled now. (Once its voucher
+        // is out, a fourth token may have left before the socket fell.)
+        const settled = again.settled ?? 0n;
+        if (step === "voucher-sent") assert.ok(settled <= 1_000n, step);
+        else assert.equal(settled, 3_000n - book, step);
+        assert.equal(srv.p.bestVoucher(c.channel)?.amount, book + settled + 10_000n, step);
+        assert.equal(w.cash(srv.p.bestVoucher(c.channel)!), book + settled + 10_000n);
       } finally {
         w.close();
       }
@@ -257,12 +269,18 @@ test("the RPC fails, then answers with an old deposit: no credit on a failed rea
     await assert.rejects(pepe.ask(srv.url, c, "hi", 10), why);
     await sleep(10);
   };
-  await refused(async () => Promise.reject(new Error("fetch failed")), /fetch failed/);
+  await refused(async () => Promise.reject(new Error("fetch failed")), /could not read the channel on-chain/);
+  // The read that admits the channel works, and the one before the second window of credit fails.
+  let reads = 0;
+  w.rpc.read = async (id) => (++reads > 1 ? Promise.reject(new Error("fetch failed")) : real(id));
+  let got = "";
+  await assert.rejects(pepe.ask(srv.url, c, "hi", 100, { onText: (t) => { got += t; } }), /could not check the channel on-chain/);
+  assert.equal(got.length, CREDIT_TOKENS * 5, "nothing past the first window");
   w.rpc.read = real;
   assert.equal((await pepe.ask(srv.url, c, "hi", 40)).tokens, 40);
   await sleep(20);
   // A stale node still shows the deposit before a top-up: the provider serves only up to that.
-  w.rpc.read = async (id) => ({ ...(await real(id)), deposited: 45_000n });
+  w.rpc.read = async (id) => ({ ...(await real(id)), deposited: 77_000n });
   const cut = await pepe.ask(srv.url, c, "hi", 40);
   assert.equal(cut.tokens, 5);
   // One failed pass of the watcher does not lose the channel.

@@ -25,9 +25,9 @@ if (role === "pepe") {
   let texts = 0;
   let saves = 0;
   let sent = 0;
-  pepe.book.raiseSigned = (c, amount) => {
+  pepe.book.raiseSigned = (c, amount, carried) => {
     if (step === "before-save" && ++saves === 3) die();
-    raise(c, amount);
+    raise(c, amount, carried);
     if (step === "saved-not-sent" && ++saves === 3) die();
   };
   await pepe.ask(url, pepe.book.get(channel)!, "hi", 100, {
