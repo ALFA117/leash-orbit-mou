@@ -1,5 +1,5 @@
 {
-  "note": "runs: one complete run of scripts/use-cases.ts. byHand: attacks run by hand on the same deployment. secondRun: a later complete run, with the owner's daily limit at 16 USDC because the day's 5 were spent. Every transaction was read back from Horizon testnet. The contracts are a deployment made for this test, not the project's live ones.",
+  "note": "runs: one complete run of scripts/use-cases.ts. byHand: attacks run by hand on the same deployment. secondRun: a later complete run, with the owner's daily limit at 16 USDC because the day's 5 were spent. laterCheck: transactions of a second look at the same deployment, after both complete runs. Every transaction was read back from Horizon testnet. The contracts are a deployment made for this test, not the project's live ones.",
   "at": "2026-12-25T10:48:40.976Z",
   "network": "testnet",
   "channelGuard": "CDV56GCIT2J4CY2DZVJIHUV7NVQGSOXEUZBNJNODWZIZMBNLITBUJM75",
@@ -1428,5 +1428,53 @@
         ]
       }
     ]
-  }
+  },
+  "laterCheck": [
+    {
+      "id": "L1",
+      "title": "pnpm reclaim with an open channel to the second provider",
+      "txs": [
+        {
+          "label": "open to the second provider",
+          "hash": "78986f92160099c400317683c4af45e27953bb54893c4d19e618aea1e2fd8bcf",
+          "ledger": 6434982,
+          "at": "2026-12-25T11:36:09Z",
+          "successful": true
+        },
+        {
+          "label": "refund, with that provider's address given",
+          "hash": "abf8697a37123e91dd6aaf40bbd7fabcec793bdd236fe53ba6d7a4ab25bf3869",
+          "ledger": 6435014,
+          "at": "2026-12-25T11:38:49Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "L2",
+      "title": "scripts/use-cases.ts --only 13 stopped with SIGINT after the new key was pinned",
+      "txs": [
+        {
+          "label": "another voucher key pinned by hand",
+          "hash": "58c13d4ee11d5ff2e570df75b4d47904aad7d99922f6a88a541b9cd5c27cd4a8",
+          "ledger": 6434975,
+          "at": "2026-12-25T11:35:34Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "L3",
+      "title": "scripts/use-cases.ts --only 3 with no open channel",
+      "txs": [
+        {
+          "label": "the open that made the case fail",
+          "hash": "570c6466c7b81294851d4cc9a904880ddf7194e7413f0b3c62db4c6a7eca7e45",
+          "ledger": 6434980,
+          "at": "2026-12-25T11:35:59Z",
+          "successful": true
+        }
+      ]
+    }
+  ]
 }
