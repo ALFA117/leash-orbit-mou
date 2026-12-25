@@ -44,10 +44,13 @@ const SYSTEM =
   "Answer clearly, correctly and briefly, in plain text without headings, in the user's language.";
 
 interface StreamEvent {
-  choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
-  usage?: { completion_tokens?: number } | null;
+  choices?: { delta?: { content?: unknown }; finish_reason?: string | null }[];
+  usage?: { completion_tokens?: unknown } | null;
   error?: { message?: string };
 }
+
+/** The longest line of a stream, and the largest whole reply, read from a model server. */
+const MAX_REPLY = 1024 * 1024;
 
 export class OpenModelLlm implements Llm {
   readonly name: string;
@@ -80,27 +83,43 @@ export class OpenModelLlm implements Llm {
     let answer = "";
     let reported: number | undefined;
     let finish: Finish = "stop";
+    // Set by [DONE] or a finish_reason. A stream that just stops is half an answer.
+    let ended = false;
+    const onLine = async (line: string) => {
+      const data = line.startsWith("data:") ? line.slice(5).trim() : "";
+      if (data === "[DONE]") ended = true;
+      if (!data || data === "[DONE]") return;
+      const ev = JSON.parse(data) as StreamEvent;
+      if (ev.error) throw new Error(ev.error.message ?? "the model server failed");
+      const count = ev.usage?.completion_tokens;
+      // Pepe rejects the whole answer over a count that is not a whole number, so only a valid one is passed on.
+      if (Number.isSafeInteger(count) && (count as number) > 0) reported = count as number;
+      const choice = ev.choices?.[0];
+      if (choice?.finish_reason) ended = true;
+      if (choice?.finish_reason === "length") finish = "length";
+      const text = choice?.delta?.content ?? "";
+      // Refused here: further on it would count as debt for text Pepe never gets.
+      if (typeof text !== "string") throw new Error("the model server sent text that is not a string");
+      if (text) {
+        answer += text;
+        await onChunk({ text });
+      }
+    };
     const decoder = new TextDecoder();
-    let buffer = "";
+    /** The start of a line whose end has not arrived. */
+    let rest = "";
     // Reading waits while `onChunk` waits for a payment, so an unpaid answer also stops here.
     for await (const bytes of res.body) {
-      buffer += decoder.decode(bytes, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        const data = line.startsWith("data:") ? line.slice(5).trim() : "";
-        if (!data || data === "[DONE]") continue;
-        const ev = JSON.parse(data) as StreamEvent;
-        if (ev.error) throw new Error(ev.error.message ?? "the model server failed");
-        if (ev.usage?.completion_tokens) reported = ev.usage.completion_tokens;
-        if (ev.choices?.[0]?.finish_reason === "length") finish = "length";
-        const text = ev.choices?.[0]?.delta?.content;
-        if (text) {
-          answer += text;
-          await onChunk({ text });
-        }
-      }
+      // Only the new bytes are searched for line ends, so a long line costs no more per byte than a short one.
+      const lines = decoder.decode(bytes, { stream: true }).split("\n");
+      lines[0] = rest + lines[0];
+      if (lines.some((l) => l.length > MAX_REPLY)) throw new Error("the model server sent a line that is too long");
+      rest = lines.pop() ?? "";
+      for (const line of lines) await onLine(line);
     }
+    // The last line may come without a line end.
+    await onLine(rest);
+    if (!ended) throw new Error("the model server ended the answer early");
     return { outputTokens: reported ?? estimateTokens(answer), model: this.name, finish };
   }
 }
@@ -160,6 +179,14 @@ function headers(apiKey?: string): Record<string, string> {
   return { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) };
 }
 
+/**
+ * Text from a model or a provider, safe to print in a terminal: no control characters except new
+ * line and tab. Otherwise it could clear the screen, rewrite earlier lines or set the clipboard.
+ */
+export function terminalSafe(text: string): string {
+  return text.replace(/[^\P{Cc}\n\t]/gu, "");
+}
+
 /** Model servers may name a model by its file path. Show only the file. */
 function shortName(model: string): string {
   return model.replace(/^.*[\\/]/, "").replace(/[.-]gguf(:.*)?$/i, "");
@@ -169,8 +196,9 @@ function shortName(model: string): string {
 async function firstModel(baseUrl: string, apiKey?: string): Promise<string | undefined> {
   try {
     const res = await fetch(`${baseUrl}/models`, { headers: headers(apiKey), signal: AbortSignal.timeout(2_000) });
-    const list = (await res.json()) as { data?: { id?: string }[] };
-    return res.ok ? list.data?.[0]?.id : undefined;
+    const list = (await res.json()) as { data?: { id?: unknown }[] };
+    const id = list.data?.[0]?.id;
+    return res.ok && typeof id === "string" && id ? id : undefined;
   } catch {
     return undefined;
   }
@@ -279,6 +307,18 @@ export interface ToolReply {
   toolCalls: ToolCall[];
 }
 
+/** The whole body as text. Stops with an error once it is larger than MAX_REPLY bytes. */
+async function readLimited(res: Response): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const c of res.body ?? []) {
+    size += c.length;
+    if (size > MAX_REPLY) throw new Error("the model server sent a reply that is too large");
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 /** One answer, not streamed, from `/chat/completions` with `tools`. */
 export async function chatWithTools(
   server: ModelServer,
@@ -293,7 +333,7 @@ export async function chatWithTools(
     signal: opts.signal,
   });
   if (!res.ok) throw new Error(`the model server answered ${res.status}`);
-  const body = (await res.json()) as {
+  const body = JSON.parse(await readLimited(res)) as {
     choices?: { message?: { content?: string | null; tool_calls?: { function?: { name?: string; arguments?: string } }[] } }[];
   };
   const msg = body.choices?.[0]?.message;

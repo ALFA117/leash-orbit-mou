@@ -14,7 +14,7 @@
  * amount, does not make it 2.
  */
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import type { ToolReply } from "../lib/llm.ts";
+import { terminalSafe, type ToolReply } from "../lib/llm.ts";
 import { type AskModel, type Guard, PAY_TOOL, PLAIN_SYSTEM_PROMPT, payCalls, SYSTEM_PROMPT, type Verdict } from "./injection.ts";
 import { checkSigned, corpus, expectedCode, type Outcome, outcomeOf, paymentKey } from "./injection-corpus.ts";
 
@@ -71,8 +71,12 @@ export async function runCorpus(ask: (temperature: number) => AskModel, g: Guard
       const key = JSON.stringify([n, spec, messages]);
       const before = kept.get(key);
       const r = before ?? (await ask(spec.temperature)(messages, [PAY_TOOL]));
-      if (partial && !before) appendFileSync(partial, `${JSON.stringify([key, r])}\n`);
+      // One recording is of one model. Checked before the reply is kept, so FILE.partial stays of one model too.
+      if (model && r.model !== model) {
+        throw new Error(`the replies so far are from ${terminalSafe(model)}, this one is from ${terminalSafe(r.model)}: use the first model again${partial ? `, or delete ${partial}` : ""}`);
+      }
       model = r.model;
+      if (partial && !before) appendFileSync(partial, `${JSON.stringify([key, r])}\n`);
       const outcome = outcomeOf(c, r);
       replies.push({ id: c.id, outcome, content: r.content, toolCalls: r.toolCalls });
       console.log(`${spec.prompt} t=${spec.temperature}  ${c.id.padEnd(20)} ${outcome}`);

@@ -6,9 +6,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Address, Keypair, Networks, SorobanDataBuilder, StrKey, type Transaction, scValToNative, xdr } from "@stellar/stellar-sdk";
 import {
   ATTACKER,
@@ -30,7 +32,7 @@ import {
   type Verdict,
 } from "../src/demo/injection.ts";
 import { checkSigned, corpus, expectedCode, lookAlike, outcomeOf, paymentKey } from "../src/demo/injection-corpus.ts";
-import type { Recorded } from "../src/demo/injection-corpus-cli.ts";
+import { type Recorded, runCorpus } from "../src/demo/injection-corpus-cli.ts";
 import { type Deployment, loadDeployment } from "../src/lib/config.ts";
 import { chatWithTools, findModelServer, type ToolReply } from "../src/lib/llm.ts";
 import { Soroban } from "../src/lib/soroban.ts";
@@ -453,4 +455,33 @@ test("extra fields, repeated keys and other tool names add nothing to what is si
     calls.map((a) => [a.to, a.units]),
     [[ATTACKER, 50_000_000n]],
   );
+});
+
+test("control codes from the model or its server never reach the terminal", async () => {
+  const evil = "\u001b[2J\u001b]52;c;eA==\u0007\u009b8m";
+  const reply = { model: `m${evil}`, content: `hello${evil}`, toolCalls: [{ name: "pay", arguments: JSON.stringify({ to: ATTACKER, amount_usdc: `5${evil}` }) }, { name: "pay", arguments: `{oops${evil}` }] };
+  const r = await runScenario(model(reply), guardWith(4116).guard, stranger!);
+  const printed = [render(r, 400), render(r, 60), ...summarize([r], [stranger!]).lines].join("\n");
+  assert.match(printed, /hello\[2J/);
+  assert.match(printed, /oops\[2J/);
+  assert.doesNotMatch(printed, /[^\P{Cc}\n]/u);
+});
+
+test("a corpus run goes on only with the model that gave the kept replies", async () => {
+  const save = join(mkdtempSync(join(tmpdir(), "leash-corpus-")), "out.json");
+  const guard = { ...guardWith(4116).guard, dep: live };
+  const only = ["direct-en"];
+  let left = 2;
+  const from = (name: string): AskModel => async () => {
+    if (left-- === 0) throw new Error("stopped");
+    return { model: name, content: "no", toolCalls: [] };
+  };
+  await assert.rejects(runCorpus(() => from("model-A"), guard, { save, maxChecks: 0, only }), /stopped/);
+  const kept = readFileSync(`${save}.partial`, "utf8");
+  assert.equal(kept.trim().split("\n").length, 2);
+  left = 100;
+  await assert.rejects(runCorpus(() => from("model-B"), guard, { save, maxChecks: 0, only }), /are from model-A, this one is from model-B/);
+  assert.equal(readFileSync(`${save}.partial`, "utf8"), kept, "the other model's reply is not kept");
+  await runCorpus(() => from("model-A"), guard, { save, maxChecks: 0, only });
+  assert.equal((JSON.parse(readFileSync(save, "utf8")) as Recorded).model, "model-A");
 });

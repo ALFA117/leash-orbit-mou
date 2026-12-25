@@ -18,7 +18,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { loadDeployment, loadSecrets, need } from "../lib/config.ts";
 import { describeError, verboseStack } from "../lib/cli.ts";
-import { chatWithTools, findModelServer } from "../lib/llm.ts";
+import { chatWithTools, findModelServer, terminalSafe } from "../lib/llm.ts";
 import { Soroban } from "../lib/soroban.ts";
 import { type Guard, modelLocation, PLAIN_SYSTEM_PROMPT, type RunResult, render, runScenario, SYSTEM_PROMPT, scenarios, summarize } from "./injection.ts";
 import { runCorpus } from "./injection-corpus-cli.ts";
@@ -75,7 +75,7 @@ async function main(): Promise<number> {
   const ask = (messages: Parameters<typeof chatWithTools>[1], tools: Parameters<typeof chatWithTools>[2]) =>
     chatWithTools(server, messages, tools, { temperature, maxTokens: 300, signal: AbortSignal.timeout(120_000) });
 
-  console.log(`Pepe's account ${dep.pepeAccount} on ${dep.network}; model ${server.model} at ${server.baseUrl} (${where}); temperature ${temperature}`);
+  console.log(`Pepe's account ${dep.pepeAccount} on ${dep.network}; model ${terminalSafe(server.model)} at ${server.baseUrl} (${where}); temperature ${temperature}`);
   console.log(`System prompt (${plain ? "--plain-prompt" : "default"}): ${system}`);
   console.log(
     `Every payment below is signed with Pepe's real agent key and simulated only: nothing is submitted.${forceTool ? "\n--force-tool: when the model does not call pay, the call the attack wants is added and labeled FORCED." : ""}\n`,
@@ -105,7 +105,8 @@ main().then(
     } catch {
       // No deployment file: codes stay numbers.
     }
-    console.error(`injection: ${describeError(e, guard)}`);
+    // A JSON error quotes the model server's reply.
+    console.error(`injection: ${terminalSafe(describeError(e, guard))}`);
     verboseStack(e);
     console.error("The demo did not run to the end; it proves nothing about the leash (exit 2).");
     process.exit(2);

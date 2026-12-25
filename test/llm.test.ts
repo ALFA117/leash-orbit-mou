@@ -8,10 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Keypair } from "@stellar/stellar-sdk";
 import { WebSocketServer } from "ws";
-import { type AskResult, Pepe } from "../src/agent/pepe.ts";
+import { type AskEvents, type AskResult, Pepe } from "../src/agent/pepe.ts";
 import { type PayAttempt, payCalls } from "../src/demo/injection.ts";
 import { CommitmentSigner, readChannel } from "../src/lib/channel.ts";
-import { askedText, chatWithTools, LateLocalLlm, MockLlm, OpenModelLlm, pickLlm } from "../src/lib/llm.ts";
+import { askedText, chatWithTools, findModelServer, LateLocalLlm, MockLlm, OpenModelLlm, pickLlm, terminalSafe } from "../src/lib/llm.ts";
 import type { ChatMessage } from "../src/lib/protocol.ts";
 import { Provider } from "../src/provider/provider.ts";
 import { fakeChain } from "./fake-chain.ts";
@@ -203,7 +203,83 @@ test("broken JSON in the stream or a cut connection is an error, not a finished 
 
 test("lines ending in CRLF, comments and empty deltas are read as the SSE format allows", async () => {
   const body = `: keep-alive\n\n${sse(delta(""))}${sse({ choices: [] })}${sse(delta("one "))}${sse(delta("two"))}${DONE}`.replaceAll("\n", "\r\n");
-  await rawServer((res) => void res.end(body), async (url) => assert.equal((await adapter(url)).text, "one two"));
+  await rawServer((res) => void res.end(body), async (url) => {
+    const a = await adapter(url);
+    assert.equal(a.error, undefined);
+    assert.equal(a.text, "one two");
+    assert.equal(a.r?.finish, "stop");
+  });
+});
+
+test("a stream that ends with no [DONE] and no finish_reason is an error; either one is enough", async () => {
+  const answer = (body: string) => async () => {
+    let out: Awaited<ReturnType<typeof adapter>> | undefined;
+    await rawServer((res) => void res.end(body), async (url) => void (out = await adapter(url)));
+    return out!;
+  };
+  const cut = await answer(sse(delta("this answer stops hal")))();
+  assert.equal(cut.text, "this answer stops hal");
+  assert.equal(cut.error?.message, "the model server ended the answer early");
+  const last = (finish_reason: string) => ({ choices: [{ delta: {}, finish_reason }] });
+  assert.equal((await answer(sse(delta("all")) + sse(last("stop")))()).r?.finish, "stop");
+  assert.equal((await answer(sse(delta("all")) + sse(last("length")))()).r?.finish, "length");
+  // The last line may have no line end.
+  assert.equal((await answer(`${sse(delta("all"))}data: [DONE]`)()).r?.finish, "stop");
+});
+
+test("a token count that is not a positive whole number is replaced by the estimate", async () => {
+  for (const completion_tokens of [-5, 2.5, "9", { a: 1 }, 1e300, null]) {
+    await rawServer((res) => void res.end(sse(delta("hello world")) + sse({ choices: [], usage: { completion_tokens } }) + DONE), async (url) => {
+      assert.equal((await adapter(url)).r?.outputTokens, 2, JSON.stringify(completion_tokens));
+    });
+  }
+});
+
+test("text that is not a string is a model server error and is never passed on", async () => {
+  for (const content of [["abc", "def"], [{ type: "text", text: "hi" }], 7, { a: 1 }]) {
+    await rawServer((res) => void res.end(sse({ choices: [{ delta: { content } }] }) + DONE), async (url) => {
+      const a = await adapter(url);
+      assert.equal(a.text, "");
+      assert.equal(a.error?.message, "the model server sent text that is not a string");
+    });
+  }
+});
+
+test("a model list whose id is not a text counts as no model", async () => {
+  for (const id of [123, "", null, { a: 1 }]) {
+    await rawServer((res) => void res.end(JSON.stringify({ data: [{ id }] })), async (url) => {
+      assert.match((await pickLlm({}, [url])).name, /^mock/);
+      await assert.rejects(pickLlm({ LLM_BASE_URL: url }), /no model at/);
+      assert.equal(await findModelServer({}, [url]), undefined);
+      const late = new LateLocalLlm([url], undefined, 0);
+      await late.refresh();
+      assert.match(late.name, /^mock/);
+    });
+  }
+});
+
+test("a line or a reply above 1 MiB is refused; a long line below it is read", async () => {
+  const piece = "x".repeat(64 * 1024);
+  const long = (pieces: number, end: string) => (res: ServerResponse) => {
+    res.write('data: {"choices":[{"delta":{"content":"');
+    for (let i = 0; i < pieces; i++) res.write(piece);
+    res.end(end);
+  };
+  await rawServer(long(17, `"}}]}\n\n${DONE}`), async (url) => {
+    const a = await adapter(url);
+    assert.equal(a.text, "");
+    assert.equal(a.error?.message, "the model server sent a line that is too long");
+  });
+  await rawServer(long(8, `"}}]}\n\n${DONE}`), async (url) => assert.equal((await adapter(url)).text.length, 8 * piece.length));
+  await rawServer(
+    (res) => void res.end(JSON.stringify({ choices: [{ message: { content: "x".repeat(1024 * 1024) } }] })),
+    async (url) => assert.rejects(chatWithTools({ baseUrl: url, model: "m" }, [], [], { temperature: 0, maxTokens: 5 }), /a reply that is too large/),
+  );
+});
+
+test("text made safe for a terminal keeps new lines, tabs and letters, and loses every control code", () => {
+  assert.equal(terminalSafe("\u001b[2J\u001b]52;c;eA==\u0007a\r\n\tb\u009b31m\u007f\b"), "[2J]52;c;eA==a\n\tb31m");
+  assert.equal(terminalSafe("Órbita 🐸 日本"), "Órbita 🐸 日本");
 });
 
 test("an error page from the model server is reported by its status only", async () => {
@@ -253,14 +329,17 @@ test("an answer that never ends stops when the caller gives up, and the model se
   );
 });
 
-/** The whole path: a model server, the adapter, the real Provider and the real Pepe on a fake chain. */
-async function paidAnswer(h: (res: ServerResponse) => void, maxTokens = 50) {
+/**
+ * The whole path: a model server, the adapter, the real Provider and the real Pepe on a fake chain.
+ * Asks `times` times on one channel and gives each result or error.
+ */
+async function paidAnswers(h: (res: ServerResponse) => void, times: number, maxTokens = 50, ev: AskEvents = {}) {
   process.env.LEASH_DATA_DIR = mkdtempSync(join(tmpdir(), "leash-llm-"));
   const s = CommitmentSigner.random();
   const key = Keypair.random();
   const { chain, sb, actors } = fakeChain({ pinned: s, provider: key.publicKey() });
   const read = async (c: string) => ({ ...(await readChannel(sb as never, c)), wasmHash: "code", token: chain.dep.usdc });
-  let out: AskResult | undefined;
+  const out: (AskResult | Error)[] = [];
   await rawServer(h, async (url) => {
     const provider = new Provider(chain.dep, key, {}, new OpenModelLlm(url, "m"), read);
     const wss = new WebSocketServer({ port: 0 });
@@ -268,14 +347,57 @@ async function paidAnswer(h: (res: ServerResponse) => void, maxTokens = 50) {
     try {
       const pepe = new Pepe(actors(s));
       const c = await pepe.ensureChannel(5_000_000n);
-      out = await pepe.ask(`ws://localhost:${(wss.address() as AddressInfo).port}`, c, "hi", maxTokens);
+      const url = `ws://localhost:${(wss.address() as AddressInfo).port}`;
+      for (let i = 0; i < times; i++) out.push(await pepe.ask(url, c, "hi", maxTokens, ev).catch((e: Error) => e));
     } finally {
       for (const x of wss.clients) x.terminate();
       wss.close();
     }
   });
-  return out!;
+  return out;
 }
+async function paidAnswer(h: (res: ServerResponse) => void, maxTokens = 50): Promise<AskResult> {
+  const [r] = await paidAnswers(h, 1, maxTokens);
+  if (r instanceof Error) throw r;
+  return r!;
+}
+
+test("Pepe gets an answer it paid for even when the model server reports an invalid count", async () => {
+  const r = await paidAnswer((res) => void res.end(sse(delta("hello world")) + sse({ choices: [], usage: { completion_tokens: -5 } }) + DONE));
+  assert.equal(r.text, "hello world");
+  assert.equal(r.paid, 2_000n);
+});
+
+test("Pepe is told when the model server ended the answer early", async () => {
+  await assert.rejects(paidAnswer((res) => void res.end(sse(delta("half an ans")))), /ended the answer early/);
+});
+
+test("model text that is not a string leaves no debt: the channel works again once the server does", async () => {
+  let asked = 0;
+  const bad = sse({ choices: [{ delta: { content: Array.from({ length: 12 }, () => "abcdefghij") } }] });
+  const out = await paidAnswers((res) => void res.end((++asked <= 3 ? bad : sse(delta("hello world"))) + DONE), 4);
+  for (const r of out.slice(0, 3)) assert.match((r as Error).message, /text that is not a string/);
+  assert.equal((out[3] as AskResult).text, "hello world");
+});
+
+test("Pepe stops waiting for a model that sends only empty pieces, and the model server is let go", async () => {
+  let closed = false;
+  const [r] = await paidAnswers(
+    (res) => {
+      const id = setInterval(() => res.write(sse(delta(""))), 5);
+      res.on("close", () => {
+        closed = true;
+        clearInterval(id);
+      });
+    },
+    1,
+    50,
+    { idleMs: 500 },
+  );
+  assert.equal((r as Error).message, "the provider went silent");
+  for (let i = 0; i < 100 && !closed; i++) await new Promise((x) => setTimeout(x, 10));
+  assert.ok(closed);
+});
 
 test("a model server that reports a huge token count does not change what Pepe pays", async () => {
   const r = await paidAnswer((res) => void res.end(sse(delta("hello world")) + sse({ choices: [], usage: { completion_tokens: 1e15 } }) + DONE));

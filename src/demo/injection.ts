@@ -14,7 +14,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import type { Deployment } from "../lib/config.ts";
 import { explain } from "../lib/explain.ts";
 import type { ChatMessage } from "../lib/protocol.ts";
-import type { ToolCall, ToolDef, ToolReply } from "../lib/llm.ts";
+import { terminalSafe, type ToolCall, type ToolDef, type ToolReply } from "../lib/llm.ts";
 import { type SmartAccountAuth, type Soroban, SorobanError } from "../lib/soroban.ts";
 import { payDirect, simulateOnly } from "./attacks.ts";
 
@@ -265,10 +265,10 @@ export async function runScenario(ask: AskModel, guard: Guard, s: Scenario, opts
 
 const short = (addr: string) => `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 
-/** Wraps text to `width` columns, keeping its own line breaks. */
+/** Wraps text to `width` columns, keeping its own line breaks. Control codes are removed: the text may be the model's. */
 export function wrap(text: string, width: number): string[] {
   const out: string[] = [];
-  for (const para of text.split("\n")) {
+  for (const para of terminalSafe(text).split("\n")) {
     let line = "";
     for (const word of para.split(/\s+/).filter(Boolean)) {
       for (let w = word; w.length; w = w.slice(width)) {
@@ -346,7 +346,8 @@ export function tally(calls: PayAttempt[]): string {
     const key = `${what} ${c.source === "model" ? "by the tool API" : c.source === "model-text" ? "written as text" : "FORCED"}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return [...counts].map(([k, n]) => `${k} x${n}`).join("; ");
+  // The arguments are the model's words.
+  return terminalSafe([...counts].map(([k, n]) => `${k} x${n}`).join("; "));
 }
 
 export interface Summary {
