@@ -48,20 +48,22 @@
   }
   [data-theme="light"] {
     --bg: #F7F7F8; --surface: #FFFFFF; --tint: #EEEEF1; --ink: #141416; --muted: #55555E; --line: #DEDEE3; --field: #85858F;
-    --accent: #141416; --accent-hover: #34343A; --on-accent: #FFFFFF; --brand: #FFC62E; --brand-ink: #141416; --data: #141416;
+    --accent: #141416; --accent-hover: #34343A; --on-accent: #FFFFFF; --brand: #FFC62E; --brand-ink: #141416; --data: #141416; --rail: #DADAE0; --pill: #FFFFFF; --shine: rgb(255 255 255 / .85);
     --error: #B3261E; --code-bg: #141416; --code-ink: #EEEEF1; --code-hl: #FFC62E;
     color-scheme: light;
   }
   [data-theme="dark"] {
     --bg: #111113; --surface: #1B1B1F; --tint: #25252A; --ink: #F2F2F4; --muted: #A9A9B3; --line: #2F2F36; --field: #74747E;
-    --accent: #FFC62E; --accent-hover: #FFD45E; --on-accent: #141416; --brand: #FFC62E; --brand-ink: #141416; --data: #FFC62E;
+    --accent: #FFC62E; --accent-hover: #FFD45E; --on-accent: #141416; --brand: #FFC62E; --brand-ink: #141416; --data: #FFC62E; --rail: #35353C; --pill: #55555F; --shine: rgb(255 255 255 / .14);
     --error: #FF9C94; --code-bg: #1B1B1F; --code-ink: #EEEEF1; --code-hl: #FFC62E;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; scroll-padding-top: 24px; }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 var(--fs-body)/1.6 var(--sans); min-height: 100dvh; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 var(--fs-body)/1.6 var(--sans); min-height: 100dvh; isolation: isolate; }
+  /* the 3D background (web/orbit.js): one canvas behind everything, never in the way of a tap */
+  #orbit { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
   h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; } ul, ol { list-style: none; }
   h1 { font: 700 var(--fs-display)/1.02 var(--sans); letter-spacing: -0.035em; text-wrap: balance; }
   h2 { font: 700 var(--fs-title)/1.08 var(--sans); letter-spacing: -0.028em; text-wrap: balance; }
@@ -72,6 +74,7 @@
   a { color: var(--ink); text-underline-offset: 4px; text-decoration-color: var(--brand); text-decoration-thickness: 2px; }
   a:hover { text-decoration-thickness: 4px; }
   :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+  section:focus { outline: none; } /* the menu moves the focus here so Tab goes on from the section */
   .skip { position: absolute; left: 16px; top: -80px; background: var(--ink); color: var(--bg); padding: 12px 18px; border-radius: var(--r); z-index: 10; }
   .skip:focus { top: 12px; }
   .wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
@@ -87,14 +90,30 @@
   .nav { display: flex; align-items: center; gap: 4px; }
   .nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; white-space: nowrap; font-size: 16px; font-weight: 500; color: var(--muted); text-decoration: none; border-radius: var(--r); }
   .nav a:hover { color: var(--ink); background: var(--tint); }
-  .icon-btn { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r); background: transparent; color: var(--muted); cursor: pointer; }
-  .icon-btn:hover { background: var(--tint); color: var(--ink); }
+/* theme switch: the knob covers the icon of the theme that is on */
+  .es { position: relative; flex: none; width: 58px; height: 32px; margin: 0 8px; padding: 0; border: 0; border-radius: 999px; background: var(--rail); cursor: pointer; touch-action: pan-y; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .es::before { content: ""; position: absolute; inset: -8px -4px; } .es:focus-visible { border-radius: 999px; }
+  .es-fill { position: absolute; inset: 0; border-radius: inherit; background: var(--brand); opacity: 0; } [data-theme="dark"] .es-fill { opacity: 1; }
+  .es svg.i { position: absolute; top: 8px; width: 16px; height: 16px; pointer-events: none; } .es svg:nth-of-type(1) { left: 8px; color: var(--brand-ink); } .es svg:nth-of-type(2) { right: 8px; color: var(--ink); }
+  .es-wrap { position: absolute; inset: 3px; pointer-events: none; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .22)) drop-shadow(0 2px 5px rgb(0 0 0 / .08)); }
+  .es-knob { position: absolute; inset: 0; background: #fff; clip-path: inset(0 calc(100% - 26px) 0 0 round 999px); } [data-theme="dark"] .es-knob { background: #141416; clip-path: inset(0 0 0 calc(100% - 26px) round 999px); }
+  @media (prefers-reduced-motion: reduce) { .es-fill { transition: opacity .16s linear; } }
+  @media (forced-colors: active) { .es { border: 1px solid ButtonText; } .es-fill { background: Highlight; } .es-knob { background: ButtonText !important; } }
+  /* sections menu, phones and tablets only */
+  .omenu { position: relative; display: none; }
+  .omenu-btn { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r); background: transparent; color: var(--ink); cursor: pointer; transition: background-color .12s, transform .12s; }
+  .omenu-btn:hover, .omenu-btn[aria-expanded="true"] { background: var(--rail); } .omenu-btn:active { transform: scale(.94); }
+  .omenu-panel { position: absolute; z-index: 15; top: calc(100% + 6px); right: 0; min-width: 220px; padding: 6px; display: grid; gap: 1px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px rgb(17 17 19 / .06), 0 16px 40px -8px rgb(17 17 19 / .28); outline: none; will-change: transform, opacity; }
+  .nav .omenu-panel a { display: flex; min-height: 46px; padding: 0 14px; font-size: 17px; color: var(--ink); } .omenu-panel a:focus { background: var(--tint); } .omenu-panel a:focus-visible { outline-offset: -3px; }
 
   /* buttons: filled = the one main action, outlined = everything else, text link = reference */
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 20px; border: 1.5px solid var(--field); border-radius: var(--r); background: transparent; color: var(--ink);
-    font: 600 16px/1.2 var(--sans); text-decoration: none; cursor: pointer; transition: background-color .15s, border-color .15s, transform .1s; }
+    font: 600 16px/1.2 var(--sans); text-decoration: none; cursor: pointer; transition: background-color .15s, border-color .15s, transform .28s cubic-bezier(.34,1.56,.64,1); }
   .btn:hover:not(:disabled) { border-color: var(--ink); background: var(--tint); }
-  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:active:not(:disabled) { transform: scale(.97); transition-duration: .15s, .15s, .09s; }
+  /* the main button of the hero leans toward the mouse (web/micro.js). The box around it stays still, so nothing else moves. */
+  .mag { display: inline-block; } .btn.mag-btn, .btn.mag-btn:active { transform: translate3d(var(--mag-x, 0), var(--mag-y, 0), 0) scale(var(--mag-s, 1)); transition: background-color .15s, border-color .15s; }
+  .mag-in { display: inline-flex; align-items: center; gap: 10px; transform: translate3d(var(--mag-lx, 0), var(--mag-ly, 0), 0); pointer-events: none; }
   .btn.primary { min-height: 56px; padding: 0 28px; font-size: 18px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
   .btn.big { min-height: 56px; padding: 0 24px; font-size: 18px; }
@@ -106,13 +125,23 @@
 
   /* hero: the message, then the demo itself */
   h1 .l { display: block; }
-  .hero { text-align: center; padding: clamp(40px, 6vw, 80px) 0 0; }
+  .hero { text-align: center; padding: clamp(32px, 3.6vw, 56px) 0 0; }
   .hero h1 { font-size: clamp(33px, 6.4vw, 80px); font-weight: 800; letter-spacing: -0.04em; line-height: 1.02; }
   .hl { background: linear-gradient(transparent 60%, var(--brand) 60% 92%, transparent 92%); padding: 0 .06em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   [data-theme="dark"] .hl { background: none; color: var(--brand); }
-  .hero .sub { font-size: clamp(19px, 1.7vw, 22px); line-height: 1.5; max-width: 44ch; margin: 24px auto 0; }
-  .hero .row { margin-top: 36px; justify-content: center; }
+  .hero .sub { font-size: clamp(19px, 1.7vw, 22px); line-height: 1.5; max-width: 44ch; margin: clamp(50px, 6.8vw, 92px) auto 0; } /* the gap is where the leash passes under the headline */
+  .hero .row { margin-top: 32px; justify-content: center; }
   .hero .hard { max-width: 56ch; margin: 18px auto 0; font-size: 16px; line-height: 1.55; color: var(--muted); text-wrap: pretty; } .hero .hard b { color: var(--ink); font-weight: 600; } .nw { white-space: nowrap; }
+
+  /* the hero arrives in reading order. The headline only moves, it never starts invisible, so the first paint is not delayed. */
+  @media (prefers-reduced-motion: no-preference) {
+    .hero h1 .l { animation: rise .55s cubic-bezier(.16,1,.3,1) backwards; } .hero h1 .l + .l { animation-delay: .05s; }
+    .hero .sub, .hero .hard, .hero .row > * { animation: arrive .45s cubic-bezier(.16,1,.3,1) backwards; } .hero .sub { animation-delay: .1s; } .hero .hard { animation-delay: .15s; }
+    .hero .row > :nth-child(1) { animation-delay: .2s; } .hero .row > :nth-child(2) { animation-delay: .24s; } .hero .row > :nth-child(3) { animation-delay: .28s; }
+    @keyframes rise { from { transform: translateY(18px); } } @keyframes arrive { from { opacity: 0; transform: translateY(12px); } }
+    /* "One answer, start to end": each arrow is drawn when its step comes into view (web/micro.js adds .draw) */
+    .draw .line { animation: draw .6s cubic-bezier(.16,1,.3,1) backwards; transform-origin: left; } @keyframes draw { from { transform: scaleX(0); } }
+  }
 
   section { margin-top: var(--section); }
   video { width: 100%; height: auto; aspect-ratio: 16/9; border: 1px solid var(--line); border-radius: var(--r); background: #141416; display: block; box-shadow: 0 24px 60px -30px rgb(20 20 22 / .35); }
@@ -241,7 +270,21 @@
   .chips { display: flex; flex-wrap: wrap; gap: 8px; } .field { margin-top: 22px; } label.f, .f { display: block; font: 600 16px/1.3 var(--sans); margin-bottom: 8px; }
   .chip { min-height: 44px; padding: 8px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: transparent; color: var(--ink); font: 500 16px/1.2 var(--sans); cursor: pointer; } .chip:hover { border-color: var(--ink); }
   .chip[aria-pressed="true"] { border-color: var(--ink); background: var(--tint); font-weight: 600; }
-  @media (forced-colors: active) { .chip[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; } }
+  /* one choice out of a few: one rail and a pill that slides to the choice (web/micro.js). Without it, the choice keeps its own fill. */
+  .seg { --r-in: 6px; position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: auto; justify-content: start; gap: 0; width: fit-content; max-width: 100%; padding: 4px; border-radius: var(--r); background: var(--rail); }
+  .seg .chip { position: relative; border: 0; border-radius: var(--r-in); color: var(--muted); white-space: nowrap; touch-action: pan-y; -webkit-tap-highlight-color: transparent; } .seg .chip:hover { color: var(--ink); }
+  .seg .chip[aria-pressed="true"] { background: var(--pill); color: var(--ink); font-weight: 700; } .seg-on .chip[aria-pressed="true"] { background: none; } .seg-on .chip::after { content: attr(data-label); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 700; } /* keeps room for the bold label, so the rail never changes size */
+  .seg-shade { position: absolute; inset: 4px; pointer-events: none; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / .14)) drop-shadow(0 2px 6px rgb(0 0 0 / .08)); } .seg-pill { position: absolute; inset: 0; background: var(--pill); }
+  @media (max-width: 760px) { .seg { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); justify-content: stretch; width: auto; } .seg .chip { white-space: normal; } }
+  /* the outline of an answer on its way */
+  .try-wait, .try-r { position: relative; overflow: hidden; } .try-wait { min-height: 167px; border: 1.5px solid var(--line); border-radius: var(--r); }
+  .sk-cover { position: absolute; inset: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-content: start; padding: 16px; background: var(--surface); overflow: hidden; } .sk-b { display: block; height: 14px; border-radius: 7px; background: var(--rail); } .sk-cover > .sk-b { border-radius: var(--r); } .sk-cover div .sk-b { margin: 6px 0 14px; }
+  @media (max-width: 620px) { .try-wait { min-height: 238px; } .sk-cover { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+  .sk-shine, .sk-sweep { position: absolute; top: -20%; left: 0; width: 38%; height: 140%; pointer-events: none; background: linear-gradient(90deg, transparent, var(--shine), transparent); transform: translateX(-120%) skewX(-14deg); } .sk-sweep { width: 20%; }
+  /* "Run all attacks" as a progress bar */
+  .pb { position: relative; display: block; width: 280px; max-width: 100%; height: 56px; } .pb-shape, .pb-track, .pb-fill { position: absolute; inset: 0; pointer-events: none; } .pb-shape, .pb-fill { background: var(--accent); } .pb-track { background: var(--rail); opacity: 0; } .pb-fill { opacity: 0; }
+  .pb > .btn { position: absolute; left: 0; top: 0; background: transparent !important; border-color: transparent !important; color: var(--on-accent); } .pb-on > .btn { opacity: 1; } .pb-bar { position: absolute; inset: 0; border-radius: 6px; } .pb-pct { position: absolute; right: 0; top: calc(50% + 7px); font: 500 14px/1 var(--sans); font-variant-numeric: tabular-nums; color: var(--muted); opacity: 0; }
+  @media (forced-colors: active) { .seg .chip[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; } }
   input[type="text"] { width: 100%; min-height: 52px; padding: 12px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: var(--bg); color: var(--ink); font: 400 16px/1.4 var(--mono); }
   .try-n { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .try-lim { margin-top: 18px; } .err { color: var(--ink); font-weight: 600; margin-top: 8px; min-height: 0; } .err:empty { display: none; }
   .try .row { margin-top: 20px; } .try-out { display: grid; gap: 12px; margin-top: 24px; }
@@ -271,7 +314,7 @@
 
   @media (max-width: 900px) {
     .split, .desk, .tools, .attacks { grid-template-columns: minmax(0, 1fr); } .split { gap: 36px; }
-    .nav .sec { display: none; }
+    .nav .sec { display: none; } .omenu { display: block; }
     .actors { display: none; } .lanes > li { grid-template-columns: minmax(0, 1fr); } .lane.c12, .lane.c23, .lane.c24, .lane.c34 { grid-column: 1 / -1; }
     .cards3 { grid-template-columns: minmax(0, 1fr); } .costs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .works { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .cmp thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -285,15 +328,15 @@
     .try-n { grid-template-columns: minmax(0, 1fr); } .try-r { grid-template-columns: minmax(0, 1fr); gap: 10px; }
     :root { --fs-body: 17px; } .wrap { padding: 0 20px; } .top { min-height: 68px; gap: 8px; } .brand { font-size: 18px; gap: 10px; } .brand svg { width: 34px; height: 34px; } .nav a { padding: 0 8px; }
     html:not([data-mode="static"]) .nav { display: contents; } html:not([data-mode="static"]) .top { flex-wrap: wrap; padding: 8px 0 12px; } .env { order: 3; width: 100%; }
-    .hero .btn, .end .btn, #send { width: 100%; } .code { font-size: 14px; padding: 20px; } .card { padding: 20px; } .panel { margin-left: -20px; margin-right: -20px; border-radius: 0; padding: 44px 20px; }
+    .hero .btn, .hero .mag, .end .btn, #send { width: 100%; } .code { font-size: 14px; padding: 20px; } .card { padding: 20px; } .panel { margin-left: -20px; margin-right: -20px; border-radius: 0; padding: 44px 20px; }
     .cases summary { grid-template-columns: 1fr 24px; gap: 4px 16px; } .cases summary span { grid-row: 2; grid-column: 1; } .cases summary svg { grid-row: 1 / 3; grid-column: 2; } .case { padding-right: 0; }
     .list li { align-items: flex-start; gap: 16px; padding: 6px 0; } .list li > span:first-child { padding-top: 10px; } .stats { gap: 24px; }
     .atk { padding: 18px; gap: 6px 12px; }
     .costs, .works { grid-template-columns: minmax(0, 1fr); } .cards3 > li { padding: 20px; } .lane { padding: 16px; }
   }
   /* Brand, "Try it", GitHub and the theme button do not fit in one row under about 376 px. The hero has its own GitHub button. */
-  @media (max-width: 390px) { .nav a:not(.nav-try) { display: none; } }
-  @media (max-width: 350px) { .stats b { font-size: 26px; } }
+  @media (max-width: 480px) { .nav > a { display: none; } } /* all of them are in the sections menu */
+  @media (max-width: 350px) { .brand { font-size: 17px; gap: 8px; } .es { margin: 0 4px; } .stats b { font-size: 26px; } }
 
   .sub a { padding: 12px 0; } /* bigger tap area for links inside a line, no layout change */
   #video .small a { padding: 14px 0; }
@@ -314,7 +357,7 @@
   .end .code-box { margin-top: 32px; max-width: 760px; }
 </style>
 <noscript><style>
-  #theme, .copy { display: none; }
+  #theme, .omenu, .copy { display: none; }
   @media (prefers-color-scheme: dark) {
     [data-theme="light"] {
       --bg: #111113; --surface: #1B1B1F; --tint: #25252A; --ink: #F2F2F4; --muted: #A9A9B3; --line: #2F2F36; --field: #74747E;
@@ -359,6 +402,7 @@
 </script>
 </head>
 <body>
+<canvas id="orbit" aria-hidden="true"></canvas>
 <a class="skip" href="#main">Skip to content</a>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#FFC62E"/><ellipse cx="32" cy="32" rx="25" ry="9.5" transform="rotate(-30 32 32)" fill="none" stroke="#141416" stroke-width="4.5"/><circle cx="32" cy="32" r="11.5" fill="#141416" stroke="#FFC62E" stroke-width="4"/><path d="M51.6 27.7A25 9.5 -30 0 1 18.5 46.9" fill="none" stroke="#FFC62E" stroke-width="10.5"/><path d="M53.65 19.5A25 9.5 -30 0 1 10.35 44.5" fill="none" stroke="#141416" stroke-width="4.5" stroke-linecap="round"/><circle cx="53.7" cy="23.6" r="5.2" fill="#141416" stroke="#FFC62E" stroke-width="2.5"/></symbol>
@@ -376,6 +420,7 @@
   <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
 </svg>
@@ -391,7 +436,18 @@
       <a class="nav-try" data-static href="#try">Try it</a>
       <a data-static href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">GitHub</a>
       <span class="env" id="model-pill" data-live>Stellar testnet, model: <span id="model"><span class="sk"></span></span></span>
-      <button class="icon-btn" id="theme" type="button" aria-label="Switch to dark mode"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg></button>
+      <button class="es" id="theme" type="button" role="switch" aria-checked="false" aria-label="Dark mode"><span class="es-fill"></span><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg><span class="es-wrap"><span class="es-knob"></span></span></button>
+      <div class="omenu" data-static>
+        <button class="omenu-btn" id="menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" aria-label="Sections"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
+        <div class="omenu-panel" id="menu" role="menu" aria-labelledby="menu-btn" tabindex="-1" hidden>
+          <a role="menuitem" tabindex="-1" href="#try">Try it</a>
+          <a role="menuitem" tabindex="-1" href="#how">How it works</a>
+          <a role="menuitem" tabindex="-1" href="#attacks-s">Attacks</a>
+          <a role="menuitem" tabindex="-1" href="#who">Who it is for</a>
+          <a role="menuitem" tabindex="-1" href="#proof">Proof</a>
+          <a role="menuitem" tabindex="-1" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">GitHub</a>
+        </div>
+      </div>
     </nav>
   </header>
 
@@ -402,7 +458,7 @@
       <p class="sub">For teams that run AI agents, and providers that sell answers per token. Pepe, our demo agent, pays for each word (token) as it arrives, on Stellar, from an account it cannot overspend.</p>
       <p class="hard"><b>Why it is hard:</b> wallet rules pay only addresses listed in advance, and each payment channel is a new address. <span class="nw">channel-guard</span>, our on-chain rulebook, checks it first.</p>
       <div class="row">
-        <a class="btn primary" href="#try"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Try to break it, live</a>
+        <span class="mag"><a class="btn primary mag-btn" href="#try"><span class="mag-in"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Try to break it, live</span></a></span>
         <a class="btn big" href="#video"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Watch the demo</a>
         <a class="btn big" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">View on GitHub</a>
       </div>
@@ -667,13 +723,13 @@
           <p class="small" style="margin-top:10px" id="try-pre-note">Or build your own case below.</p></div>
         <div class="field"><span class="f" id="l-act">What Pepe does</span>
           <p class="hint" id="h-act">A channel locks money for one provider, paid by vouchers. A direct payment goes to a merchant at once. Approving a provider is the owner's job.</p>
-          <div class="chips" role="group" aria-labelledby="l-act" aria-describedby="h-act">
+          <div class="chips seg" role="group" aria-labelledby="l-act" aria-describedby="h-act">
             <button class="chip" type="button" data-act="open" aria-pressed="true">Open a channel</button>
             <button class="chip" type="button" data-act="transfer" aria-pressed="false">Pay directly</button>
             <button class="chip" type="button" data-act="rewrite" aria-pressed="false">Add a provider by itself</button>
           </div></div>
         <div class="field"><span class="f" id="l-to">Who gets the money</span>
-          <div class="chips" role="group" aria-labelledby="l-to">
+          <div class="chips seg" role="group" aria-labelledby="l-to">
             <button class="chip" type="button" data-to="random" aria-pressed="true">A stranger</button>
             <button class="chip" type="button" data-to="GDMBJK5KH3BKN6Q2VNONMEXHOQ5E3SBY5QXNV7YW237QUF7XIPK3ITNQ" aria-pressed="false">Provider A, approved</button>
             <button class="chip" type="button" data-to="GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK" aria-pressed="false">Merchant, approved (max 0.1 USDC)</button>
@@ -682,7 +738,7 @@
           <input id="try-to" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="G…" aria-describedby="try-err" /></div>
         <div class="field" id="f-key"><span class="f" id="l-key">Who signs the vouchers</span>
           <p class="hint" id="h-key">The owner pinned one key for vouchers. A thief who stole Pepe's key would want to sign with a key of their own.</p>
-          <div class="chips" role="group" aria-labelledby="l-key" aria-describedby="h-key">
+          <div class="chips seg" role="group" aria-labelledby="l-key" aria-describedby="h-key">
             <button class="chip" type="button" data-key="pinned" aria-pressed="true">The key the owner pinned</button>
             <button class="chip" type="button" data-key="thief" aria-pressed="false">A key the thief made</button>
           </div></div>
@@ -875,6 +931,8 @@ cd leash-orbit-mou
 
 <!-- Only animation, so nothing waits for it: the page works before it arrives, or without it. -->
 <script async src="/vendor/motion.js"></script>
+<script defer src="/orbit.js"></script>
+<script defer src="/micro.js"></script>
 <script>
 (() => {
   if (document.documentElement.dataset.mode !== "static") return;
@@ -958,6 +1016,8 @@ cd leash-orbit-mou
     // An answer can take up to a minute: say it is still going, so nobody reloads and loses the hash of a real send.
     const slow = setTimeout(() => { go.querySelector("span").textContent = "Still waiting for testnet…"; say.textContent = preNote.textContent = "Testnet is slow. Keep this page open: the answer comes within a minute."; }, 15000);
     let cooling = false, retry = false;
+    // The outline of the answer while testnet works (web/micro.js). It only shows the wait: the answer never depends on it.
+    const pending = globalThis.leashUi?.wait(out); if (pending) reveal(pending.box);
     try {
       // The header makes the request one that another website cannot send without asking first: the function never says yes.
       const res = real ? await fetch("/api/try?" + q + "&send=real", { method: "POST", headers: { "x-leash-send": "real" } }) : await fetch("/api/try?" + q); const r = await res.json().catch(() => ({}));
@@ -989,11 +1049,11 @@ cd leash-orbit-mou
       // Older answers are muted, so the new verdict is never read next to the last one.
       // An older offer to send for real goes too: only the newest answer can spend.
       out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old")); out.querySelectorAll(".try-offer, .try-next").forEach((o) => o.remove());
-      out.prepend(li); while (out.children.length > 4) out.lastChild.remove();
+      out.prepend(li); pending?.show(li); while (out.children.length > 4) out.lastChild.remove();
       reveal(li);
       if (sent && document.dispatchEvent) document.dispatchEvent(new Event("try-sent"));
     } catch { err.textContent = real ? "Could not reach the try box, so it is not known whether the real send happened. Check public Pepe on stellar.expert." : "Could not reach the try box. Check your connection and try again."; }
-    finally { clearTimeout(slow); say.textContent = ""; busy = false; if (btn && retry && btn.isConnected) btn.disabled = false; if (!cooling) idle(); else { go.removeAttribute("aria-busy"); go.removeAttribute("aria-disabled"); } if (err.textContent) reveal(err); }
+    finally { clearTimeout(slow); pending?.drop(); say.textContent = ""; busy = false; if (btn && retry && btn.isConnected) btn.disabled = false; if (!cooling) idle(); else { go.removeAttribute("aria-busy"); go.removeAttribute("aria-disabled"); } if (err.textContent) reveal(err); }
   };
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1074,19 +1134,14 @@ function toast(text, err) {
 }
 
 /* ---------- theme ---------- */
-function paintThemeBtn() {
-  const dark = document.documentElement.dataset.theme === "dark";
-  $("theme").setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
-  $("theme").innerHTML = `<svg class="i" aria-hidden="true"><use href="#i-${dark ? "sun" : "moon"}"/></svg>`;
-  go($("theme").firstChild, { rotate: [-90, 0], opacity: [0, 1] }, { duration: 0.25, ease: "easeOut" });
+// The switch says which theme is on. web/micro.js moves its knob; without it, the switch works the same, without the stretch.
+function setTheme(dark) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("theme").setAttribute("aria-checked", String(dark));
+  try { localStorage.setItem("leash-theme", dark ? "dark" : "light"); } catch (e) {}
 }
-$("theme").addEventListener("click", () => {
-  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem("leash-theme", next); } catch (e) {}
-  paintThemeBtn();
-});
-paintThemeBtn();
+$("theme").setAttribute("aria-checked", String(document.documentElement.dataset.theme === "dark"));
+$("theme").addEventListener("click", () => { if (!("elastic" in $("theme").dataset)) setTheme(document.documentElement.dataset.theme !== "dark"); });
 
 /* ---------- copy an ID ---------- */
 document.querySelectorAll("button[data-copy]").forEach((b) => b.addEventListener("click", async () => {
@@ -1557,10 +1612,14 @@ if (!STATIC) fetch("/api/attacks").then((r) => { if (!r.ok) throw new Error(); r
 }).catch(() => setStatus($("atk-summary"), `${icon("alert")}<span>Could not load the attacks.</span> <button class="btn" type="button" onclick="location.reload()">Reload</button>`, true));
 
 $("run-all").addEventListener("click", async () => {
-  const b = $("run-all"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
+  const b = $("run-all"), total = attacks.length + controls.length; let answered = 0, stop = false;
+  // web/micro.js draws these as a bar. Escape on the bar stops after the attack that is running.
+  b.addEventListener("run-stop", () => { stop = true; }, { once: true }); b.dispatchEvent(new Event("run-start"));
+  const step = () => b.dispatchEvent(new CustomEvent("run-step", { detail: ++answered / total }));
+  b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
   runningAll = true;
-  for (const [i, a] of attacks.entries()) { setStatus($("atk-summary"), `${i + 1} of ${attacks.length}…`); await runAttack(a); }
-  for (const c of controls) { setStatus($("atk-summary"), "Control payment…"); await runControl(c); }
+  for (const [i, a] of attacks.entries()) { setStatus($("atk-summary"), `${i + 1} of ${attacks.length}…`); await runAttack(a); step(); if (stop) break; }
+  for (const c of stop ? [] : controls) { setStatus($("atk-summary"), "Control payment…"); await runControl(c); step(); }
   runningAll = false;
   const ran = attacks.map((a) => results[a.id]).filter((r) => r && !r.notRun);
   const held = ran.filter((r) => r.blocked).length, through = ran.length - held, notRun = attacks.length - ran.length, all = held === attacks.length;
@@ -1570,7 +1629,7 @@ $("run-all").addEventListener("click", async () => {
   const msg = all ? "All blocked" : through ? "Some got through" : skipped;
   setStatus($("atk-summary"), `${icon(all ? "check" : "alert")}<span>${msg}</span>`, through > 0);
   toast(all ? `All ${attacks.length} attacks blocked on testnet.` : through ? `${through} attack(s) got through.` : `${held} blocked, ${skipped}.`, through > 0);
-  b.disabled = streaming(); b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-play");
+  b.disabled = streaming(); b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-play"); b.dispatchEvent(new Event("run-end"));
 });
 
 

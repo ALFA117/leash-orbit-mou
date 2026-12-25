@@ -104,8 +104,8 @@ test("a font server that never answers cannot blank the page", () => {
   assert.match(page, /<noscript><link href="https:\/\/fonts\.googleapis\.com[^>]*><\/noscript>/, "and still applies without JavaScript");
 });
 
-test("motion.js is only animation: nothing waits for it, and it is looked up when it is needed", () => {
-  for (const m of page.matchAll(/<script\b[^>]*\bsrc=[^>]*>/g)) assert.match(m[0], /<script async /, m[0]);
+test("the scripts in files are only animation: nothing waits for them, and motion.js is looked up when it is needed", () => {
+  for (const m of page.matchAll(/<script\b[^>]*\bsrc=[^>]*>/g)) assert.match(m[0], /src="\/vendor\/motion\.js"/.test(m[0]) ? /<script async / : /<script defer /, m[0]);
   const src = page.match(/const go = \(el, kf, opt\) => .*;/)?.[0];
   assert.ok(src, "the animation helper is in web/index.html");
   const window: { Motion?: { animate: () => string } } = {};

@@ -21,7 +21,7 @@ swap('<meta name="robots" content="index, follow" />', `<meta name="robots" cont
 html = html.replaceAll('content="/og.png"', `content="${SITE}/og.png"`);
 writeFileSync(out + "index.html", html);
 
-for (const f of ["proof.json", "icon.svg", "favicon.ico", "apple-icon.png", "og.png", "manifest.webmanifest"]) cpSync(root + "web/" + f, out + f);
+for (const f of ["proof.json", "orbit.js", "micro.js", "icon.svg", "favicon.ico", "apple-icon.png", "og.png", "manifest.webmanifest"]) cpSync(root + "web/" + f, out + f);
 cpSync(root + "node_modules/motion/dist/motion.js", out + "vendor/motion.js");
 cpSync(root + "node_modules/motion/LICENSE.md", out + "vendor/motion.LICENSE.md"); // MIT: the notice travels with the copy
 for (const f of ["demo.mp4", "demo-poster.jpg", "demo.vtt"]) if (existsSync(root + "docs/" + f)) cpSync(root + "docs/" + f, out + f);

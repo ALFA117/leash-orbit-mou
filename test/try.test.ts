@@ -303,12 +303,16 @@ test("the try box starts on a blocked case and offers the approved merchant", ()
 });
 
 test("the hero's main button and a nav link shown on phones go to the try box", () => {
-  assert.match(page, /<a class="btn primary" href="#try">/);
+  assert.match(page, /<a class="btn primary mag-btn" href="#try">/);
   const nav = page.match(/<a class="([^"]*)" data-static href="#try">/);
   assert.ok(nav, "nav links to #try");
   assert.doesNotMatch(nav[1] ?? "", /\bsec\b/, "the try link is not hidden on phones");
-  // Brand, "Try it", GitHub and the theme button overflow a 360 or 375 px phone, so GitHub hides up to 390 px.
-  assert.match(page, /@media \(max-width: 390px\) \{ \.nav a:not\(\.nav-try\) \{ display: none; \} \}/);
+  // The nav links do not fit on a phone next to the brand and the switch. They hide, and the sections menu holds every one of them.
+  assert.match(page, /@media \(max-width: 480px\) \{ \.nav > a \{ display: none; \} \}/);
+  const menu = page.match(/<div class="omenu-panel"[\s\S]*?<\/div>/)?.[0] ?? "";
+  const links = [...page.matchAll(/<a class="[^"]*" data-static href="([^"]+)"/g)].map((m) => m[1]!);
+  assert.ok(links.length >= 5, "the nav has its links");
+  for (const l of links) assert.ok(menu.includes(`href="${l}"`), `${l} is in the phone menu`);
 });
 
 /** A tiny stand-in for the DOM, enough to run the try box's own script from web/index.html. */

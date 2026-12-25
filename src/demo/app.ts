@@ -191,6 +191,8 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
   /** Static files the page needs. A fixed list, so no path from the request ever reaches the disk. */
   const STATIC: Record<string, [string, string]> = {
     "/vendor/motion.js": ["node_modules/motion/dist/motion.js", "text/javascript; charset=utf-8"],
+    "/orbit.js": ["web/orbit.js", "text/javascript; charset=utf-8"],
+    "/micro.js": ["web/micro.js", "text/javascript; charset=utf-8"],
     "/icon.svg": ["web/icon.svg", "image/svg+xml"],
     "/favicon.ico": ["web/favicon.ico", "image/x-icon"],
     "/apple-icon.png": ["web/apple-icon.png", "image/png"],
