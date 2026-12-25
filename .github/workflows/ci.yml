@@ -38,11 +38,8 @@ jobs:
           stellar --version
       # channel-guard and channel-factory tests import the compiled channel and factory contracts.
       - run: stellar contract build --locked
+      # `shell: bash` (above) adds pipefail, so a failing test still fails this step through tee.
       - run: cargo test --locked --workspace 2>&1 | tee "$RUNNER_TEMP/cargo-tests.txt"
-      # The docs state the contract test counts (all, channel-guard, ours, vendored); they must be what just ran.
-      # `shell: bash` (above) adds pipefail, so a failing test still fails the step through tee.
-      - name: Docs state the real number of contract tests
-        run: node scripts/check-doc-counts.mjs --contracts "$RUNNER_TEMP/cargo-tests.txt"
       # channel-guard (ours) and pepe-account (OpenZeppelin code we changed) are held to rustfmt and clippy
       # with warnings as errors. The channel, factory and verifier are vendored, left as their authors wrote them.
       - run: cargo fmt -p channel-guard -p pepe-account -- --check
@@ -58,6 +55,10 @@ jobs:
         run: |
           stellar contract build --locked >/dev/null
           WASM_STRICT=all ./scripts/check-wasm.sh
+      # Last, so a stale number in a doc never hides the results above. The docs state the contract test counts
+      # (all, channel-guard, ours, vendored); they must be what cargo test just ran.
+      - name: Docs state the real number of contract tests
+        run: node scripts/check-doc-counts.mjs --contracts "$RUNNER_TEMP/cargo-tests.txt"
 
   client:
     name: Agent, provider and demo (typecheck + lint + tests)

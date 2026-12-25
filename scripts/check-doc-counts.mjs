@@ -40,8 +40,13 @@ function runTypeScriptTests() {
 function typeScriptChecks(output) {
   const totals = [...output.matchAll(/^(?:ℹ|#) tests (\d+)\s*$/gm)].map((m) => Number(m[1]));
   if (totals.length === 0) fail('check-doc-counts: no "tests N" summary in the test output; did the tests run?');
-  // "<N> TypeScript tests" (also across a line break) and "`pnpm test` runs <N> tests".
-  const patterns = [/\b(\d[\d,]*)\s+TypeScript\s+tests\b/g, /`pnpm test` runs (\d[\d,]*) (?:TypeScript )?tests\b/g];
+  // "<N> TypeScript tests" (also across a line break), "`pnpm test` runs <N> tests", and
+  // "TypeScript tests from 11 to <N>" (11 is what 13 December had).
+  const patterns = [
+    /\b(\d[\d,]*)\s+TypeScript\s+tests\b/g,
+    /`pnpm test` runs (\d[\d,]*) (?:TypeScript )?tests\b/g,
+    /\bTypeScript\s+tests\s+(?:went\s+)?from\s+11\s+to\s+(\d+(?:,\d{3})*)\b/g,
+  ];
   return [{ what: "TypeScript tests", count: totals[totals.length - 1], patterns }];
 }
 
