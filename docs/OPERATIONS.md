@@ -89,6 +89,14 @@ On testnet (2026-12-23 UTC), with only the owner's file: `pnpm run owner freeze`
 
 **Emergency stop.** "Freeze Pepe" on the demo page, or `pnpm freeze`, sets channel-guard's frozen flag with the owner's key (`set_frozen`, since v5). Pepe can then open no channel and add no money to one (`#4114 Frozen`), but it can still close channels and get its money back. The provider list, the limits and today's spend are not touched, so `pnpm unfreeze` puts everything back as it was, and approving a provider while frozen does not unfreeze Pepe. Before v5 the freeze emptied the provider list. Money already in an open channel stays spendable until it closes, so follow a freeze with `pnpm reclaim`. `pnpm freeze` pays its fee from the owner's fee payer (see above), so fund it once before you need the emergency stop: `pnpm run owner status` shows whether it is funded.
 
+**Agent key stolen?** Run `pnpm rescue`. A freeze alone is not enough: while frozen, the stolen key can still call `close_start` again and again, and each call starts the refund wait again, so your money does not come back. `pnpm rescue` uses only the owner's key. It freezes Pepe, removes the agent's whole rule from Pepe's account (`remove_context_rule`, never `remove_policy`), then closes every open channel, waits and takes the refunds.
+
+1. `pnpm rescue` shows what it would do and sends nothing.
+2. `pnpm rescue --yes` does it and prints each transaction hash. If it stops halfway, run it again: it does only what is left.
+3. It reads the channels from Pepe's book (`pepe-channels.json` in `data/` or `LEASH_DATA_DIR`). A thief may have opened others: look for channel-guard's `channel_approved` events and add their ids, `pnpm rescue <C...> <C...> --yes`.
+
+After this Pepe cannot pay until you install a new agent rule with a new key. The money stays in Pepe's account, under the owner's key. A run on testnet, with a thief playing against it: [evidence/testing/rescue.md](evidence/testing/rescue.md).
+
 **A second provider.** `pnpm approve-provider` creates a second testnet provider and has the **owner's** key add it to channel-guard (the owner's fee payer pays; see above). The demo page then shows a picker: Pepe can pay either one, and one daily budget covers both.
 
 **Provider vanished?** `pnpm reclaim` (or the "Reclaim" button on the demo page) gets Pepe's money back without the provider's help. Pepe starts the close and the provider gets 12 ledgers, about a minute, to cash Pepe's last voucher. Then Pepe takes back the rest. channel-guard allows both calls only on channels it saw Pepe open. A recorded run is on the landing page.
