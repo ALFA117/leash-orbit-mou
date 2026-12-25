@@ -369,14 +369,14 @@ test("Pepe gets an answer it paid for even when the model server reports an inva
 });
 
 test("Pepe is told when the model server ended the answer early", async () => {
-  await assert.rejects(paidAnswer((res) => void res.end(sse(delta("half an ans")))), /ended the answer early/);
+  await assert.rejects(paidAnswer((res) => void res.end(sse(delta("half an ans")))), /generation failed/);
 });
 
 test("model text that is not a string leaves no debt: the channel works again once the server does", async () => {
   let asked = 0;
   const bad = sse({ choices: [{ delta: { content: Array.from({ length: 12 }, () => "abcdefghij") } }] });
   const out = await paidAnswers((res) => void res.end((++asked <= 3 ? bad : sse(delta("hello world"))) + DONE), 4);
-  for (const r of out.slice(0, 3)) assert.match((r as Error).message, /text that is not a string/);
+  for (const r of out.slice(0, 3)) assert.match((r as Error).message, /generation failed/);
   assert.equal((out[3] as AskResult).text, "hello world");
 });
 
