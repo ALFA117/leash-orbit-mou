@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../src/lib/config.ts";
-import { fetchEvidence, verifyClose, type RawEvidence } from "./verify-close-lib.ts";
+import { CHANNEL_GUARD_V6_WASM, checkVoucherLog, fetchEvidence, verifyClose, type PublishedLog, type RawEvidence } from "./verify-close-lib.ts";
 
 const HORIZON = "https://horizon-testnet.stellar.org";
 const RPC = "https://soroban-testnet.stellar.org";
@@ -33,8 +33,8 @@ const json = argv.includes("--json");
 if (json) argv.splice(argv.indexOf("--json"), 1);
 const fixture = flag("--fixture");
 const save = flag("--save-fixture");
-const openArg = flag("--open");
-const hash = argv[0];
+const openArg = flag("--open")?.toLowerCase();
+const hash = argv[0]?.toLowerCase();
 if (!fixture && !/^[0-9a-f]{64}$/.test(hash ?? "")) {
   console.error("usage: pnpm verify-close <close tx hash> [--open <open tx hash>] [--json] [--save-fixture <file>]\n       pnpm verify-close --fixture <file>");
   process.exit(2);
@@ -61,34 +61,30 @@ let ev: RawEvidence;
 if (fixture) {
   ev = JSON.parse(readFileSync(fixture, "utf8")) as RawEvidence;
 } else {
-  const fromProof = openArg ? undefined : openFromProof(hash!);
-  const open = openArg ? { hash: openArg, from: "--open" } : fromProof ? { hash: fromProof, from: "web/proof.json" } : undefined;
-  ev = await fetchEvidence(hash!, {
-    passphrase: String(dep.networkPassphrase),
-    rpcUrl: RPC,
-    horizonUrl: HORIZON,
-    ...(open ? { open } : {}),
-    guardFallback: { address: String(dep.channelGuard), account: String(dep.pepeAccount), ruleId: Number(dep.agentRuleId), from: "deployments/testnet.json" },
-  });
+  try {
+    const fromProof = openArg ? undefined : openFromProof(hash!);
+    const open = openArg ? { hash: openArg, from: "--open" } : fromProof ? { hash: fromProof, from: "web/proof.json" } : undefined;
+    ev = await fetchEvidence(hash!, {
+      passphrase: String(dep.networkPassphrase),
+      rpcUrl: RPC,
+      horizonUrl: HORIZON,
+      ...(open ? { open } : {}),
+      guardFallback: { address: String(dep.channelGuard), account: String(dep.pepeAccount), ruleId: Number(dep.agentRuleId), from: "deployments/testnet.json" },
+    });
+  } catch (e) {
+    console.error(`could not read ${hash} from testnet: ${(e as Error).message}`);
+    process.exit(1);
+  }
   if (save) {
     const note = "A close transaction and what pnpm verify-close read with it from testnet (Horizon and Soroban RPC). Raw XDR, as the network returned it. test/verify-close.test.ts checks it offline.";
     writeFileSync(save, JSON.stringify({ note, fetchedAt: new Date().toISOString(), rpcUrl: RPC, horizonUrl: HORIZON, ...ev }, null, 2) + "\n");
   }
 }
 
-const report = verifyClose(ev, { channelWasm: String(dep.channelWasmHash) });
+const report = verifyClose(ev, { channelWasm: String(dep.channelWasmHash), channelGuard: String(dep.channelGuard), guardWasm: CHANNEL_GUARD_V6_WASM });
 
 // The published voucher log of the v6 run ends with the voucher this close cashed.
-if (existsSync(LOG)) {
-  const log = JSON.parse(readFileSync(LOG, "utf8")) as { closeTx: string; vouchers: { amount: string; tokens: number }[] };
-  if (log.closeTx === ev.close.hash) {
-    const last = log.vouchers.at(-1);
-    const tokens = log.vouchers.reduce((s, v) => s + v.tokens, 0);
-    const ok = last?.amount === String(report.facts.amount);
-    report.checks.push({ ok, what: `the published voucher log's last cumulative amount (${last?.amount}, voucher ${log.vouchers.length} of ${log.vouchers.length}, ${tokens} tokens) is the amount the close cashed` });
-    report.lines.push(`voucher log docs/evidence/v6-run/vouchers.json: ${log.vouchers.length} vouchers, ${tokens} tokens, last amount ${last?.amount}`);
-  }
-}
+if (existsSync(LOG)) checkVoucherLog(report, JSON.parse(readFileSync(LOG, "utf8")) as PublishedLog);
 
 const failed = report.checks.filter((c) => !c.ok);
 if (json) {

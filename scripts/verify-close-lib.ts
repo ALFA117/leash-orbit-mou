@@ -6,7 +6,8 @@
  * total Pepe signed, in token base units) and `sig` is Pepe's ed25519 signature over the commitment
  * bytes. Both are arguments of the transaction, so the last voucher is public. This file:
  * - decodes `amount` and `sig` from the close transaction's envelope;
- * - finds the voucher key on the chain (the channel's own storage, the open call, channel-guard's records);
+ * - finds the voucher key on the chain (the channel's own storage, the open call, channel-guard's records),
+ *   and checks that those records come from the deployed channel-guard and the code it runs;
  * - rebuilds the commitment bytes the channel contract checks (src/lib/channel.ts `commitmentBytes`,
  *   the XDR of `Commitment {amount, channel, domain: "chancmmt", network}` in contracts/channel) and
  *   verifies the signature with the host's strict rules (`verifyVoucher`);
@@ -16,7 +17,7 @@
  * `verifyClose` is pure (no network), so the tests run it on a saved copy of the transactions.
  * `fetchEvidence` reads Horizon and Soroban RPC; it signs nothing and needs no keys.
  */
-import { Account, Address, Contract, Keypair, TransactionBuilder, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Account, Address, Asset, Contract, Keypair, TransactionBuilder, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { channelAddress, commitmentBytes, verifyVoucher } from "../src/lib/channel.ts";
 import { LIST_PRICE } from "../src/lib/protocol.ts";
 
@@ -30,8 +31,8 @@ export interface RawTx {
   envelopeXdr: string;
   /** Base64 TransactionMeta from RPC `getTransaction`. Only inside RPC retention (about 7 days on testnet). */
   resultMetaXdr?: string;
-  /** Horizon's `asset_balance_changes` of the operation (kept for the full history). */
-  balanceChanges?: { from: string; to: string; amount: string }[];
+  /** Horizon's `asset_balance_changes` of the operation (kept for the full history). `asset` is "CODE:ISSUER". */
+  balanceChanges?: { from: string; to: string; amount: string; asset?: string }[];
 }
 
 export interface RawEvidence {
@@ -43,7 +44,7 @@ export interface RawEvidence {
   /** Base64 LedgerEntryData of the channel's contract instance (its storage). */
   channelEntryXdr?: string;
   /** channel-guard's records about this channel, and where the guard's address came from. */
-  guard?: { address: string; addressFrom: string; ruleId?: number; channelInfoXdr?: string; paramsXdr?: string };
+  guard?: { address: string; addressFrom: string; ruleId?: number; channelInfoXdr?: string; paramsXdr?: string; instanceXdr?: string };
   /** Hex of what the channel's own `prepare_commitment(amount)` returned (a read-only simulation). */
   contractCommitmentHex?: string;
 }
@@ -65,6 +66,9 @@ export interface Facts {
   toProvider?: bigint;
   toFunder?: bigint;
   channelWasm?: string;
+  /** The channel-guard whose records were read, and the code it runs. */
+  guard?: string;
+  guardWasm?: string;
 }
 
 export interface Report {
@@ -75,6 +79,12 @@ export interface Report {
   /** Human-readable summary, one line each. */
   lines: string[];
 }
+
+/**
+ * The code of the deployed channel-guard v6 (deployments/testnet.json channelGuard), built from
+ * contracts/channel-guard. interop/sak/result-testnet.v6.json records the same hash; a test keeps them equal.
+ */
+export const CHANNEL_GUARD_V6_WASM = "34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f";
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : undefined);
@@ -184,11 +194,20 @@ export function entryValue(entryXdr: string): { wasm?: string; storage?: Record<
   return { wasm: typeof wasm === "string" ? wasm : undefined, storage };
 }
 
-/** Token transfers out of `from`, from the close's events or else Horizon's balance changes. */
-function transfers(close: RawTx, from: string): { to: string; amount: bigint; source: string }[] {
+/** The token contract of a Horizon asset ("CODE:ISSUER" or "native"): its Stellar Asset Contract address. */
+export function assetContract(asset: string, passphrase: string): string {
+  const [code, issuer] = asset.split(":");
+  return (asset === "native" ? Asset.native() : new Asset(code!, issuer)).contractId(passphrase);
+}
+
+/**
+ * Transfers of `token` out of `from`, from the close's events or else Horizon's balance changes.
+ * With no token known, every transfer out of `from` counts.
+ */
+function transfers(close: RawTx, from: string, token: string | undefined, passphrase: string): { to: string; amount: bigint; source: string }[] {
   if (close.resultMetaXdr) {
     return metaEvents(close.resultMetaXdr)
-      .filter((e) => e.topics[0] === "transfer" && e.topics[1] === from)
+      .filter((e) => e.topics[0] === "transfer" && e.topics[1] === from && (!token || e.contract === token))
       .map((e) => ({
         to: String(e.topics[2]),
         amount: typeof e.data === "bigint" ? e.data : BigInt(String((e.data as Record<string, unknown>)?.amount ?? 0)),
@@ -196,7 +215,7 @@ function transfers(close: RawTx, from: string): { to: string; amount: bigint; so
       }));
   }
   return (close.balanceChanges ?? [])
-    .filter((c) => c.from === from)
+    .filter((c) => c.from === from && (!token || !c.asset || assetContract(c.asset, passphrase) === token))
     .map((c) => ({ to: c.to, amount: parseUsdc(c.amount), source: "Horizon's balance changes" }));
 }
 
@@ -207,6 +226,10 @@ export interface VerifyOptions {
   pricePerToken?: bigint;
   /** The wasm hash payment channels must run (deployments/testnet.json channelWasmHash). */
   channelWasm?: string;
+  /** The deployed channel-guard (deployments/testnet.json channelGuard). */
+  channelGuard?: string;
+  /** The wasm hash the deployed channel-guard must run. */
+  guardWasm?: string;
 }
 
 /** Checks a channel close against everything in `ev`. Pure: no network. */
@@ -241,6 +264,7 @@ export function verifyClose(ev: RawEvidence, opts: VerifyOptions = {}): Report {
 
   // 2. The voucher key, from every place the chain records it. They must agree.
   const keys: { key: string; from: string }[] = [];
+  let pinnedNow: { key: string; ruleId?: number } | undefined;
   let funder: string | undefined;
   let provider: string | undefined;
   let token: string | undefined;
@@ -287,14 +311,30 @@ export function verifyClose(ev: RawEvidence, opts: VerifyOptions = {}): Report {
     }
   } else notes.push("no open transaction given (pass --open <hash>)");
 
-  if (ev.guard) lines.push(`channel-guard ${ev.guard.address} (address from ${ev.guard.addressFrom}${ev.guard.ruleId !== undefined ? `, rule ${ev.guard.ruleId}` : ""})`);
+  if (ev.guard) {
+    const g = ev.guard;
+    facts.guard = g.address;
+    lines.push(`channel-guard ${g.address} (address from ${g.addressFrom}${g.ruleId !== undefined ? `, rule ${g.ruleId}` : ""})`);
+    const deployed = opts.channelGuard !== undefined && g.address === opts.channelGuard;
+    if (opts.channelGuard !== undefined && g.addressFrom !== "deployments/testnet.json") {
+      if (deployed) ok(true, `the open's channel_approved came from the deployed channel-guard ${short(opts.channelGuard)} (deployments/testnet.json)`);
+      else notes.push(`channel_approved came from channel-guard ${short(g.address)}, not the deployed one ${short(opts.channelGuard)}: an older channel-guard`);
+    }
+    if (g.instanceXdr) {
+      const wasm = entryValue(g.instanceXdr).wasm;
+      facts.guardWasm = wasm;
+      lines.push(`  it runs wasm ${wasm}`);
+      if (deployed && opts.guardWasm) ok(wasm === opts.guardWasm, `channel-guard runs the deployed code ${short(opts.guardWasm)} (it runs ${short(wasm)})`);
+    } else notes.push(`channel-guard ${short(g.address)}'s contract instance was not read: the code it runs was not checked`);
+  }
   if (ev.guard?.channelInfoXdr) {
     const info = entryValue(ev.guard.channelInfoXdr).value as Record<string, unknown>;
     keys.push({ key: String(info.commitment_key), from: `channel-guard ${short(ev.guard.address)}'s record of the channel` });
     if (provider) ok(info.provider === provider, "channel-guard recorded the same provider");
     if (ev.guard.paramsXdr) {
       const params = entryValue(ev.guard.paramsXdr).value as Record<string, unknown>;
-      keys.push({ key: String(params.commitment_key), from: `the voucher key channel-guard pins now (rule ${ev.guard.ruleId})` });
+      // The key pinned now can change later (set_commitment_key), so a difference is a note, not a failure.
+      pinnedNow = { key: String(params.commitment_key), ruleId: ev.guard.ruleId };
       if (funder) {
         ok(
           channelAddress(String(params.factory), funder, Buffer.from(String(info.salt), "hex"), p) === channel,
@@ -302,7 +342,8 @@ export function verifyClose(ev: RawEvidence, opts: VerifyOptions = {}): Report {
         );
       }
     }
-  } else if (ev.guard) notes.push(`channel-guard ${short(ev.guard.address)} has no record of this channel (or it was not read)`);
+  } else if (ev.guard) notes.push(`channel-guard ${short(ev.guard.address)} has no record of this channel (or it was not read): the key is checked only against the channel and the open`);
+  else notes.push("channel-guard's records were not read (no channel_approved event in the open, and the funder is not the deployed account): the key is checked only against the channel and the open");
 
   const key = keys[0]?.key;
   if (!ok(key, "a voucher key was found on the chain") || !key) return done();
@@ -310,18 +351,25 @@ export function verifyClose(ev: RawEvidence, opts: VerifyOptions = {}): Report {
   for (const k of keys.slice(1)) ok(k.key === key, `${k.from} is the same key (${k.key.slice(0, 8)}…)`);
   lines.push(`voucher key ${key}`);
   for (const k of keys) lines.push(`  from ${k.from}`);
+  if (pinnedNow) {
+    const what = `the voucher key channel-guard pins now (rule ${pinnedNow.ruleId})`;
+    if (pinnedNow.key === key) {
+      ok(true, `${what} is the same key (${key.slice(0, 8)}…)`);
+      lines.push(`  from ${what}`);
+    } else notes.push(`${what} is ${pinnedNow.key.slice(0, 8)}…, not the key of this channel: the owner has changed the voucher key since (set_commitment_key); the channel keeps the key it was opened with`);
+  }
 
   // 3. The signature, checked over the bytes the channel contract builds.
   const bytes = commitmentBytes(channel, amount, p);
   if (ev.contractCommitmentHex !== undefined) {
     ok(ev.contractCommitmentHex === bytes.toString("hex"), "the channel's own prepare_commitment(amount) returns the same bytes we rebuilt");
-  } else notes.push("the channel's prepare_commitment was not simulated (offline)");
+  } else notes.push("the channel's prepare_commitment(amount) was not simulated (offline, or the simulation failed)");
   ok(verifyVoucher({ channel, amount, sig }, key, p), `the signature is a valid ed25519 signature by the voucher key over Commitment {amount: ${amount}, channel, domain: "chancmmt", network}`);
   lines.push(`commitment bytes (${bytes.length}): ${bytes.toString("hex")}`);
 
   // 4. Who sent it and where the money went.
   if (provider) ok(call.source === provider, `the close was sent by the channel's recipient ${short(provider)}`);
-  const out = transfers(ev.close, channel);
+  const out = transfers(ev.close, channel, token, p);
   if (out.length) {
     const toProvider = out.filter((t) => t.to === provider).reduce((s, t) => s + t.amount, 0n);
     const toFunder = out.filter((t) => t.to === funder).reduce((s, t) => s + t.amount, 0n);
@@ -347,7 +395,7 @@ export interface FetchOptions {
   /** Hash of the open transaction, and where it came from. */
   open?: { hash: string; from: string };
   /** Used when the open's events are not available: the guard, account and rule to read. */
-  guardFallback?: { address: string; account: string; ruleId: number; from: string };
+  guardFallback?: GuardChoice;
   /** An RPC client to reuse. */
   server?: rpc.Server;
 }
@@ -377,7 +425,8 @@ export async function fetchTx(hash: string, o: FetchOptions): Promise<RawTx> {
   const op = obj(arr(obj(ops?._embedded)?.records)[0]);
   const changes = arr(op?.asset_balance_changes).map((c) => {
     const x = obj(c)!;
-    return { from: String(x.from), to: String(x.to), amount: String(x.amount) };
+    const asset = x.asset_type === "native" ? "native" : x.asset_code ? `${String(x.asset_code)}:${String(x.asset_issuer)}` : undefined;
+    return { from: String(x.from), to: String(x.to), amount: String(x.amount), ...(asset ? { asset } : {}) };
   });
   return {
     hash,
@@ -400,6 +449,27 @@ async function readEntry(server: rpc.Server, key: xdr.LedgerKey): Promise<string
   return r.entries[0]?.val.toXDR("base64");
 }
 
+export interface GuardChoice {
+  address: string;
+  account: string;
+  ruleId: number;
+  from: string;
+}
+
+/**
+ * Which channel-guard records to read for a channel. First choice: the contract that emitted
+ * `channel_approved` for this channel in the open (topics: name, account, rule). After RPC retention the
+ * open's events are gone, so the fallback (the deployed guard and account) is used, but only when the
+ * channel's funder is that account. Pure.
+ */
+export function pickGuard(openMetaXdr: string | undefined, channel: string, funder: string | undefined, fallback?: GuardChoice): GuardChoice | undefined {
+  const approved = openMetaXdr
+    ? metaEvents(openMetaXdr).find((e) => e.topics[0] === "channel_approved" && (e.data as Record<string, unknown>)?.channel === channel)
+    : undefined;
+  if (approved) return { address: approved.contract, account: String(approved.topics[1]), ruleId: Number(approved.topics[2]), from: "the open's channel_approved event" };
+  return fallback && funder !== undefined && fallback.account === funder ? fallback : undefined;
+}
+
 /** Reads everything `verifyClose` checks from Horizon and Soroban RPC. Read-only. */
 export async function fetchEvidence(closeHash: string, o: FetchOptions): Promise<RawEvidence> {
   const server = o.server ?? new rpc.Server(o.rpcUrl);
@@ -411,16 +481,8 @@ export async function fetchEvidence(closeHash: string, o: FetchOptions): Promise
   ev.channelEntryXdr = await readEntry(server, dataKey(channel, xdr.ScVal.scvLedgerKeyContractInstance()));
   if (o.open) ev.open = { ...(await fetchTx(o.open.hash, o)), hashFrom: o.open.from };
 
-  // channel-guard: the contract that emitted channel_approved in the open (topics: account, rule), else the fallback.
-  const approved = ev.open?.resultMetaXdr
-    ? metaEvents(ev.open.resultMetaXdr).find((e) => e.topics[0] === "channel_approved" && (e.data as Record<string, unknown>)?.channel === channel)
-    : undefined;
   const funder = ev.channelEntryXdr ? (entryValue(ev.channelEntryXdr).storage?.From as string | undefined) : undefined;
-  const g = approved
-    ? { address: approved.contract, account: String(approved.topics[1]), ruleId: Number(approved.topics[2]), from: "the open's channel_approved event" }
-    : o.guardFallback && o.guardFallback.account === funder
-      ? o.guardFallback
-      : undefined;
+  const g = pickGuard(ev.open?.resultMetaXdr, channel, funder, o.guardFallback);
   if (g) {
     ev.guard = {
       address: g.address,
@@ -431,6 +493,7 @@ export async function fetchEvidence(closeHash: string, o: FetchOptions): Promise
         dataKey(g.address, xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Channel"), new Address(g.account).toScVal(), new Address(channel).toScVal()])),
       ),
       paramsXdr: await readEntry(server, dataKey(g.address, xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Params"), new Address(g.account).toScVal(), xdr.ScVal.scvU32(g.ruleId)]))),
+      instanceXdr: await readEntry(server, dataKey(g.address, xdr.ScVal.scvLedgerKeyContractInstance())),
     };
   }
 
@@ -487,4 +550,26 @@ export function parseAskStreams(streams: string[]): VoucherLog {
     }
   });
   return log;
+}
+
+/** The published voucher log (docs/evidence/v6-run/vouchers.json), as far as the close check needs it. */
+export interface PublishedLog {
+  closeTx: string;
+  vouchers: { amount: string; tokens: number }[];
+}
+
+/**
+ * Adds one check to `report` when `log` belongs to its close: the log's last cumulative amount is the
+ * amount the close cashed. Returns whether the log belongs to this close.
+ */
+export function checkVoucherLog(report: Report, log: PublishedLog, path = "docs/evidence/v6-run/vouchers.json"): boolean {
+  if (log.closeTx !== report.facts.closeHash) return false;
+  const last = log.vouchers.at(-1);
+  const tokens = log.vouchers.reduce((s, v) => s + v.tokens, 0);
+  report.checks.push({
+    ok: last !== undefined && last.amount === String(report.facts.amount),
+    what: `the published voucher log's last cumulative amount (${last?.amount}, voucher ${log.vouchers.length} of ${log.vouchers.length}, ${tokens} tokens) is the amount the close cashed`,
+  });
+  report.lines.push(`voucher log ${path}: ${log.vouchers.length} vouchers, ${tokens} tokens, last amount ${last?.amount}`);
+  return true;
 }
