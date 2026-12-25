@@ -13,7 +13,7 @@
     "lint": "biome lint --error-on-warnings",
     "test": "node --import tsx --test test/*.test.ts",
     "test:contracts": "stellar contract build --locked && cargo test --locked --workspace",
-    "check": "pnpm typecheck && pnpm test",
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
     "provider": "tsx src/provider/server.ts",
     "agent": "tsx src/agent/cli.ts",
     "gateway": "tsx src/gateway/cli.ts",
