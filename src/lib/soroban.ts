@@ -95,6 +95,9 @@ function inTurn<T>(account: string, job: () => Promise<T>): Promise<T> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** What an RPC says when it had no room to simulate. It is not an answer about the call. */
+const RPC_BUSY = /queue (is )?full/i;
+
 /** How many ledgers past the latest one a signed authorization entry stays valid. */
 export const SIGNED_VALID_LEDGERS = 60;
 /**
@@ -154,17 +157,42 @@ export class Soroban {
       .build();
   }
 
+  /**
+   * Simulates `tx`. A public RPC with too many simulations waiting refuses new ones for a moment
+   * ("preflight queue full; retry later"). Nothing is sent by a simulation, so it is tried again.
+   */
+  private async simulate(tx: Transaction): Promise<rpc.Api.SimulateTransactionResponse> {
+    // A dry run answers someone who waits (the try box), and its signatures expire soon.
+    const retries = this.dryRun ? 1 : 3;
+    for (let n = 0; ; n++) {
+      let sim: rpc.Api.SimulateTransactionResponse | undefined;
+      let failed: unknown;
+      try {
+        sim = await this.server.simulateTransaction(tx);
+        if (!rpc.Api.isSimulationError(sim) || !RPC_BUSY.test(sim.error)) return sim;
+      } catch (e) {
+        if (!RPC_BUSY.test(String((e as { message?: unknown } | null)?.message))) throw e;
+        failed = e;
+      }
+      if (n >= retries) {
+        if (sim) return sim;
+        throw failed;
+      }
+      await sleep(this.pollMs * 2 ** n);
+    }
+  }
+
   /** Read-only call. */
   async read(contract: string, method: string, ...args: xdr.ScVal[]): Promise<unknown> {
     const tx = await this.build(new Contract(contract).call(method, ...args));
-    const sim = await this.server.simulateTransaction(tx);
+    const sim = await this.simulate(tx);
     if (rpc.Api.isSimulationError(sim)) throw new SorobanError(sim.error);
     return sim.result ? scValToNative(sim.result.retval) : undefined;
   }
 
   /** The calls that `contract.method(args)` needs signed, without sending anything. */
   async authTree(contract: string, method: string, args: xdr.ScVal[]): Promise<xdr.SorobanAuthorizedInvocation> {
-    const sim = await this.server.simulateTransaction(await this.build(new Contract(contract).call(method, ...args)));
+    const sim = await this.simulate(await this.build(new Contract(contract).call(method, ...args)));
     if (rpc.Api.isSimulationError(sim)) throw new SorobanError(sim.error);
     const entry = sim.result?.auth?.[0];
     if (!entry) throw new Error(`${method} needs no authorization`);
@@ -203,7 +231,7 @@ export class Soroban {
     tamper: (entry: xdr.SorobanAuthorizationEntry) => void,
   ): Promise<TxResult> {
     let tx = await this.build(new Contract(contract).call(method, ...args));
-    const sim = await this.server.simulateTransaction(tx);
+    const sim = await this.simulate(tx);
     if (rpc.Api.isSimulationError(sim)) throw new SorobanError(sim.error, undefined, contractErrors(sim.events), errorNotes(sim.events));
 
     const entries = sim.result?.auth ?? [];
@@ -227,7 +255,7 @@ export class Soroban {
     );
 
     tx = await this.build(Operation.invokeContractFunction({ contract, function: method, args, auth: signed }));
-    const sim2 = await this.server.simulateTransaction(tx);
+    const sim2 = await this.simulate(tx);
     if (rpc.Api.isSimulationError(sim2)) throw new SorobanError(sim2.error, undefined, contractErrors(sim2.events), errorNotes(sim2.events));
     if (this.dryRun) return { hash: "", ledger: 0, returnValue: sim2.result ? scValToNative(sim2.result.retval) : undefined };
     const prepared = rpc.assembleTransaction(tx, sim2).build();

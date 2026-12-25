@@ -120,3 +120,30 @@ test("rpcTimeoutMs: an RPC that accepts the request and never answers does not h
     silent.close();
   }
 });
+
+const sb = (server: rpc.Server) => new Soroban(dep, Keypair.random(), false, { server, pollMs: 5 });
+
+test("an RPC with no room to simulate is asked again; a contract's refusal is not", async () => {
+  const busy = { error: "preflight queue full; retry later", events: [], latestLedger: 1, id: "1", _parsed: true };
+  for (const says of [() => busy, () => { throw new Error("preflight queue full; retry later"); }]) {
+    const f = fakeRpc({});
+    const real = f.server.simulateTransaction.bind(f.server);
+    let asked = 0;
+    f.server.simulateTransaction = (async (tx: Transaction) => (++asked <= 2 ? says() : real(tx))) as typeof f.server.simulateTransaction;
+    assert.equal((await sb(f.server).invoke(CONTRACT, "refund", [])).hash.length, 64);
+    assert.equal(asked, 4, "two refusals, then the two simulations of an invoke");
+    assert.equal(f.sent.length, 1);
+
+    // It gives up in the end, with the RPC's own words.
+    f.server.simulateTransaction = (async () => says()) as typeof f.server.simulateTransaction;
+    await assert.rejects(sb(f.server).read(CONTRACT, "balance"), /preflight queue full/);
+  }
+  const f = fakeRpc({});
+  let asked = 0;
+  f.server.simulateTransaction = (async () => {
+    asked++;
+    return { ...busy, error: "HostError: Error(Contract, #4105)" };
+  }) as unknown as typeof f.server.simulateTransaction;
+  await assert.rejects(sb(f.server).read(CONTRACT, "balance"), /4105/);
+  assert.equal(asked, 1);
+});
