@@ -4,7 +4,7 @@
  * agent trying and channel-guard refusing it. The daily budget stays one number for
  * all providers together.
  *
- * With no address, it creates a second testnet provider (`lom-provider-2`, funded by
+ * With no address, it creates a second testnet provider (`lom-provider-2`, or `$LEASH_ID_PREFIX-provider-2`, funded by
  * friendbot, with a USDC trustline), saves its secret in .env.testnet.provider and its address
  * in deployments/testnet.json as `provider2`. An identity that already exists is reused, and
  * funded or given its trustline only if Horizon testnet shows it has none.
@@ -17,6 +17,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, secretsFile } from "../lib/config.ts";
+import { verboseStack } from "../lib/cli.ts";
 import { explain } from "../lib/explain.ts";
 import { approveProvider, feePayerProblem, loadOwner, type OwnerActors } from "./owner.ts";
 
@@ -92,7 +93,8 @@ async function ensureTrustline(name: string, address: string): Promise<void> {
 }
 
 async function secondProvider(): Promise<string> {
-  const name = "lom-provider-2";
+  // deploy-testnet.sh passes LEASH_ID_PREFIX (default lom), so two deployments on one machine keep apart.
+  const name = `${process.env.LEASH_ID_PREFIX || "lom"}-provider-2`;
   let provider: string;
   try {
     provider = stellar("keys", "address", name);
@@ -132,5 +134,6 @@ try {
 } catch (e) {
   const { by, detail } = explain(e, o?.dep.channelGuard ?? "");
   console.error(`approve-provider: ${by === "client" ? detail : `${by}: ${detail}`}`);
+  verboseStack(e);
   process.exit(1);
 }

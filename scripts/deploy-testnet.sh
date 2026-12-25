@@ -8,6 +8,8 @@
 # (`stellar contract build --locked`, needs Rust with wasm32v1-none) and deploys what it built.
 # Identities are reused if they exist; any whose testnet account does not exist yet is funded by
 # friendbot. Contracts and signer keys are new every run. Each transaction is printed with its link.
+# Identities are named lom-deployer, lom-provider and so on; LEASH_ID_PREFIX=audit names them audit-deployer, ...
+# The Stellar CLI keeps them in its config folder ($XDG_CONFIG_HOME/stellar when XDG_CONFIG_HOME is set).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -d "$HOME/.cargo/bin" ] && PATH="$HOME/.cargo/bin:$PATH"
@@ -95,7 +97,7 @@ USDC=$(stellar contract id asset --asset "$USDC_ASSET" --network $NET)
 DAILY_LIMIT=${DAILY_LIMIT:-50000000}     # 5 USDC (7 decimals)
 MAX_WAIT=${MAX_WAIT:-120}                # ledgers (~10 min)
 # Direct payments (channel-guard v6): addresses the agent may pay with a plain token transfer, comma-separated,
-# and the largest single payment. Unset or empty: a new lom-merchant identity (friendbot, USDC trustline) is the
+# and the largest single payment. Unset or empty: a new lom-merchant identity (friendbot, USDC trustline; the prefix follows LEASH_ID_PREFIX) is the
 # one approved merchant, with MAX_PAYMENT 1000000 (0.1 USDC), so a fresh deploy runs all 11 attacks and the control
 # payment. MERCHANTS=none (any case), or MAX_PAYMENT=0 with MERCHANTS unset, turns direct payments off. An explicit
 # list wins: each G account must exist on testnet with a USDC trustline, or the script stops before deploying.
@@ -105,6 +107,11 @@ read -r NEW_MERCHANT MAX_PAYMENT MERCHANTS < <(MERCHANTS="${MERCHANTS:-}" MAX_PA
 [ "$NEW_MERCHANT" != FAIL ] || { echo "Fix MERCHANTS / MAX_PAYMENT / DAILY_LIMIT and run it again: nothing was deployed." >&2; exit 1; }
 [ "$MERCHANTS" != - ] || MERCHANTS=""
 FUND_USDC=${FUND_USDC:-100000000}        # 10 USDC into Pepe's smart account
+# Local Stellar identity names: $ID-deployer, $ID-provider and so on. LEASH_ID_PREFIX (default lom) lets two
+# deployments share one Stellar config without reusing each other's keys. approve-provider.ts reads it too.
+ID=${LEASH_ID_PREFIX:-lom}
+[[ "$ID" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || { echo "LEASH_ID_PREFIX must be lowercase letters, digits, - or _ (at most 32), not '$ID'. Nothing was deployed." >&2; exit 1; }
+export LEASH_ID_PREFIX=$ID
 
 # A failed step says which one, and shows the CLI's own error instead of hiding it.
 trap 'echo "deploy stopped at line $LINENO: $BASH_COMMAND" >&2; echo "Fix the error above and run it again: nothing was written to .env.testnet yet." >&2' ERR
@@ -208,22 +215,22 @@ fi
 
 say "Identities (testnet, funded by friendbot)"
 # The submitter pays Pepe's fees and lives on Pepe's machine, so it is not the factory's admin.
-DEPLOYER=$(identity lom-deployer); SUBMITTER=$(identity lom-submitter); PROVIDER=$(identity lom-provider); FUNDER=$(identity lom-funder)
+DEPLOYER=$(identity $ID-deployer); SUBMITTER=$(identity $ID-submitter); PROVIDER=$(identity $ID-provider); FUNDER=$(identity $ID-funder)
 # The owner's own fee payer: owner commands (pnpm run owner, freeze, approve-provider) never read Pepe's files.
-OWNER_FEES=$(identity lom-owner-fees)
+OWNER_FEES=$(identity $ID-owner-fees)
 echo "deployer $DEPLOYER"; echo "submitter $SUBMITTER"; echo "provider $PROVIDER"; echo "funder   $FUNDER"; echo "owner fees $OWNER_FEES"
 # The merchant Pepe may pay directly (attack 7, attack 8 and the control payment need one).
-TRUSTERS="lom-provider lom-funder"
+TRUSTERS="$ID-provider $ID-funder"
 if [ "$NEW_MERCHANT" = yes ]; then
-  MERCHANTS=$(identity lom-merchant)
-  TRUSTERS="$TRUSTERS lom-merchant"
+  MERCHANTS=$(identity $ID-merchant)
+  TRUSTERS="$TRUSTERS $ID-merchant"
 fi
 MERCHANTS_JSON=$(node -e 'const l=(process.argv[1]||"").split(",").map(s=>s.trim()).filter(Boolean);console.log(JSON.stringify(l))' "$MERCHANTS")
 echo "merchants $MERCHANTS_JSON (max_payment $MAX_PAYMENT base units)"
 
 say "USDC: trustlines and testnet DEX swap XLM -> USDC for the funder"
 for k in $TRUSTERS; do trustline "$k"; done
-send "swap 300 testnet XLM for USDC on the testnet DEX" stellar tx new path-payment-strict-send --source lom-funder --send-asset native \
+send "swap 300 testnet XLM for USDC on the testnet DEX" stellar tx new path-payment-strict-send --source $ID-funder --send-asset native \
   --send-amount 3000000000 --destination "$FUNDER" --dest-asset "$USDC_ASSET" --dest-min 1 \
   --network $NET >/dev/null
 # Horizon can trail the ledger by a few seconds after the swap: read again before deciding it is short.
@@ -234,7 +241,7 @@ for i in 1 2 3 4 5; do
 done
 echo "funder USDC balance: $FUNDER_USDC (base units, 7 decimals)"
 [ "$FUNDER_USDC" -ge "$FUND_USDC" ] || {
-  echo "The testnet DEX left lom-funder with less USDC than Pepe's account needs ($FUND_USDC). Run this script again later, or set a smaller FUND_USDC." >&2
+  echo "The testnet DEX left $ID-funder with less USDC than Pepe's account needs ($FUND_USDC). Run this script again later, or set a smaller FUND_USDC." >&2
   exit 1
 }
 
@@ -260,18 +267,18 @@ code_args() { if [ "$BUILD" = yes ]; then CODE=(--wasm "$W/$1.wasm"); else CODE=
 
 say "Channel wasm, then deploy factory, verifier, channel-guard"
 if [ "$BUILD" = yes ]; then
-  CHANNEL_HASH=$(send "upload channel wasm" stellar contract upload --wasm $W/channel.wasm --source lom-deployer --network $NET)
+  CHANNEL_HASH=$(send "upload channel wasm" stellar contract upload --wasm $W/channel.wasm --source $ID-deployer --network $NET)
 else
   CHANNEL_HASH=$(pinned_hash channel)
   echo "channel wasm already on testnet: nothing to upload"
 fi
 code_args channel_factory
-FACTORY=$(send "deploy channel factory" stellar contract deploy "${CODE[@]}" --source lom-deployer --network $NET -- \
+FACTORY=$(send "deploy channel factory" stellar contract deploy "${CODE[@]}" --source $ID-deployer --network $NET -- \
   --admin "$DEPLOYER" --wasm_hash "$CHANNEL_HASH")
 code_args ed25519_verifier
-VERIFIER=$(send "deploy ed25519 verifier" stellar contract deploy "${CODE[@]}" --source lom-deployer --network $NET)
+VERIFIER=$(send "deploy ed25519 verifier" stellar contract deploy "${CODE[@]}" --source $ID-deployer --network $NET)
 code_args channel_guard
-GUARD=$(send "deploy channel-guard" stellar contract deploy "${CODE[@]}" --source lom-deployer --network $NET)
+GUARD=$(send "deploy channel-guard" stellar contract deploy "${CODE[@]}" --source $ID-deployer --network $NET)
 echo "channel wasm $CHANNEL_HASH"; echo "factory $FACTORY"; echo "verifier $VERIFIER"; echo "guard $GUARD"
 
 say "Owner and agent ed25519 keys (External signers)"
@@ -281,7 +288,7 @@ read -r VOUCHER_SK VOUCHER_PK _ _ < <(node scripts/gen-keys.mjs)
 
 say "Deploy Pepe's smart account, born with the owner rule and the leashed agent rule"
 code_args pepe_account
-ACCOUNT=$(send "deploy Pepe's smart account" stellar contract deploy "${CODE[@]}" --source lom-deployer --network $NET -- \
+ACCOUNT=$(send "deploy Pepe's smart account" stellar contract deploy "${CODE[@]}" --source $ID-deployer --network $NET -- \
   --owners "[{\"External\":[\"$VERIFIER\",\"$OWNER_PK\"]}]" \
   --agent "{\"External\":[\"$VERIFIER\",\"$AGENT_PK\"]}" \
   --guard "$GUARD" \
@@ -289,18 +296,18 @@ ACCOUNT=$(send "deploy Pepe's smart account" stellar contract deploy "${CODE[@]}
 echo "account $ACCOUNT"
 
 say "Fund the smart account with USDC"
-send "fund Pepe's smart account with USDC" stellar contract invoke --id "$USDC" --source lom-funder --network $NET -- transfer \
+send "fund Pepe's smart account with USDC" stellar contract invoke --id "$USDC" --source $ID-funder --network $NET -- transfer \
   --from "$FUNDER" --to "$ACCOUNT" --amount "$FUND_USDC" >/dev/null
 echo -n "account USDC balance: "
-stellar contract invoke --id "$USDC" --source lom-funder --network $NET --send=no -- balance --id "$ACCOUNT"
+stellar contract invoke --id "$USDC" --source $ID-funder --network $NET --send=no -- balance --id "$ACCOUNT"
 
 say "Keep the contracts and their code on the ledger for 60 days (testnet gives new entries about 7)"
 # An entry past its TTL is archived and every call that needs it fails; pnpm verify-live fails under 10 days.
 # Not fatal: the deployment works without it for about a week, and the command to run later is printed.
 TTL_LEDGERS=1036800 # 60 days at 5 s a ledger
 for c in "$FACTORY" "$VERIFIER" "$GUARD" "$ACCOUNT"; do
-  send "extend contract ${c:0:8}…" stellar contract extend --id "$c" --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
-    echo "  not extended; later run  stellar contract extend --id $c --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
+  send "extend contract ${c:0:8}…" stellar contract extend --id "$c" --ledgers-to-extend $TTL_LEDGERS --source $ID-deployer --network $NET >/dev/null ||
+    echo "  not extended; later run  stellar contract extend --id $c --ledgers-to-extend $TTL_LEDGERS --source $ID-deployer --network testnet" >&2
 done
 # Code entries are shared by every deployment: one with more than 30 days left is not extended again.
 KEEP_LEDGERS=518400 # 30 days
@@ -317,8 +324,8 @@ for w in $WASM_NAMES; do
       fi
       ;;
   esac
-  send "extend $w.wasm code" stellar contract extend "${CODE[@]}" --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network $NET >/dev/null ||
-    echo "  not extended; later run  stellar contract extend ${CODE[*]} --ledgers-to-extend $TTL_LEDGERS --source lom-deployer --network testnet" >&2
+  send "extend $w.wasm code" stellar contract extend "${CODE[@]}" --ledgers-to-extend $TTL_LEDGERS --source $ID-deployer --network $NET >/dev/null ||
+    echo "  not extended; later run  stellar contract extend ${CODE[*]} --ledgers-to-extend $TTL_LEDGERS --source $ID-deployer --network testnet" >&2
 done
 
 mkdir -p deployments
@@ -349,7 +356,7 @@ umask 077
 cat > .env.testnet <<EOF
 # Pepe's machine: its leashed key, and an account that pays its fees. Never commit.
 AGENT_SECRET_HEX=$AGENT_SK
-SUBMITTER_SECRET=$(stellar keys show lom-submitter)
+SUBMITTER_SECRET=$(stellar keys show $ID-submitter)
 EOF
 cat > .env.testnet.vouchers <<EOF
 # The key that signs Pepe's vouchers. channel-guard only accepts channels for it. Never commit.
@@ -358,12 +365,12 @@ EOF
 cat > .env.testnet.owner <<EOF
 # The human owner. Pepe never reads this file. Never commit.
 OWNER_SECRET_HEX=$OWNER_SK
-# A funded account that pays the fees of the owner's commands (lom-owner-fees), so they need nothing from Pepe's files.
-FEE_PAYER_SECRET=$(stellar keys show lom-owner-fees)
+# A funded account that pays the fees of the owner's commands ($ID-owner-fees), so they need nothing from Pepe's files.
+FEE_PAYER_SECRET=$(stellar keys show $ID-owner-fees)
 EOF
 cat > .env.testnet.provider <<EOF
 # The provider. Never commit.
-PROVIDER_SECRET=$(stellar keys show lom-provider)
+PROVIDER_SECRET=$(stellar keys show $ID-provider)
 EOF
 # Channels and vouchers saved for an earlier deployment belong to other accounts now: move them aside.
 STAMP=$(date +%Y%m%d-%H%M%S)
