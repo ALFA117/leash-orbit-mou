@@ -13,7 +13,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { Keypair, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Keypair, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import type { PaymentRequirements } from "@x402/core/types";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { COMMITTED_RESULT_FILE, NETWORK, PASSPHRASE, RPC_URL, USDC_SAC } from "../src/config.ts";

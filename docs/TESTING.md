@@ -114,7 +114,7 @@ The ones that mattered most. The rest are in the seven pages.
 
 - **A stolen agent key can delay refunds.** Each `close_start` starts the refund wait again, also while Pepe is frozen, and channels opened on different days add up. No money is lost. It ends when the owner runs `pnpm rescue`, which removes the agent's rule and takes the money back ([testnet run against a thief](evidence/testing/rescue.md)), or when the provider closes the channel. A fix needs new contract code ([SECURITY.md](../SECURITY.md#known-limits-not-vulnerabilities-on-their-own)).
 - **A signed payment that never runs still uses budget.** The other known v6 gap ([Honest notes](../README.md#honest-notes)).
-- **Pepe learns the price after it opens the channel.** If the price is too high it pays nothing, but the deposit waits for `pnpm reclaim`.
+- **A provider that hides its price is found out only after the channel is open.** Ours announce it first (`test/announce.test.ts`). If the price is too high Pepe pays nothing, but the deposit waits for `pnpm reclaim`.
 - **Many channels closed at once** can be more than a provider cashes in time: one fee account cashes about one channel per ledger.
 - **A dishonest approved provider can invent up to 32 unpaid tokens per channel** (0.0032 USDC at the list price), because after a crash Pepe cannot know what it received last. Asked for more, Pepe leaves that channel, at most once a day for each provider. The next channel has the same limit, inside the daily budget.
 - **Two Pepe processes that top up at the same moment** both land. The money stays in Pepe's channel.
