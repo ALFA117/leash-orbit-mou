@@ -3,7 +3,7 @@
  * transaction on Horizon before it reports it:
  *
  *   ./scripts/run.sh                       # once, in a clone of its own: deploys a fresh copy
- *   pnpm exec tsx scripts/use-cases.ts     # then this (about 15 minutes, a few hundredths of XLM per step)
+ *   pnpm exec tsx scripts/use-cases.ts     # then this (about 8 minutes)
  *
  *   --only 2,3,6        only these cases (they run in the script's order; a case that needs an open channel opens one)
  *   --port 9061         the provider's port; the gateway uses the next one, the demo the one after
@@ -192,7 +192,10 @@ interface Case {
   run(c: Ctx): Promise<string>;
 }
 
-/** Small amounts, so a whole run fits the 5 USDC daily budget many times. 0.025 USDC pays 250 tokens. */
+/** What a whole run needs of the daily budget, with some room. */
+const NEEDS = 18_000_000n;
+
+/** Small amounts: a whole run uses about 1.7 USDC of the 5 USDC daily budget. 0.025 USDC pays 250 tokens. */
 const AGENT: Env = { DEPOSIT_USDC: "0.025", MAX_TOKENS: "100" };
 const LONG = "Explain in about 150 words what a payment channel is.";
 
@@ -230,12 +233,35 @@ async function mustRefuse(c: Ctx, what: string, code: number, attempt: () => Pro
   c.refused(`${what}: ${by}`);
 }
 
+/** Why a case failed: a refusal by its name, anything else by its message. */
+function failure(e: unknown, guard: string): string {
+  const x = explain(e, guard);
+  return x.by === "client" ? x.detail : `refused by ${x.by}`;
+}
+
 /** The agent command must exit 1 with this code. */
 async function agentRefused(c: Ctx, what: string, code: number, env?: Env): Promise<void> {
   const r = await agent(c, LONG, env);
   const by = refusalIn(r.out);
   check(r.code === 1 && by?.includes(`#${code}`), `${what}: expected exit 1 with #${code}, got exit ${r.code}: ${r.out.trim().split("\n").slice(-2).join(" ")}`);
   c.refused(`${what}: ${by}`);
+}
+
+/** Changes a setting, runs `body`, and always puts the setting back. If both fail, the first failure is the one reported. */
+async function during(set: () => Promise<unknown>, body: () => Promise<unknown>, back: () => Promise<unknown>): Promise<void> {
+  let first: unknown;
+  try {
+    await set();
+    await body();
+  } catch (e) {
+    first = e;
+  }
+  try {
+    await back();
+  } catch (e) {
+    throw first ?? e;
+  }
+  if (first !== undefined) throw first;
 }
 
 const status = (c: Ctx) => readStatus(c.owner);
@@ -430,12 +456,11 @@ export const CASES: Case[] = [
       const next = c.a.dep.provider;
       const cap = usdc(BigInt(c.a.dep.maxPayment ?? 0));
       await mustRefuse(c, "before approval", 4116, () => pay(c, next, 100_000n));
-      try {
-        await ownerTx(c, "the owner approves the merchant", "merchants", `${first},${next}`, cap);
-        c.tx("Pepe pays the new merchant 0.01 USDC", (await pay(c, next, 100_000n)).hash);
-      } finally {
-        await ownerTx(c, "the owner removes the merchant", "merchants", first, cap);
-      }
+      await during(
+        () => ownerTx(c, "the owner approves the merchant", "merchants", `${first},${next}`, cap),
+        async () => c.tx("Pepe pays the new merchant 0.01 USDC", (await pay(c, next, 100_000n)).hash),
+        () => ownerTx(c, "the owner removes the merchant", "merchants", first, cap),
+      );
       await mustRefuse(c, "after removal", 4116, () => pay(c, next, 100_000n));
       return `${next} could be paid only while it was on the list`;
     },
@@ -448,12 +473,11 @@ export const CASES: Case[] = [
       const next = Keypair.random().publicKey();
       const open = () => openChannel(simulateOnly(c.a.sb), c.a.agent, { provider: next, amount: 100_000n, refundWaitingPeriod: 12, commitment: c.a.commitment });
       await mustRefuse(c, "before approval", 4104, open);
-      try {
-        await ownerTx(c, "the owner approves the provider", "approve", next);
-        await open();
-      } finally {
-        await ownerTx(c, "the owner removes the provider", "remove", next);
-      }
+      await during(
+        () => ownerTx(c, "the owner approves the provider", "approve", next),
+        open,
+        () => ownerTx(c, "the owner removes the provider", "remove", next),
+      );
       await mustRefuse(c, "after removal", 4104, open);
       return `an open to ${next} was accepted (simulated, not sent) only while it was approved`;
     },
@@ -465,17 +489,20 @@ export const CASES: Case[] = [
     async run(c) {
       await c.provider();
       await noChannel(c);
-      const frz = await run("pnpm", ["-s", "freeze"]);
-      check(frz.code === 0 && hashesIn(frz.out)[0], `pnpm freeze exited ${frz.code}: ${frz.out}`);
-      c.tx("the owner freezes Pepe", hashesIn(frz.out)[0]!);
-      try {
-        await agentRefused(c, "pnpm agent while frozen", 4114);
-        await mustRefuse(c, "a direct payment while frozen", 4114, () => pay(c, merchantOf(c), 100_000n));
-      } finally {
-        const un = await run("pnpm", ["-s", "unfreeze"]);
-        check(un.code === 0 && hashesIn(un.out)[0], `pnpm unfreeze exited ${un.code}: ${un.out}`);
-        c.tx("the owner unfreezes Pepe", hashesIn(un.out)[0]!);
-      }
+      const flip = async (cmd: "freeze" | "unfreeze") => {
+        const r = await run("pnpm", ["-s", cmd]);
+        const [hash] = hashesIn(r.out);
+        check(r.code === 0 && hash, `pnpm ${cmd} exited ${r.code}: ${r.out}`);
+        c.tx(`the owner ${cmd}s Pepe`, hash);
+      };
+      await during(
+        () => flip("freeze"),
+        async () => {
+          await agentRefused(c, "pnpm agent while frozen", 4114);
+          await mustRefuse(c, "a direct payment while frozen", 4114, () => pay(c, merchantOf(c), 100_000n));
+        },
+        () => flip("unfreeze"),
+      );
       const x = await answer(c);
       return `after the unfreeze, ${x.tokens} tokens for ${x.paidUsdc} USDC on a new channel`;
     },
@@ -510,12 +537,11 @@ export const CASES: Case[] = [
       const low = s.spentToday + 100_000n > s.params.max_payment ? s.spentToday + 100_000n : s.params.max_payment;
       // A deposit 0.01 USDC over what the lowered limit leaves.
       const deposit = usdc(low - s.spentToday + 100_000n);
-      try {
-        await ownerTx(c, `the owner lowers the daily limit to ${usdc(low)} USDC`, "limit", usdc(low));
-        await agentRefused(c, `a ${deposit} USDC open with ${usdc(low - s.spentToday)} USDC left`, 4105, { DEPOSIT_USDC: deposit });
-      } finally {
-        await ownerTx(c, "the owner puts the limit back", "limit", usdc(s.params.daily_limit));
-      }
+      await during(
+        () => ownerTx(c, `the owner lowers the daily limit to ${usdc(low)} USDC`, "limit", usdc(low)),
+        () => agentRefused(c, `a ${deposit} USDC open with ${usdc(low - s.spentToday)} USDC left`, 4105, { DEPOSIT_USDC: deposit }),
+        () => ownerTx(c, "the owner puts the limit back", "limit", usdc(s.params.daily_limit)),
+      );
       const x = await answer(c);
       return `limit ${usdc(s.params.daily_limit)} -> ${usdc(low)} -> ${usdc(s.params.daily_limit)} USDC; then ${x.tokens} tokens paid`;
     },
@@ -530,17 +556,17 @@ export const CASES: Case[] = [
       const spent = (await status(c)).providers.find((p) => p.address === c.a.dep.provider)!.spentToday;
       const g = await startGateway(c);
       const body = { model: "leash", max_tokens: 60, messages: [{ role: "user", content: "Say hello in five words." }] };
-      let text: string;
       try {
-        try {
-          await ownerTx(c, "the owner caps the provider", "provider-limit", c.a.dep.provider, usdc(spent + 100_000n));
-          const r = await chat(c, body);
-          text = ((await r.json()) as { error: { message: string } }).error?.message;
-          check(r.status === 402 && text.includes("#4112"), `the gateway answered ${r.status}: ${text}`);
-          c.refused(`the gateway while capped: HTTP 402, ${text}`);
-        } finally {
-          await ownerTx(c, "the owner removes the cap", "provider-limit", c.a.dep.provider, "0");
-        }
+        await during(
+          () => ownerTx(c, "the owner caps the provider", "provider-limit", c.a.dep.provider, usdc(spent + 100_000n)),
+          async () => {
+            const r = await chat(c, body);
+            const text = ((await r.json()) as { error?: { message: string } }).error?.message ?? "an answer";
+            check(r.status === 402 && text.includes("#4112"), `the gateway answered ${r.status}: ${text}`);
+            c.refused(`the gateway while capped: HTTP 402, ${text}`);
+          },
+          () => ownerTx(c, "the owner removes the cap", "provider-limit", c.a.dep.provider, "0"),
+        );
         const ok = await chat(c, body);
         check(ok.status === 200, `after the cap was removed the gateway answered ${ok.status}: ${await ok.text()}`);
       } finally {
@@ -696,18 +722,19 @@ export const CASES: Case[] = [
       const s = await status(c);
       const limit = s.spentToday + 200_000n > s.params.max_payment ? s.spentToday + 200_000n : s.params.max_payment;
       let n = 0;
-      try {
-        await ownerTx(c, `the owner sets the daily limit to ${usdc(limit)} USDC`, "limit", usdc(limit));
-        for (let left = limit - s.spentToday; left > 0n; n++) {
-          const amount = left < 100_000n ? left : 100_000n;
-          c.tx(`payment ${n + 1}, ${usdc(amount)} USDC`, (await pay(c, m, amount)).hash);
-          left -= amount;
-        }
-        check((await status(c)).spentToday === limit, "the budget is not used up");
-        await mustRefuse(c, "one more base unit", 4105, () => pay(c, m, 1n));
-      } finally {
-        await ownerTx(c, "the owner puts the limit back", "limit", usdc(s.params.daily_limit));
-      }
+      await during(
+        () => ownerTx(c, `the owner sets the daily limit to ${usdc(limit)} USDC`, "limit", usdc(limit)),
+        async () => {
+          for (let left = limit - s.spentToday; left > 0n; n++) {
+            const amount = left < 100_000n ? left : 100_000n;
+            c.tx(`payment ${n + 1}, ${usdc(amount)} USDC`, (await pay(c, m, amount)).hash);
+            left -= amount;
+          }
+          check((await status(c)).spentToday === limit, "the budget is not used up");
+          await mustRefuse(c, "one more base unit", 4105, () => pay(c, m, 1n));
+        },
+        () => ownerTx(c, "the owner puts the limit back", "limit", usdc(s.params.daily_limit)),
+      );
       return `${n} payments used the budget exactly (${usdc(limit)} USDC spent of ${usdc(limit)}); 0.0000001 USDC more was refused`;
     },
   },
@@ -769,6 +796,9 @@ async function main(argv: string[]): Promise<number> {
     refused: (what) => void refusals.push(what),
   };
   const runs: Run[] = [];
+  const s = await status(c);
+  const left = s.params.daily_limit - s.spentToday;
+  if (left < NEEDS) console.log(`warning: ${left > 0n ? usdc(left) : "0"} USDC is left of today's budget and a whole run needs about ${usdc(NEEDS)}: cases may be refused with #4105 until 00:00 UTC, or until the owner raises the limit`);
   try {
     for (const x of CASES) {
       if (only && !only.has(x.id)) continue;
@@ -779,7 +809,7 @@ async function main(argv: string[]): Promise<number> {
       try {
         r = { id: x.id, title: x.title, expected: x.expected, result: "passed", observed: await x.run(c), refusals, txs };
       } catch (e) {
-        r = { id: x.id, title: x.title, expected: x.expected, result: "failed", observed: (e as Error).message, refusals, txs };
+        r = { id: x.id, title: x.title, expected: x.expected, result: "failed", observed: failure(e, c.a.dep.channelGuard), refusals, txs };
       }
       r.txs = await Promise.all(txs.map(onHorizon));
       r = settle(r);

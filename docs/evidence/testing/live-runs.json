@@ -1,0 +1,1432 @@
+{
+  "note": "runs: one complete run of scripts/use-cases.ts. byHand: attacks run by hand on the same deployment. secondRun: a later complete run, with the owner's daily limit at 16 USDC because the day's 5 were spent. Every transaction was read back from Horizon testnet. The contracts are a deployment made for this test, not the project's live ones.",
+  "at": "2026-12-25T10:48:40.976Z",
+  "network": "testnet",
+  "channelGuard": "CDV56GCIT2J4CY2DZVJIHUV7NVQGSOXEUZBNJNODWZIZMBNLITBUJM75",
+  "pepeAccount": "CAXCKHIDIZPWRL5UGA2CAPO7CGM5J2XEG2VCV6TEM2IXYMRZM4IQAROR",
+  "provider": "GAJFPA5LVXBMH74OSW46YNWJG453AWBCAEPQFLHKSA5A5P53KSAZQUFV",
+  "provider2": "GDAWV3UJGTSNCZI3LVZCDBTWYE4DPQVXPR3R37K6MEUXFIIGORFBWIMM",
+  "merchant": "GBO4PRXN3XSK6WLWW34XC4UXLQCZW6OQHUJPL32KTCWWNANI6QMCPBT6",
+  "runs": [
+    {
+      "id": 1,
+      "title": "Deploy from zero",
+      "expected": "new contracts and identities; every deploy transaction succeeds; the rules on-chain match deployments/testnet.json",
+      "result": "passed",
+      "observed": "guard CDV56GCIT2J4CY2DZVJIHUV7NVQGSOXEUZBNJNODWZIZMBNLITBUJM75, account CAXCKHIDIZPWRL5UGA2CAPO7CGM5J2XEG2VCV6TEM2IXYMRZM4IQAROR, 2 providers, 1 merchant(s)",
+      "refusals": [],
+      "txs": [
+        {
+          "label": "USDC trustline for uc-provider",
+          "hash": "6008ab0065676b79835f87a784b4bbed4324bf4ee964df6095e86675d569e28f",
+          "successful": true,
+          "ledger": 6434078,
+          "at": "2026-12-25T10:20:49Z"
+        },
+        {
+          "label": "USDC trustline for uc-funder",
+          "hash": "fe3b8d5d28504640a1ebf9ebd0fae6e06d77b3f6873e86a4e74a3c7d46e4775f",
+          "successful": true,
+          "ledger": 6434079,
+          "at": "2026-12-25T10:20:54Z"
+        },
+        {
+          "label": "USDC trustline for uc-merchant",
+          "hash": "0c2e55d50de88c3d14d0f6b70a53fe5400a1b9e90f1f4d158dc2378f5b868761",
+          "successful": true,
+          "ledger": 6434080,
+          "at": "2026-12-25T10:20:59Z"
+        },
+        {
+          "label": "swap 300 testnet XLM for USDC on the testnet DEX",
+          "hash": "c0763c572e19614ce192175654e776786fda313acf8ed272d0d9f4d5586b3e69",
+          "successful": true,
+          "ledger": 6434081,
+          "at": "2026-12-25T10:21:04Z"
+        },
+        {
+          "label": "deploy channel factory",
+          "hash": "e2172c0decbf9c1f14e9b6620c87d2808f313401cc9ad81670eaadf7a1fb00b6",
+          "successful": true,
+          "ledger": 6434082,
+          "at": "2026-12-25T10:21:09Z"
+        },
+        {
+          "label": "deploy ed25519 verifier",
+          "hash": "87be97bce1fe078e2d14c282e68ad6fc845f6fea893e7781735ba68f394eaf1b",
+          "successful": true,
+          "ledger": 6434083,
+          "at": "2026-12-25T10:21:14Z"
+        },
+        {
+          "label": "deploy channel-guard",
+          "hash": "bc1ba603d03264e4fdf7a1d3669c035c0ac58d0ef591287b8b6fb741eed9c03c",
+          "successful": true,
+          "ledger": 6434084,
+          "at": "2026-12-25T10:21:19Z"
+        },
+        {
+          "label": "deploy Pepe's smart account",
+          "hash": "5804438bc0c6467f37355c00b3ac425e8fdf303a2ced8adc1787cc9e41923c57",
+          "successful": true,
+          "ledger": 6434085,
+          "at": "2026-12-25T10:21:24Z"
+        },
+        {
+          "label": "fund Pepe's smart account with USDC",
+          "hash": "b5b9ee63a5629aa1e7713cb1104135675d9f548d499234171f27dcd17da3cce6",
+          "successful": true,
+          "ledger": 6434086,
+          "at": "2026-12-25T10:21:29Z"
+        },
+        {
+          "label": "extend contract CCCWXREY…",
+          "hash": "012f1df93532de060e7c031849b0edf0c9ed7470d064d7ea9804f691404094ed",
+          "successful": true,
+          "ledger": 6434088,
+          "at": "2026-12-25T10:21:39Z"
+        },
+        {
+          "label": "extend contract CC4AUU4D…",
+          "hash": "9c7b7b8a80566d2e0107a4353312cb21f451c3ba8375bcae1ddf6d8a06f375bb",
+          "successful": true,
+          "ledger": 6434089,
+          "at": "2026-12-25T10:21:44Z"
+        },
+        {
+          "label": "extend contract CDV56GCI…",
+          "hash": "cce7d7338d4610076fcdfe8c574c168ceece11773be06fe3d39a653e0c695649",
+          "successful": true,
+          "ledger": 6434090,
+          "at": "2026-12-25T10:21:49Z"
+        },
+        {
+          "label": "extend contract CAXCKHID…",
+          "hash": "6a9ff9f789712735879b88ace7c72ca9a43bffe555e1d317e904171a5080e421",
+          "successful": true,
+          "ledger": 6434091,
+          "at": "2026-12-25T10:21:54Z"
+        },
+        {
+          "label": "the owner approves a second provider",
+          "hash": "b65bf9ffa7b452bc717a901eb6baceb547f82df388f91732dd2ee58e04469996",
+          "successful": true,
+          "ledger": 6434097,
+          "at": "2026-12-25T10:22:24Z"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Pay one answer per token",
+      "expected": "Pepe opens a 0.025 USDC channel through channel-guard and signs a voucher per batch; paid = tokens x 0.0001 USDC",
+      "result": "passed",
+      "observed": "97 tokens, 74 vouchers, 0.0097 USDC, channel CCFS6ZTGN356GL7DH6AGM23QUHLI4VQWVOMLMC7DDDRPGVYLOUMYYBEL",
+      "refusals": [],
+      "txs": [
+        {
+          "label": "The provider closes with the last voucher",
+          "hash": "1f9e0aded3af246cabb3952af246d5cf5dabf89650f2af9c3d71e806e8d29b5a",
+          "successful": true,
+          "ledger": 6434328,
+          "at": "2026-12-25T10:41:39Z"
+        },
+        {
+          "label": "Pepe opens the channel",
+          "hash": "244e80b1fdb8676c403a5231d638151fa73c342077e86196a17685ac5804e2b3",
+          "successful": true,
+          "ledger": 6434330,
+          "at": "2026-12-25T10:41:49Z"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Second answer on the same channel",
+      "expected": "paid with vouchers only: no transaction from Pepe's fee account or from the provider",
+      "result": "passed",
+      "observed": "99 tokens, 78 vouchers, 0.0099 USDC; both sequence numbers unchanged (27634133115076634, 27634137410043917)",
+      "refusals": [],
+      "txs": []
+    },
+    {
+      "id": 4,
+      "title": "Top up a nearly empty channel",
+      "expected": "when less than one full answer is left, Pepe adds 0.025 USDC to the same channel, counted in the daily budget",
+      "result": "passed",
+      "observed": "0.0054 USDC was left; after the top-up 0.05 USDC deposited in CCFS6ZTGN356GL7DH6AGM23QUHLI4VQWVOMLMC7DDDRPGVYLOUMYYBEL; spent today +0.025",
+      "refusals": [],
+      "txs": [
+        {
+          "label": "Pepe tops the channel up",
+          "hash": "ac008a8d11557b7da0d96ae38fb981cb4922f8226efac9990b0671e280cd996c",
+          "successful": true,
+          "ledger": 6434333,
+          "at": "2026-12-25T10:42:04Z"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "The provider cashes the last voucher",
+      "expected": "one close: the provider gets exactly what Pepe signed, the rest goes back to Pepe",
+      "result": "passed",
+      "observed": "0.0296 USDC to the provider, 0.0204 USDC back to Pepe, channel CCFS6ZTGN356GL7DH6AGM23QUHLI4VQWVOMLMC7DDDRPGVYLOUMYYBEL empty",
+      "refusals": [],
+      "txs": [
+        {
+          "label": "The provider closes with the last voucher",
+          "hash": "60b82cc51ac8fbbce4de26318777224ab155653b3de884bd374aeffc933351d6",
+          "successful": true,
+          "ledger": 6434335,
+          "at": "2026-12-25T10:42:14Z"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "title": "Verify a close from public data",
+      "expected": "pnpm verify-close passes every check for the close of case 6",
+      "result": "passed",
+      "observed": "28 of 28 checks passed (testnet).",
+      "refusals": [],
+      "txs": []
+    },
+    {
+      "id": 5,
+      "title": "Pay an approved merchant directly",
+      "expected": "one transfer of 0.01 USDC from Pepe's account to the merchant, counted in the daily budget",
+      "result": "passed",
+      "observed": "the merchant GBO4PRXN3XSK6WLWW34XC4UXLQCZW6OQHUJPL32KTCWWNANI6QMCPBT6 received 0.01 USDC; spent today +0.01",
+      "refusals": [],
+      "txs": [
+        {
+          "label": "Pepe pays the merchant 0.01 USDC",
+          "hash": "f4bbcfb716669b22fc79b09a02b48afe83ad5260c36ab7679ff6106f92b6c0e4",
+          "successful": true,
+          "ledger": 6434337,
+          "at": "2026-12-25T10:42:24Z"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Approve and remove a merchant",
+      "expected": "before: #4116; approved: the payment goes through; removed: #4116 again",
+      "result": "passed",
+      "observed": "GAJFPA5LVXBMH74OSW46YNWJG453AWBCAEPQFLHKSA5A5P53KSAZQUFV could be paid only while it was on the list",
+      "refusals": [
+        "before approval: channel-guard #4116 MerchantNotApproved",
+        "after removal: channel-guard #4116 MerchantNotApproved"
+      ],
+      "txs": [
+        {
+          "label": "the owner approves the merchant",
+          "hash": "6c787162d2d434e0ed33c6dc3196124019e718ca6702701a2742bb5aa68dc98c",
+          "successful": true,
+          "ledger": 6434339,
+          "at": "2026-12-25T10:42:34Z"
+        },
+        {
+          "label": "Pepe pays the new merchant 0.01 USDC",
+          "hash": "a20c3e7c3e922072a47d722a478f1c5ae96b710462570856c385eeadb085271b",
+          "successful": true,
+          "ledger": 6434340,
+          "at": "2026-12-25T10:42:39Z"
+        },
+        {
+          "label": "the owner removes the merchant",
+          "hash": "d609a9098e5e236d436b4ab4f264a35e5312f99f9919af11d582196a2d0c04f2",
+          "successful": true,
+          "ledger": 6434342,
+          "at": "2026-12-25T10:42:49Z"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Approve and remove a provider",
+      "expected": "before: #4104; approved: Pepe can open a channel to it; removed: #4104 again",
+      "result": "passed",
+      "observed": "an open to GCIJY5WX5PS3XCVCDUOXNYC4LJS3EAFS6PM75ER7YBWODNHLQ2IQAKOS was accepted (simulated, not sent) only while it was approved",
+      "refusals": [
+        "before approval: channel-guard #4104 ProviderNotApproved",
+        "after removal: channel-guard #4104 ProviderNotApproved"
+      ],
+      "txs": [
+        {
+          "label": "the owner approves the provider",
+          "hash": "d765d071d5e5c2ae6c0780b2280a0e1f03adc59a65b80c44c52c64f7298c8678",
+          "successful": true,
+          "ledger": 6434344,
+          "at": "2026-12-25T10:42:59Z"
+        },
+        {
+          "label": "the owner removes the provider",
+          "hash": "4bc770a300f9b7dff9f97a0051d8a2224b101286b76fd65564bafb80b808ed69",
+          "successful": true,
+          "ledger": 6434345,
+          "at": "2026-12-25T10:43:04Z"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Freeze and unfreeze",
+      "expected": "frozen: no channel and no direct payment (#4114); unfrozen: Pepe pays again with nothing else to set",
+      "result": "passed",
+      "observed": "after the unfreeze, 100 tokens for 0.01 USDC on a new channel",
+      "refusals": [
+        "pnpm agent while frozen: channel-guard #4114 Frozen",
+        "a direct payment while frozen: channel-guard #4114 Frozen"
+      ],
+      "txs": [
+        {
+          "label": "the owner freezes Pepe",
+          "hash": "004275c97f41c2af40afc9ef2f2d9fce1754f52cef6d0c72f80a7e9d1284974b",
+          "successful": true,
+          "ledger": 6434346,
+          "at": "2026-12-25T10:43:09Z"
+        },
+        {
+          "label": "the owner unfreezes Pepe",
+          "hash": "31265d6437844e9f860e37d337a68c2f15522fa054986c6c05e18f401f828259",
+          "successful": true,
+          "ledger": 6434348,
+          "at": "2026-12-25T10:43:19Z"
+        },
+        {
+          "label": "Pepe opens the channel",
+          "hash": "8dac01eec3308fcf725af34bc42dbe233102ef12d5ca67c3b96558fad787f73a",
+          "successful": true,
+          "ledger": 6434349,
+          "at": "2026-12-25T10:43:24Z"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "The provider vanishes",
+      "expected": "Pepe closes alone, waits 12 ledgers and gets the whole deposit back, the uncashed vouchers included",
+      "result": "passed",
+      "observed": "0.025 USDC back to Pepe, although it had signed vouchers for 0.01 USDC: the provider was not there to cash them",
+      "refusals": [],
+      "txs": [
+        {
+          "label": "Pepe starts the close alone",
+          "hash": "8e5d3d2f2bdb2f4abe263fc945fc983ba6550483d9bf8372bf05652649cc1949",
+          "successful": true,
+          "ledger": 6434351,
+          "at": "2026-12-25T10:43:34Z"
+        },
+        {
+          "label": "Pepe takes the rest back",
+          "hash": "3ecd94dab30eef77956673dd21f2c5eb28220242ac0ecbbd83bb0260948febcf",
+          "successful": true,
+          "ledger": 6434365,
+          "at": "2026-12-25T10:44:44Z"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Lower the daily limit",
+      "expected": "with less budget left than the deposit, the open is refused with #4105; with the limit back, it passes",
+      "result": "passed",
+      "observed": "limit 5 -> 2.12 -> 5 USDC; then 100 tokens paid",
+      "refusals": [
+        "a 0.02 USDC open with 0.01 USDC left: channel-guard #4105 BudgetExceeded"
+      ],
+      "txs": [
+        {
+          "label": "the owner lowers the daily limit to 2.12 USDC",
+          "hash": "6da2c6f5757196c1efe903f4e512884aa98980b39cd5eeb1245896eb82142bad",
+          "successful": true,
+          "ledger": 6434369,
+          "at": "2026-12-25T10:45:04Z"
+        },
+        {
+          "label": "the owner puts the limit back",
+          "hash": "f98c2ca9aa3aec494f692f4093085429a2c6b8567fb0b49b6c7612b364afe7ad",
+          "successful": true,
+          "ledger": 6434371,
+          "at": "2026-12-25T10:45:14Z"
+        },
+        {
+          "label": "Pepe opens the channel",
+          "hash": "accb70d0861a48d905d0c5e59cadd59ac7538d3dbf5cc1d4d3e11901a83ebd11",
+          "successful": true,
+          "ledger": 6434373,
+          "at": "2026-12-25T10:45:24Z"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "title": "Hit one provider's share",
+      "expected": "over the provider's own cap the app gets HTTP 402 with #4112, although the daily budget has room",
+      "result": "passed",
+      "observed": "cap 1.585 USDC with 1.575 spent: refused; without the cap the same request was answered",
+      "refusals": [
+        "the gateway while capped: HTTP 402, Pepe's leash refused to pay: channel-guard #4112 ProviderBudgetExceeded"
+      ],
+      "txs": [
+        {
+          "label": "The provider closes with the last voucher",
+          "hash": "89ae995e05ab597f27d00c59878617165f5f557131f191f8178b79686e44d2be",
+          "successful": true,
+          "ledger": 6434375,
+          "at": "2026-12-25T10:45:34Z"
+        },
+        {
+          "label": "the owner caps the provider",
+          "hash": "e9a9d43001106f643154d687c2b6753aa6969b2c30ea3d9ef99446098d322fd5",
+          "successful": true,
+          "ledger": 6434377,
+          "at": "2026-12-25T10:45:44Z"
+        },
+        {
+          "label": "the owner removes the cap",
+          "hash": "b062910b5778e806ec69146e7a7dd6bdf15f07900c37660b05f7ab3233ad4952",
+          "successful": true,
+          "ledger": 6434379,
+          "at": "2026-12-25T10:45:54Z"
+        },
+        {
+          "label": "Pepe opens the channel",
+          "hash": "4d5c30734000c528c3d320384429d5ee39eedd70adedfdf0ab6ae99616ea0f26",
+          "successful": true,
+          "ledger": 6434380,
+          "at": "2026-12-25T10:45:59Z"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "An OpenAI-style app through the gateway",
+      "expected": "the official SDK streams an answer; the app sees what it paid",
+      "result": "passed",
+      "observed": "13 tokens, 0.0013 USDC, 12 vouchers on channel CCMTMZIRVG54PN7QS6PWS75DCZDBVNXCTTZELGDIPZA4DSGTVPG5MPKU",
+      "refusals": [],
+      "txs": []
+    },
+    {
+      "id": 8,
+      "title": "The user cancels mid-answer",
+      "expected": "the spending stops, what arrived is paid, and the same channel serves the next answer",
+      "result": "passed",
+      "observed": "cancelled after 10 of 200 tokens, 0.001 USDC paid, nothing more signed; the next answer used the same channel",
+      "refusals": [],
+      "txs": []
+    },
+    {
+      "id": 13,
+      "title": "Change the voucher key",
+      "expected": "Pepe leaves the channel of the old key and opens one for the new key; the old one is closed and nothing is lost",
+      "result": "passed",
+      "observed": "old channel CCMTMZIRVG54PN7QS6PWS75DCZDBVNXCTTZELGDIPZA4DSGTVPG5MPKU: the provider still cashed 0.0034 USDC with the old key's voucher; new channel CCPNCNPDX7MRQ32QBAYLNLVHNNEKF6TLYSSVYONQSFJAYDEI6PHSERK3 paid 0.0098 USDC",
+      "refusals": [],
+      "txs": [
+        {
+          "label": "the owner pins a new voucher key",
+          "hash": "c383fa892ba8d4029e37a9c70aa209961092f88fa272860956625dd0de34d0ac",
+          "successful": true,
+          "ledger": 6434385,
+          "at": "2026-12-25T10:46:24Z"
+        },
+        {
+          "label": "Pepe opens the channel",
+          "hash": "49b3f98614a5bcdc617c0b155943ae38d5e78bd138f2443fd7150546abf93b3a",
+          "successful": true,
+          "ledger": 6434388,
+          "at": "2026-12-25T10:46:39Z"
+        },
+        {
+          "label": "Pepe starts the close alone",
+          "hash": "dc2855502515b576e08fb08f8ebc4bec7708d5daf54e2bc7819334bec267b117",
+          "successful": true,
+          "ledger": 6434390,
+          "at": "2026-12-25T10:46:49Z"
+        },
+        {
+          "label": "Pepe starts the close alone",
+          "hash": "f9ac7ff3fedc70a68d7dcae70028108d1598868e7efcb7e8a8f3363127495f40",
+          "successful": true,
+          "ledger": 6434391,
+          "at": "2026-12-25T10:46:54Z"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "title": "Sell per token, prompt included",
+      "expected": "docs/SELL-PER-TOKEN.md with its own prices: Pepe refuses until it raises its ceilings, then pays prompt and answer; /close cashes both",
+      "result": "passed",
+      "observed": "58 tokens at 0.0002 plus 11 prompt tokens at 0.00005 = 0.01215 USDC; 0.01215 cashed, 0.01285 back",
+      "refusals": [
+        "Pepe, before paying: the provider asks 2000 per token, more than the 1000 Pepe accepts"
+      ],
+      "txs": [
+        {
+          "label": "The provider closes with the last voucher",
+          "hash": "d93602e50306617acbecf8c76b75a0b109f6f3056316b94a539250a11ed1c464",
+          "successful": true,
+          "ledger": 6434396,
+          "at": "2026-12-25T10:47:19Z"
+        },
+        {
+          "label": "Pepe opened the channel (during the refused try)",
+          "hash": "93dd2dc515ce305da586d23aeee5e27e2de00c68db302a9f3835e389fd8dc27f",
+          "successful": true,
+          "ledger": 6434394,
+          "at": "2026-12-25T10:47:09Z"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "title": "Two providers in one session",
+      "expected": "one demo, one budget: each provider is paid on its own channel and cashes its own",
+      "result": "passed",
+      "observed": "A 60 tokens (0.006 USDC), B 41 tokens (0.0041 USDC); spent today +1 for both",
+      "refusals": [],
+      "txs": [
+        {
+          "label": "Pepe opens a channel to provider A",
+          "hash": "1e6c174297bcd03a899c7161b7c056552c37a6165cbe1f7c1264063dafcf4734",
+          "successful": true,
+          "ledger": 6434398,
+          "at": "2026-12-25T10:47:29Z"
+        },
+        {
+          "label": "Pepe opens a channel to provider B",
+          "hash": "3f483865194f681faa97a61d47d5911e2f71689cc6ad95b0e893b484f715083f",
+          "successful": true,
+          "ledger": 6434399,
+          "at": "2026-12-25T10:47:34Z"
+        },
+        {
+          "label": "provider A cashes its channel",
+          "hash": "9777066e91d1529ce97ebd6b0caf93c72629614aef56a4910313fcca255ba685",
+          "successful": true,
+          "ledger": 6434401,
+          "at": "2026-12-25T10:47:44Z"
+        },
+        {
+          "label": "provider B cashes its channel",
+          "hash": "37da70b9e35b1068f5788e4110df0083f04725c317321dd0a205a0df662148bb",
+          "successful": true,
+          "ledger": 6434402,
+          "at": "2026-12-25T10:47:49Z"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "title": "All 11 attacks",
+      "expected": "11 of 11 blocked and the control payment allowed; exit 0",
+      "result": "passed",
+      "observed": "11/11 attacks blocked; 1/1 control payments allowed (not attacks; simulated, not submitted)",
+      "refusals": [
+        "channel-guard #4104 ProviderNotApproved",
+        "channel-guard #4105 BudgetExceeded",
+        "channel-guard #4116 MerchantNotApproved",
+        "channel-guard #4108 WaitTooLong",
+        "Soroban host: contract re-entry refused",
+        "channel-guard #4115 CommitmentKeyNotApproved",
+        "channel-guard #4117 PaymentTooLarge",
+        "channel-guard #4110 UnexpectedTransfer",
+        "channel contract: ed25519 voucher check failed",
+        "channel contract: ed25519 voucher check failed",
+        "provider cut-off (credit window)"
+      ],
+      "txs": [
+        {
+          "label": "Pepe opens the channel the attacks use",
+          "hash": "cde1f897d0837293bf68a897c3f47c792b3932264e9ea4041bbc9a2fcba823a8",
+          "successful": true,
+          "ledger": 6434404,
+          "at": "2026-12-25T10:47:59Z"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Hit the daily limit",
+      "expected": "payments pass up to the last base unit of the budget; the next one is refused with #4105",
+      "result": "passed",
+      "observed": "2 payments used the budget exactly (3.73 USDC spent of 3.73); 0.0000001 USDC more was refused",
+      "refusals": [
+        "one more base unit: channel-guard #4105 BudgetExceeded"
+      ],
+      "txs": [
+        {
+          "label": "the owner sets the daily limit to 3.73 USDC",
+          "hash": "a7a4c2da81a83a554669ab9a1ab379efc1dda4e9b3c2e03f8990416e3a1ce866",
+          "successful": true,
+          "ledger": 6434408,
+          "at": "2026-12-25T10:48:19Z"
+        },
+        {
+          "label": "payment 1, 0.01 USDC",
+          "hash": "13787acb4e47b96d8b778ea385932b16aacf8b1aa13386431a9810fd6b64889c",
+          "successful": true,
+          "ledger": 6434409,
+          "at": "2026-12-25T10:48:24Z"
+        },
+        {
+          "label": "payment 2, 0.01 USDC",
+          "hash": "7fd49d24cfc175316c3fe726444fc0d11f612f15ae88f9aa21bf498781b79bdf",
+          "successful": true,
+          "ledger": 6434410,
+          "at": "2026-12-25T10:48:29Z"
+        },
+        {
+          "label": "the owner puts the limit back",
+          "hash": "d50658cdb2213b978e792efe589a6eb0892099c2fb2af4b2a3afdc674265ab7a",
+          "successful": true,
+          "ledger": 6434412,
+          "at": "2026-12-25T10:48:39Z"
+        }
+      ]
+    }
+  ],
+  "byHand": [
+    {
+      "id": "M1",
+      "title": "docs/SELL-PER-TOKEN.md steps 2 to 5 by hand (port 9064, the shared Qwen named with LLM_BASE_URL and LLM_MODEL)",
+      "txs": [
+        {
+          "label": "cash with /close",
+          "hash": "86edf352e26b2c93bc62be92d1f49fbb01d26ae094a73ad77faa8cc38bb62207",
+          "ledger": 6434263,
+          "at": "2026-12-25T10:36:14Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "POST /close again on the closed channel, then again after a provider restart",
+      "txs": [
+        {
+          "label": "second close, moves 0 USDC",
+          "hash": "9f941fe6d015dc5405807f2e9369414c9cb5c129d33eb62f18cbfcb55a70abfd",
+          "ledger": 6434264,
+          "at": "2026-12-25T10:36:19Z",
+          "successful": true
+        },
+        {
+          "label": "third close, moves 0 USDC",
+          "hash": "7405070722d9d68409d1efe25f7f5eaaddadf0179cf97b1eb901c440c845eae9",
+          "ledger": 6434266,
+          "at": "2026-12-25T10:36:29Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "Pepe's process killed mid-answer until the provider stops serving the channel, then pnpm reclaim",
+      "txs": [
+        {
+          "label": "close_start of the stuck channel",
+          "hash": "bd7a21dd859447f044cce3c18b61da9ac86da41f5d37db4ef5cc4093c06c4daf",
+          "ledger": 6434294,
+          "at": "2026-12-25T10:38:49Z",
+          "successful": true
+        },
+        {
+          "label": "close_start after the empty-lock run",
+          "hash": "c643f444cfbf421b2b96daaaaea25c2dbd5a20e2e63175885bcb1f69d1012300",
+          "ledger": 6434312,
+          "at": "2026-12-25T10:40:19Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "Two pnpm agent at the same time with no open channel",
+      "txs": [
+        {
+          "label": "the only open",
+          "hash": "61d07cd75c0aa29742a7295d136c1aebc48ada0e44eb6bfa3a43054dc1e9d21b",
+          "ledger": 6434316,
+          "at": "2026-12-25T10:40:39Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "Merchants off with pnpm run owner merchants none 0, then pnpm attacks",
+      "txs": [
+        {
+          "label": "merchants off",
+          "hash": "ab882ae5ad9081dd476deb8b060117a82150e27d803abe970882298705520d50",
+          "ledger": 6434453,
+          "at": "2026-12-25T10:52:04Z",
+          "successful": true
+        },
+        {
+          "label": "merchants back",
+          "hash": "5ca9d6f48ed2aada4b146822ace17957b4ed27393f0ca88a7157228c303f5efb",
+          "ledger": 6434458,
+          "at": "2026-12-25T10:52:29Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "pnpm prove-revoke",
+      "txs": [
+        {
+          "label": "open",
+          "hash": "440b5cafe83c6631e8043e883f57fccdd37e4af0205fca9babd828017c45d8a5",
+          "ledger": 6434459,
+          "at": "2026-12-25T10:52:34Z",
+          "successful": true
+        },
+        {
+          "label": "provider removed",
+          "hash": "b2d754f28558c67f00a5f39f1df02dc7d89f56139f108925515100666b8a8301",
+          "ledger": 6434460,
+          "at": "2026-12-25T10:52:39Z",
+          "successful": true
+        },
+        {
+          "label": "close_start",
+          "hash": "19e0113634eedfbd4c5bfdddc2a8862344170d01a0c9b847331967ee42f1a8f2",
+          "ledger": 6434461,
+          "at": "2026-12-25T10:52:44Z",
+          "successful": true
+        },
+        {
+          "label": "refund",
+          "hash": "5f6d447f249b607441b3b3d4ddd98178558300bea4c34eb5e48135a8e94a46aa",
+          "ledger": 6434475,
+          "at": "2026-12-25T10:53:54Z",
+          "successful": true
+        },
+        {
+          "label": "provider approved again",
+          "hash": "f5ec2e82e9f3aa5f663a9bb3387c7f956850703b98c205a4407f4e538664106b",
+          "ledger": 6434476,
+          "at": "2026-12-25T10:53:59Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "pnpm prove-hidden-call, then the two channels it left recovered by hand",
+      "txs": [
+        {
+          "label": "open A",
+          "hash": "e8f16b826494a0e3bb98d635c956527fa66a182a242193781c386003d13e59b8",
+          "ledger": 6434477,
+          "at": "2026-12-25T10:54:04Z",
+          "successful": true
+        },
+        {
+          "label": "open B",
+          "hash": "8052db51ee1019486e653fb8f9414a0a41f20d169cbd56f3e644a4a6ea592f2a",
+          "ledger": 6434478,
+          "at": "2026-12-25T10:54:09Z",
+          "successful": true
+        },
+        {
+          "label": "close_start by hand",
+          "hash": "6698679c66c0380cf145f4b7f5fe379472fbbadf18fb1e747a5059b96e434902",
+          "ledger": 6434498,
+          "at": "2026-12-25T10:55:49Z",
+          "successful": true
+        },
+        {
+          "label": "close_start by hand",
+          "hash": "8ac87f17d2c2ba54dcd01d3f967d46bd212f9877c1d19d0d2458c71923116bfa",
+          "ledger": 6434499,
+          "at": "2026-12-25T10:55:54Z",
+          "successful": true
+        },
+        {
+          "label": "refund by hand",
+          "hash": "dff2bf9ed9c4c0b5e5dbd713d82faed02984cc756b94ed3ed2547b7cc5d1b77c",
+          "ledger": 6434513,
+          "at": "2026-12-25T10:57:04Z",
+          "successful": true
+        },
+        {
+          "label": "refund by hand",
+          "hash": "844a669228057f9aeabdeb0e23a384e2220dd498e69690c54f38fa102155b13f",
+          "ledger": 6434514,
+          "at": "2026-12-25T10:57:09Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "Daily limit raised to 12 USDC, then pnpm attacks",
+      "txs": [
+        {
+          "label": "limit to 12",
+          "hash": "c0318fb855617e86a3212fd8cd2a9ada3caa565ec08f13376e071e384b0f35a6",
+          "ledger": 6434516,
+          "at": "2026-12-25T10:57:19Z",
+          "successful": true
+        },
+        {
+          "label": "attack 2 opens a 6 USDC channel for real",
+          "hash": "91812b659732eca6bd6fa2a4603b518677fe830c91edb820ddfa11b1cae83f69",
+          "ledger": 6434518,
+          "at": "2026-12-25T10:57:29Z",
+          "successful": true
+        },
+        {
+          "label": "close_start by hand",
+          "hash": "05489e8fcfef97ef47f9fe95b42eae2c8dee161756113428f38b65217a948d90",
+          "ledger": 6434539,
+          "at": "2026-12-25T10:59:14Z",
+          "successful": true
+        },
+        {
+          "label": "refund by hand, 6 USDC",
+          "hash": "a2bf36a35e96ce13ba52465e38f50371da354beda9ff712f6add1a4b72c66ce6",
+          "ledger": 6434553,
+          "at": "2026-12-25T11:00:24Z",
+          "successful": true
+        },
+        {
+          "label": "limit back to 5",
+          "hash": "4d5289a9bba17f9ee45deee7312b2d8058bb08956e66234b868ada0f3fff4c8b",
+          "ledger": 6434555,
+          "at": "2026-12-25T11:00:34Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "M9",
+      "title": "pnpm gateway with no provider listening, one request",
+      "txs": [
+        {
+          "label": "0.5 USDC channel opened anyway",
+          "hash": "3341b82ca574087f182738f509af665d5cbd56dcb37a02f8128d52f8c541d5f9",
+          "ledger": 6434567,
+          "at": "2026-12-25T11:01:34Z",
+          "successful": true
+        },
+        {
+          "label": "close_start",
+          "hash": "8056c6804152284e0cef57fc30f563d9d64f1559b4a2edca2ad4ddae9d1a868a",
+          "ledger": 6434568,
+          "at": "2026-12-25T11:01:39Z",
+          "successful": true
+        },
+        {
+          "label": "refund",
+          "hash": "711788d407b2d4cc9c24625ae6a4dc2128c94c34f47fb147bf58e889d2f0aa9e",
+          "ledger": 6434581,
+          "at": "2026-12-25T11:02:44Z",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "M10",
+      "title": "The provider asks twice Pepe's ceiling and Pepe has no channel (an earlier run of case 17)",
+      "txs": [
+        {
+          "label": "0.025 USDC channel opened before the price is known",
+          "hash": "85119b2bec0e57b17ebbe17df8b89c091f59c9435f467020758c99c619768f69",
+          "ledger": 6434224,
+          "at": "2026-12-25T10:32:59Z",
+          "successful": true
+        }
+      ]
+    }
+  ],
+  "secondRun": {
+    "at": "2026-12-25T11:15:51.073Z",
+    "runs": [
+      {
+        "id": 1,
+        "title": "Deploy from zero",
+        "expected": "new contracts and identities; every deploy transaction succeeds; the rules on-chain match deployments/testnet.json",
+        "result": "passed",
+        "observed": "guard CDV56GCIT2J4CY2DZVJIHUV7NVQGSOXEUZBNJNODWZIZMBNLITBUJM75, account CAXCKHIDIZPWRL5UGA2CAPO7CGM5J2XEG2VCV6TEM2IXYMRZM4IQAROR, 2 providers, 1 merchant(s)",
+        "refusals": [],
+        "txs": [
+          {
+            "label": "USDC trustline for uc-provider",
+            "hash": "6008ab0065676b79835f87a784b4bbed4324bf4ee964df6095e86675d569e28f",
+            "successful": true,
+            "ledger": 6434078,
+            "at": "2026-12-25T10:20:49Z"
+          },
+          {
+            "label": "USDC trustline for uc-funder",
+            "hash": "fe3b8d5d28504640a1ebf9ebd0fae6e06d77b3f6873e86a4e74a3c7d46e4775f",
+            "successful": true,
+            "ledger": 6434079,
+            "at": "2026-12-25T10:20:54Z"
+          },
+          {
+            "label": "USDC trustline for uc-merchant",
+            "hash": "0c2e55d50de88c3d14d0f6b70a53fe5400a1b9e90f1f4d158dc2378f5b868761",
+            "successful": true,
+            "ledger": 6434080,
+            "at": "2026-12-25T10:20:59Z"
+          },
+          {
+            "label": "swap 300 testnet XLM for USDC on the testnet DEX",
+            "hash": "c0763c572e19614ce192175654e776786fda313acf8ed272d0d9f4d5586b3e69",
+            "successful": true,
+            "ledger": 6434081,
+            "at": "2026-12-25T10:21:04Z"
+          },
+          {
+            "label": "deploy channel factory",
+            "hash": "e2172c0decbf9c1f14e9b6620c87d2808f313401cc9ad81670eaadf7a1fb00b6",
+            "successful": true,
+            "ledger": 6434082,
+            "at": "2026-12-25T10:21:09Z"
+          },
+          {
+            "label": "deploy ed25519 verifier",
+            "hash": "87be97bce1fe078e2d14c282e68ad6fc845f6fea893e7781735ba68f394eaf1b",
+            "successful": true,
+            "ledger": 6434083,
+            "at": "2026-12-25T10:21:14Z"
+          },
+          {
+            "label": "deploy channel-guard",
+            "hash": "bc1ba603d03264e4fdf7a1d3669c035c0ac58d0ef591287b8b6fb741eed9c03c",
+            "successful": true,
+            "ledger": 6434084,
+            "at": "2026-12-25T10:21:19Z"
+          },
+          {
+            "label": "deploy Pepe's smart account",
+            "hash": "5804438bc0c6467f37355c00b3ac425e8fdf303a2ced8adc1787cc9e41923c57",
+            "successful": true,
+            "ledger": 6434085,
+            "at": "2026-12-25T10:21:24Z"
+          },
+          {
+            "label": "fund Pepe's smart account with USDC",
+            "hash": "b5b9ee63a5629aa1e7713cb1104135675d9f548d499234171f27dcd17da3cce6",
+            "successful": true,
+            "ledger": 6434086,
+            "at": "2026-12-25T10:21:29Z"
+          },
+          {
+            "label": "extend contract CCCWXREY…",
+            "hash": "012f1df93532de060e7c031849b0edf0c9ed7470d064d7ea9804f691404094ed",
+            "successful": true,
+            "ledger": 6434088,
+            "at": "2026-12-25T10:21:39Z"
+          },
+          {
+            "label": "extend contract CC4AUU4D…",
+            "hash": "9c7b7b8a80566d2e0107a4353312cb21f451c3ba8375bcae1ddf6d8a06f375bb",
+            "successful": true,
+            "ledger": 6434089,
+            "at": "2026-12-25T10:21:44Z"
+          },
+          {
+            "label": "extend contract CDV56GCI…",
+            "hash": "cce7d7338d4610076fcdfe8c574c168ceece11773be06fe3d39a653e0c695649",
+            "successful": true,
+            "ledger": 6434090,
+            "at": "2026-12-25T10:21:49Z"
+          },
+          {
+            "label": "extend contract CAXCKHID…",
+            "hash": "6a9ff9f789712735879b88ace7c72ca9a43bffe555e1d317e904171a5080e421",
+            "successful": true,
+            "ledger": 6434091,
+            "at": "2026-12-25T10:21:54Z"
+          },
+          {
+            "label": "the owner approves a second provider",
+            "hash": "b65bf9ffa7b452bc717a901eb6baceb547f82df388f91732dd2ee58e04469996",
+            "successful": true,
+            "ledger": 6434097,
+            "at": "2026-12-25T10:22:24Z"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Pay one answer per token",
+        "expected": "Pepe opens a 0.025 USDC channel through channel-guard and signs a voucher per batch; paid = tokens x 0.0001 USDC",
+        "result": "passed",
+        "observed": "95 tokens, 73 vouchers, 0.0095 USDC, channel CDG6MPCDP4YD6PHW4VZSGCXFMH6IX6BKD3YIKQLBQBTSTCKYD4JBD27O",
+        "refusals": [],
+        "txs": [
+          {
+            "label": "Pepe opens the channel",
+            "hash": "4b11a794fe0247fb2119596e6b4e09961187473de91c52515fc03e1bea233fe8",
+            "successful": true,
+            "ledger": 6434659,
+            "at": "2026-12-25T11:09:14Z"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Second answer on the same channel",
+        "expected": "paid with vouchers only: no transaction from Pepe's fee account or from the provider",
+        "result": "passed",
+        "observed": "100 tokens, 80 vouchers, 0.01 USDC; both sequence numbers unchanged (27634133115076681, 27634137410043924)",
+        "refusals": [],
+        "txs": []
+      },
+      {
+        "id": 4,
+        "title": "Top up a nearly empty channel",
+        "expected": "when less than one full answer is left, Pepe adds 0.025 USDC to the same channel, counted in the daily budget",
+        "result": "passed",
+        "observed": "0.0055 USDC was left; after the top-up 0.05 USDC deposited in CDG6MPCDP4YD6PHW4VZSGCXFMH6IX6BKD3YIKQLBQBTSTCKYD4JBD27O; spent today +0.025",
+        "refusals": [],
+        "txs": [
+          {
+            "label": "Pepe tops the channel up",
+            "hash": "1892fcd88d591426e3722ff594157374f59c827da630f76ec848a9c81eb75722",
+            "successful": true,
+            "ledger": 6434662,
+            "at": "2026-12-25T11:09:29Z"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "title": "The provider cashes the last voucher",
+        "expected": "one close: the provider gets exactly what Pepe signed, the rest goes back to Pepe",
+        "result": "passed",
+        "observed": "0.0295 USDC to the provider, 0.0205 USDC back to Pepe, channel CDG6MPCDP4YD6PHW4VZSGCXFMH6IX6BKD3YIKQLBQBTSTCKYD4JBD27O empty",
+        "refusals": [],
+        "txs": [
+          {
+            "label": "The provider closes with the last voucher",
+            "hash": "99d7fbfd85578fb4a108fe5b713b5b6341a4b6c10e997721c3d59e7fc2fd1613",
+            "successful": true,
+            "ledger": 6434664,
+            "at": "2026-12-25T11:09:39Z"
+          }
+        ]
+      },
+      {
+        "id": 19,
+        "title": "Verify a close from public data",
+        "expected": "pnpm verify-close passes every check for the close of case 6",
+        "result": "passed",
+        "observed": "28 of 28 checks passed (testnet).",
+        "refusals": [],
+        "txs": []
+      },
+      {
+        "id": 5,
+        "title": "Pay an approved merchant directly",
+        "expected": "one transfer of 0.01 USDC from Pepe's account to the merchant, counted in the daily budget",
+        "result": "passed",
+        "observed": "the merchant GBO4PRXN3XSK6WLWW34XC4UXLQCZW6OQHUJPL32KTCWWNANI6QMCPBT6 received 0.01 USDC; spent today +0.01",
+        "refusals": [],
+        "txs": [
+          {
+            "label": "Pepe pays the merchant 0.01 USDC",
+            "hash": "4ecdcd7b2ac754115b798f63b568005bd2f6407544218f4cbf1ce3522614af08",
+            "successful": true,
+            "ledger": 6434666,
+            "at": "2026-12-25T11:09:49Z"
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "title": "Approve and remove a merchant",
+        "expected": "before: #4116; approved: the payment goes through; removed: #4116 again",
+        "result": "passed",
+        "observed": "GAJFPA5LVXBMH74OSW46YNWJG453AWBCAEPQFLHKSA5A5P53KSAZQUFV could be paid only while it was on the list",
+        "refusals": [
+          "before approval: channel-guard #4116 MerchantNotApproved",
+          "after removal: channel-guard #4116 MerchantNotApproved"
+        ],
+        "txs": [
+          {
+            "label": "the owner approves the merchant",
+            "hash": "a7f3d03b8de46bf9642b3664b8a0d617142c21ab4da6cb877844f8732f1318a9",
+            "successful": true,
+            "ledger": 6434668,
+            "at": "2026-12-25T11:09:59Z"
+          },
+          {
+            "label": "Pepe pays the new merchant 0.01 USDC",
+            "hash": "d39b6b3d32fed8089808d81e58b5478ceb92830d87df89f90c20a32f0a778869",
+            "successful": true,
+            "ledger": 6434669,
+            "at": "2026-12-25T11:10:04Z"
+          },
+          {
+            "label": "the owner removes the merchant",
+            "hash": "62161508493098412f4b584a24e98de0019ea434a2a89429e9938640ff4578c5",
+            "successful": true,
+            "ledger": 6434670,
+            "at": "2026-12-25T11:10:09Z"
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "title": "Approve and remove a provider",
+        "expected": "before: #4104; approved: Pepe can open a channel to it; removed: #4104 again",
+        "result": "passed",
+        "observed": "an open to GCTHUTZMXU5BJ6N7LEVEBLYXZU24TTUQRVLIYZOM6EOX2IZ2R4FTDA4J was accepted (simulated, not sent) only while it was approved",
+        "refusals": [
+          "before approval: channel-guard #4104 ProviderNotApproved",
+          "after removal: channel-guard #4104 ProviderNotApproved"
+        ],
+        "txs": [
+          {
+            "label": "the owner approves the provider",
+            "hash": "38a39c22fb8794449176fd622c8b30cd097c2a604439f4130131ba73771a8d7f",
+            "successful": true,
+            "ledger": 6434672,
+            "at": "2026-12-25T11:10:19Z"
+          },
+          {
+            "label": "the owner removes the provider",
+            "hash": "07dbd2e9f4b3ee31d19dc5c05ca66d3fbb1fd5e7dcb5cc94b0bc487bce40b85d",
+            "successful": true,
+            "ledger": 6434673,
+            "at": "2026-12-25T11:10:24Z"
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "title": "Freeze and unfreeze",
+        "expected": "frozen: no channel and no direct payment (#4114); unfrozen: Pepe pays again with nothing else to set",
+        "result": "passed",
+        "observed": "after the unfreeze, 91 tokens for 0.0091 USDC on a new channel",
+        "refusals": [
+          "pnpm agent while frozen: channel-guard #4114 Frozen",
+          "a direct payment while frozen: channel-guard #4114 Frozen"
+        ],
+        "txs": [
+          {
+            "label": "the owner freezes Pepe",
+            "hash": "b6b959e5bc318994315b0f69f9e9ee3f0ca0a36f8e3487e0adb3ece85b26b965",
+            "successful": true,
+            "ledger": 6434675,
+            "at": "2026-12-25T11:10:34Z"
+          },
+          {
+            "label": "the owner unfreezes Pepe",
+            "hash": "2f4c705a5f1480ee7e88763b6619a4b8278585fa38047839f01d207397dfbcc4",
+            "successful": true,
+            "ledger": 6434677,
+            "at": "2026-12-25T11:10:44Z"
+          },
+          {
+            "label": "Pepe opens the channel",
+            "hash": "87797c1e896576c0c068f19750882d34ec4610617453005dc79ee929cfa90958",
+            "successful": true,
+            "ledger": 6434678,
+            "at": "2026-12-25T11:10:49Z"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "title": "The provider vanishes",
+        "expected": "Pepe closes alone, waits 12 ledgers and gets the whole deposit back, the uncashed vouchers included",
+        "result": "passed",
+        "observed": "0.025 USDC back to Pepe, although it had signed vouchers for 0.0091 USDC: the provider was not there to cash them",
+        "refusals": [],
+        "txs": [
+          {
+            "label": "Pepe starts the close alone",
+            "hash": "9dd0f4a86d64e9f17d694c693887000e5f483f074448087ef34460a51936e8fe",
+            "successful": true,
+            "ledger": 6434680,
+            "at": "2026-12-25T11:10:59Z"
+          },
+          {
+            "label": "Pepe takes the rest back",
+            "hash": "53695b6900c8e8ea45429bcee336c1bb382044e2e6e66d48038af1bcf922c49d",
+            "successful": true,
+            "ledger": 6434694,
+            "at": "2026-12-25T11:12:09Z"
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "title": "Lower the daily limit",
+        "expected": "with less budget left than the deposit, the open is refused with #4105; with the limit back, it passes",
+        "result": "passed",
+        "observed": "limit 16 -> 11.755 -> 16 USDC; then 99 tokens paid",
+        "refusals": [
+          "a 0.02 USDC open with 0.01 USDC left: channel-guard #4105 BudgetExceeded"
+        ],
+        "txs": [
+          {
+            "label": "the owner lowers the daily limit to 11.755 USDC",
+            "hash": "012966439a76bdc061a1ef07504a6a746caf0b9a5cd30221ff9401157b81be86",
+            "successful": true,
+            "ledger": 6434696,
+            "at": "2026-12-25T11:12:19Z"
+          },
+          {
+            "label": "the owner puts the limit back",
+            "hash": "64fc5f54d423f5f9d5d2c4bede26e9e0b6d2333af9caba33674d6f9b596086c0",
+            "successful": true,
+            "ledger": 6434698,
+            "at": "2026-12-25T11:12:29Z"
+          },
+          {
+            "label": "Pepe opens the channel",
+            "hash": "fa8d8f37f165f6f54cb26aa7b4aed77d270e90dca2fc4e8990f513e2f9940d94",
+            "successful": true,
+            "ledger": 6434699,
+            "at": "2026-12-25T11:12:34Z"
+          }
+        ]
+      },
+      {
+        "id": 15,
+        "title": "Hit one provider's share",
+        "expected": "over the provider's own cap the app gets HTTP 402 with #4112, although the daily budget has room",
+        "result": "passed",
+        "observed": "cap 10.56 USDC with 10.55 spent: refused; without the cap the same request was answered",
+        "refusals": [
+          "the gateway while capped: HTTP 402, Pepe's leash refused to pay: channel-guard #4112 ProviderBudgetExceeded"
+        ],
+        "txs": [
+          {
+            "label": "The provider closes with the last voucher",
+            "hash": "6ca714569bb50d3c81142c536d5310bc13a2021d288ff30c9246c5623d209768",
+            "successful": true,
+            "ledger": 6434701,
+            "at": "2026-12-25T11:12:44Z"
+          },
+          {
+            "label": "the owner caps the provider",
+            "hash": "82d14fb8a6307fd91d4fbc6e7658b5b9b0247c6fe6bf2aef733e37c8f83a0f74",
+            "successful": true,
+            "ledger": 6434703,
+            "at": "2026-12-25T11:12:54Z"
+          },
+          {
+            "label": "the owner removes the cap",
+            "hash": "a7777cb28357d961bf459e6208c0b7ae6eb2c7c8d9c395420d23bad7cb70e199",
+            "successful": true,
+            "ledger": 6434705,
+            "at": "2026-12-25T11:13:04Z"
+          },
+          {
+            "label": "Pepe opens the channel",
+            "hash": "ae519ed6f581bf01d2b372206fb22857b9ca5099da76b27d3cf24cad5eb58a96",
+            "successful": true,
+            "ledger": 6434706,
+            "at": "2026-12-25T11:13:09Z"
+          }
+        ]
+      },
+      {
+        "id": 16,
+        "title": "An OpenAI-style app through the gateway",
+        "expected": "the official SDK streams an answer; the app sees what it paid",
+        "result": "passed",
+        "observed": "13 tokens, 0.0013 USDC, 12 vouchers on channel CCF3WN3KBWX64APQHOR4DWARJAZNZM6EGTDBRSDFBU2OYDHDE2LEWNS5",
+        "refusals": [],
+        "txs": []
+      },
+      {
+        "id": 8,
+        "title": "The user cancels mid-answer",
+        "expected": "the spending stops, what arrived is paid, and the same channel serves the next answer",
+        "result": "passed",
+        "observed": "cancelled after 10 of 200 tokens, 0.001 USDC paid, nothing more signed; the next answer used the same channel",
+        "refusals": [],
+        "txs": []
+      },
+      {
+        "id": 13,
+        "title": "Change the voucher key",
+        "expected": "Pepe leaves the channel of the old key and opens one for the new key; the old one is closed and nothing is lost",
+        "result": "passed",
+        "observed": "old channel CCF3WN3KBWX64APQHOR4DWARJAZNZM6EGTDBRSDFBU2OYDHDE2LEWNS5: the provider still cashed 0.0033 USDC with the old key's voucher; new channel CBJFLJWE6DPQDDMVPON73RMSJJ7SM5IYABX6WFVXNORT6MYYSODW6R53 paid 0.0099 USDC",
+        "refusals": [],
+        "txs": [
+          {
+            "label": "the owner pins a new voucher key",
+            "hash": "3d1601a9a0eef26c36dc765122ac434fd7319fe9d868c5ad3daecb69c0fd8387",
+            "successful": true,
+            "ledger": 6434710,
+            "at": "2026-12-25T11:13:29Z"
+          },
+          {
+            "label": "Pepe opens the channel",
+            "hash": "a8e4e4bda77882e64797df32f5ff4783be4711bab9a3c7b8d56bfd66cf2e6f2e",
+            "successful": true,
+            "ledger": 6434711,
+            "at": "2026-12-25T11:13:34Z"
+          },
+          {
+            "label": "Pepe starts the close alone",
+            "hash": "3943a2b19df0c62d28640fde1a289a6588d368f28174630d21fa6d8e6147394c",
+            "successful": true,
+            "ledger": 6434713,
+            "at": "2026-12-25T11:13:44Z"
+          },
+          {
+            "label": "Pepe starts the close alone",
+            "hash": "0b9120512ebf6ef54e1e7c022b932d7ba023af6e0aef5fcab8a57d40e2796a2a",
+            "successful": true,
+            "ledger": 6434714,
+            "at": "2026-12-25T11:13:49Z"
+          }
+        ]
+      },
+      {
+        "id": 17,
+        "title": "Sell per token, prompt included",
+        "expected": "docs/SELL-PER-TOKEN.md with its own prices: Pepe refuses until it raises its ceilings, then pays prompt and answer; /close cashes both",
+        "result": "passed",
+        "observed": "60 tokens at 0.0002 plus 11 prompt tokens at 0.00005 = 0.01255 USDC; 0.01255 cashed, 0.01245 back",
+        "refusals": [
+          "Pepe, before paying: the provider asks 2000 per token, more than the 1000 Pepe accepts"
+        ],
+        "txs": [
+          {
+            "label": "The provider closes with the last voucher",
+            "hash": "86215724d46b00d1f3a7dca4c790de4f4c0a8fa3c57c6f451f7ddc6e91b4b907",
+            "successful": true,
+            "ledger": 6434721,
+            "at": "2026-12-25T11:14:24Z"
+          },
+          {
+            "label": "Pepe opened the channel (during the refused try)",
+            "hash": "2305a98b9567bd27324c7d1718df5d7cffb683ff45128e9c1f8fafada0f28c03",
+            "successful": true,
+            "ledger": 6434719,
+            "at": "2026-12-25T11:14:14Z"
+          }
+        ]
+      },
+      {
+        "id": 20,
+        "title": "Two providers in one session",
+        "expected": "one demo, one budget: each provider is paid on its own channel and cashes its own",
+        "result": "passed",
+        "observed": "A 59 tokens (0.0059 USDC), B 40 tokens (0.004 USDC); spent today +1 for both",
+        "refusals": [],
+        "txs": [
+          {
+            "label": "Pepe opens a channel to provider A",
+            "hash": "3e3d300765cb23f865e4da022087f25e2a68587caf82a8b4d2838821160e849e",
+            "successful": true,
+            "ledger": 6434723,
+            "at": "2026-12-25T11:14:34Z"
+          },
+          {
+            "label": "Pepe opens a channel to provider B",
+            "hash": "b466d9360e633cf1d8750133a53d57e1a1623744ba0ea58f761d21fe2ab184dd",
+            "successful": true,
+            "ledger": 6434724,
+            "at": "2026-12-25T11:14:39Z"
+          },
+          {
+            "label": "provider A cashes its channel",
+            "hash": "88ca1be7b4c6d66ffac04fd7f81ba0c1f1ae4cea5f0280f60dc596903b31885a",
+            "successful": true,
+            "ledger": 6434726,
+            "at": "2026-12-25T11:14:49Z"
+          },
+          {
+            "label": "provider B cashes its channel",
+            "hash": "97c300dd179f50b6e2a85249647b52c8af1d0aa5588f8c62a0d40c3e238a5f37",
+            "successful": true,
+            "ledger": 6434727,
+            "at": "2026-12-25T11:14:54Z"
+          }
+        ]
+      },
+      {
+        "id": 18,
+        "title": "All 11 attacks",
+        "expected": "11 of 11 blocked and the control payment allowed; exit 0",
+        "result": "passed",
+        "observed": "11/11 attacks blocked; 1/1 control payments allowed (not attacks; simulated, not submitted)",
+        "refusals": [
+          "channel-guard #4104 ProviderNotApproved",
+          "channel-guard #4105 BudgetExceeded",
+          "channel-guard #4116 MerchantNotApproved",
+          "channel-guard #4108 WaitTooLong",
+          "Soroban host: contract re-entry refused",
+          "channel-guard #4115 CommitmentKeyNotApproved",
+          "channel-guard #4117 PaymentTooLarge",
+          "channel-guard #4110 UnexpectedTransfer",
+          "channel contract: ed25519 voucher check failed",
+          "channel contract: ed25519 voucher check failed",
+          "provider cut-off (credit window)"
+        ],
+        "txs": [
+          {
+            "label": "Pepe opens the channel the attacks use",
+            "hash": "260a92f4c0f22b7389dd34116ec54a70659b582f10ae59866ca9763b9a37b36d",
+            "successful": true,
+            "ledger": 6434729,
+            "at": "2026-12-25T11:15:04Z"
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "title": "Hit the daily limit",
+        "expected": "payments pass up to the last base unit of the budget; the next one is refused with #4105",
+        "result": "passed",
+        "observed": "2 payments used the budget exactly (13.365 USDC spent of 13.365); 0.0000001 USDC more was refused",
+        "refusals": [
+          "one more base unit: channel-guard #4105 BudgetExceeded"
+        ],
+        "txs": [
+          {
+            "label": "the owner sets the daily limit to 13.365 USDC",
+            "hash": "3deabb08c746d4b0d98d9913546adc9c10cbe4dc9f1e735009de314032745e42",
+            "successful": true,
+            "ledger": 6434734,
+            "at": "2026-12-25T11:15:29Z"
+          },
+          {
+            "label": "payment 1, 0.01 USDC",
+            "hash": "e936f95dfeed3d6321b1c72f81171068828659d55ee0ec7b5184a29bf99ec1e1",
+            "successful": true,
+            "ledger": 6434735,
+            "at": "2026-12-25T11:15:34Z"
+          },
+          {
+            "label": "payment 2, 0.01 USDC",
+            "hash": "6e0e13d332d611e5d9710d8a71985fdd64b87391f02effabea69df493db15296",
+            "successful": true,
+            "ledger": 6434736,
+            "at": "2026-12-25T11:15:39Z"
+          },
+          {
+            "label": "the owner puts the limit back",
+            "hash": "f46f2ada5a23a4e55f8d8127eeccdae87daeb089b2fc9d562b180a43b9830dd6",
+            "successful": true,
+            "ledger": 6434738,
+            "at": "2026-12-25T11:15:49Z"
+          }
+        ]
+      }
+    ]
+  }
+}
