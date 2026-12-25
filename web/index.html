@@ -716,6 +716,7 @@
       <ul class="cards3">
         <li><h3>People running agents</h3>
           <p>Example: an overnight research agent. The owner sets <b>1 USDC a day</b> and 0.5 USDC per provider. At the demo's list price, 0.0001 USDC a token (set for the demo, not a market price), that buys up to 10,000 tokens a day across two providers. The budget counts what goes into channels.</p>
+          <p>At $2 per million tokens, near the median output price on OpenRouter's list on 25 Dec 2026, <b>the same 1 USDC buys 500,000 tokens</b>.</p>
           <p>If the agent's key is stolen, <b>at most 1 USDC leaves that day</b> (up to 2 right around 00:00 UTC, when the day resets), only to providers and merchants the owner approved. The owner can freeze it at once.</p></li>
         <li><h3>Providers who sell per use</h3>
           <p>Get paid while you stream. You hold a signed voucher for every batch and cash the last one in one transaction.</p>
@@ -731,7 +732,7 @@
         <div><b>~$0.0044</b><span>to open and close a channel (375,469 stroops: the recorded v6 open and close of 24 Dec 2026, testnet). About $0.07 when the open also renews the account's records (6,201,742 stroops: a recorded v6 open plus a simulated close).</span></div>
         <div><b>$0</b><span>for each voucher in between: signed off-chain, no transaction.</span></div>
         <div><b>~$0.00014</b><span>for one x402 payment, which is one transaction per request (11,888 stroops, recorded).</span></div>
-        <div><b>32</b><span>paid requests and the channel costs less in fees than x402. About 520 when the open renews the records.</span></div>
+        <div><b>32</b><span>paid requests and the channel costs less in fees than x402. About 520 when the open renews the records. At the demo price a 0.5 USDC channel holds only 10 answers of 500 tokens, so x402 is cheaper there.</span></div>
       </div>
       <p class="note">Testnet fees from <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/COSTS.md" target="_blank" rel="noopener">docs/COSTS.md</a> (<code>pnpm costs</code>, run of 23 Dec 2026 UTC), priced with <span style="white-space:nowrap">XLM at $0.1173 on 2026-12-24</span> (CoinGecko). Testnet XLM has no price and mainnet fees differ, so read these as scale, not a quote. The USDC paid for the answers is extra and the same either way.</p>
 
