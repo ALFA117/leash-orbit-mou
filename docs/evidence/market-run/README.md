@@ -1,8 +1,47 @@
-# One run at a market-like price: 37,161 tokens, 2 transactions (testnet, 2026-12-25 UTC)
+# Two runs at a market-like price (testnet, 2026-12-25 UTC)
+
+| | First run | Second run |
+|---|---:|---:|
+| Tokens paid | 37,161 | 60,017 |
+| Transactions | 2 | 2 |
+| Fees over value | 10.92% | **3.37%** |
+| Same answers with one x402 payment each, calculated | 18.76% | 18.70% |
+| Pepe's account | first open ever: pays the rent of its own records | had opened a channel before |
+
+Both runs are here because the difference matters: this account's first open cost 669,228 stroops and its second 322,356.
+
+## Second run: 60,017 tokens, 2 transactions
+
+Same setup, price ($2 per million output tokens) and contracts as the first run below, with the same smart account and a new channel. Target: 60,000 tokens.
+
+| | |
+|---|---:|
+| Open, 0.15 USDC deposit | [`cea717e2…`](https://stellar.expert/explorer/testnet/tx/cea717e2513c0cbcc289339b724f2e4028f22ee203940ef2cc4bf540d9e59bca), 322,356 stroops |
+| Provider's close | [`4366c8f5…`](https://stellar.expert/explorer/testnet/tx/4366c8f5db07cdfa0e9599b99f7fe209f2517c36410a4c8399fccc7c715cb94c), 22,429 stroops |
+| Answers completed without an error | 161: 113 ended on their own, 48 stopped at our 500-token limit |
+| Requests that failed | none |
+| Vouchers | 47,489 |
+| Cashed by the provider | 0.120034 USDC (0.029966 went back to Pepe) |
+| Fees, both transactions | 344,785 stroops, about $0.0040 |
+| **Fees over value** | **3.37%** |
+| One x402 payment for each completed answer, calculated | 1,913,968 stroops, 18.70% of the same value |
+
+The channel cost 18% of what 161 separate x402 payments would have cost; those payments were not made. With these fees the break-even is 30 answers, and fees drop under 5% at 40,442 tokens. Under 1% is still only calculated ([COSTS.md](../../COSTS.md)).
+
+Between the two runs we changed one thing in the provider: when one RPC request about the channel times out, it asks again before it cuts a paid answer. In the first run such time-outs cut 3 answers.
+
+Log: [run-2.json](run-2.json). Saved close: [close-2.json](close-2.json).
+
+```
+pnpm verify-close 4366c8f5db07cdfa0e9599b99f7fe209f2517c36410a4c8399fccc7c715cb94c --open cea717e2513c0cbcc289339b724f2e4028f22ee203940ef2cc4bf540d9e59bca
+pnpm verify-close --fixture docs/evidence/market-run/close-2.json   # offline
+```
+
+## First run: 37,161 tokens, 2 transactions
 
 Pepe asked plain questions through the gateway and paid $2 per million output tokens (`PRICE_PER_TOKEN=20`) over one payment channel, checked by channel-guard v6. The provider cashed once. The model was Qwen2.5-1.5B-Instruct on the developer's laptop. The run used its own fresh deployment, not the one in `deployments/testnet.json`.
 
-**It stopped early.** The target was 45,000 tokens. The public Soroban RPC began to time out (10 s), 5 answers in a row failed, and the script stopped asking and cashed what was paid. We did not run it again.
+**It stopped early.** The target was 45,000 tokens. The public Soroban RPC began to time out (10 s), 5 answers in a row failed, and the script stopped asking and cashed what was paid. The second run above came after it, with a new channel.
 
 | Step | Transaction | Time (UTC) | Fee charged (stroops) |
 |---|---|---|---:|
@@ -11,24 +50,24 @@ Pepe asked plain questions through the gateway and paid $2 per million output to
 
 There was no top-up and no third transaction: the script lists everything the two paying accounts sent during the run, and it is these two.
 
-## Result
+### Result
 
 | | |
 |---|---:|
-| Whole answers | 100 (36,842 tokens) |
-| Answers that failed | 6: 3 were cut off and paid for the 319 tokens that arrived, 3 paid nothing |
+| Answers completed without an error | 100 (36,842 tokens): 68 ended on their own, 32 stopped at our 500-token limit |
+| Requests that failed | 6: 3 broke off and were paid for the 319 tokens that arrived, 3 paid nothing |
 | Tokens paid | 37,161 |
 | Vouchers | 29,682 |
 | Cashed by the provider | 0.074322 USDC (0.025678 went back to Pepe) |
 | Fees, both transactions | 691,646 stroops = 0.0691646 XLM, about $0.0081 |
 | **Fees over value** | **10.92%** |
-| One x402 payment for each of the 100 whole answers, calculated | 1,188,800 stroops, 18.76% of the same value |
+| One x402 payment for each of the 100 completed answers, calculated | 1,188,800 stroops, 18.76% of the same value |
 
 The channel cost 58% of what 100 separate x402 payments would have cost. With these fees the break-even is 59 answers. Fees are Horizon `fee_charged`. The x402 figure uses the payment recorded in [COSTS.md](../../COSTS.md) (11,888 stroops); those 100 payments were not made. Dollars use the same XLM price as COSTS.md ($0.117294, 2026-12-24) and 1 USDC = $1.
 
-**Why the share is above 5%.** COSTS.md calculated about 44,000 tokens for fees under 5%, from an open of 353,023 stroops. This open cost 669,228, of which 643,983 was rent. It was the first open of a new account: it created 5 ledger entries (the other open created 4) and extended 3. At this run's fees, 5% needs 81,126 tokens, so the full 45,000 would not have reached it either.
+**Why the share is above 5%.** COSTS.md calculated about 44,000 tokens for fees under 5%, from an open of 353,023 stroops. This open cost 669,228, of which 643,983 was rent. It was the first open of a new account: it created 5 ledger entries, against 4 in the other open. Both extended 3. The other open paid 327,765 stroops of rent. We did not measure how the rent splits between entries. At this run's fees, 5% needs 81,126 tokens, so the full 45,000 would not have reached it either.
 
-## Check it
+### Check it
 
 ```
 pnpm verify-close cb415159e668d31315ff3585819ad06bda149ce7f47e6a78e6a4bbe47d2fd647 --open 7ca477a8c68969924894893543b4390d579832b23caf5cb0036f69012bb18cbb
@@ -37,7 +76,7 @@ pnpm verify-close --fixture docs/evidence/market-run/close.json   # offline, fro
 
 Both gave `27 of 27 checks passed` on 2026-12-25, with a note that this is another deployment of channel-guard. RPC keeps a transaction's events for about 7 days, so the live command will run fewer checks later; the offline one will not. The tool's token line uses the default price, so divide the 743,220 base units by 20 for this run.
 
-- [run.json](run.json): settings, contracts, both transactions, every question and answer with its tokens, vouchers and payment, and the 6 failures. `summary.tokens` and `summary.vouchers` count whole answers only; `gateway` includes the cut-off ones.
+- [run.json](run.json): settings, contracts, both transactions, every question and answer with its tokens, vouchers and payment, and the 6 failures. `summary.tokens` and `summary.vouchers` count completed answers only; `gateway` includes the failed ones that were partly paid.
 - [close.json](close.json): what `verify-close` read from testnet.
 - [test/market-run.test.ts](../../../test/market-run.test.ts) checks that the log adds up to the amount cashed.
 
@@ -58,9 +97,9 @@ This run took 28 minutes on a laptop that was busy with other work.
 
 ## Limits
 
-- Testnet fees and rent, one run, one laptop. Not a mainnet quote.
+- Testnet fees and rent, two runs, one laptop. Not a mainnet quote.
 - We asked the questions ourselves, from a fixed list in the script. This is not customer demand.
-- A paid token is 5 characters of the answer, which is how the provider and Pepe count. The model's own tokenizer gives 38,706 tokens for the 100 whole answers, against 36,842 paid.
+- A paid token is 5 characters of the answer, which is how the provider and Pepe count. The model's own tokenizer gives 38,706 tokens for the 100 completed answers, against 36,842 paid.
 - The chain proves the amount cashed and the signature on the last voucher. The token and voucher counts and the texts come from our own log.
 - The answers come from a small model and contain mistakes. They are here as payment evidence only.
 - $2 per million is a market-like price, not a claim that this model would sell at it.
