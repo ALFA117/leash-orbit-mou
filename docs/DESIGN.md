@@ -72,7 +72,9 @@ channel-guard does not replace these. We ran it with each of them on testnet:
 - **x402.** On v6, Pepe's leashed smart account paid an approved merchant 0.01 USDC through the public x402.org facilitator, which verified and settled it: [`709ead3d…`](https://stellar.expert/explorer/testnet/tx/709ead3d0aa8609f074175ab61bd9b441bc85152fc69cbb3c7fafcbcd741a12e). The simulated fee was 19,823 stroops (resource fee 19,723 plus 100 for inclusion), under the 50,000-stroop default ceiling of the `@x402/stellar` facilitator (the public facilitator does not publish its own). The same payment to a provider, which is not a merchant, is refused with `#4116 MerchantNotApproved`, and 0.2 USDC, over the 0.1 USDC cap, with `#4117 PaymentTooLarge`. On a direct payment the guard publishes no event and extends no TTL, because x402 facilitators refuse payments that emit any event other than the token's `transfer`. Details: [interop/x402](../interop/x402/README.md).
 - **Smart Account Kit.** channel-guard v6 was added with the ordinary `add_context_rule` to a wallet running the canonical OpenZeppelin `stellar-accounts` v0.8.0 wasm, deployed and signed with [Smart Account Kit](https://github.com/stellar/smart-account-kit) 0.11.1. The agent rule opened a guarded channel, paid an approved merchant 0.01 USDC directly, was refused a transfer to a stranger (#4116), a payment over `max_payment` (#4117) and a channel to a stranger (#4104), and got its channel money back. Run of 2026-12-23, 03:49–03:51 UTC; every hash is in [interop/sak/result-testnet.v6.json](../interop/sak/result-testnet.v6.json). The v5 run of 2026-12-22 is kept in [interop/sak/result-testnet.json](../interop/sak/result-testnet.json).
 
-As far as we know, no other smart-account policy guards payment channels that do not exist yet. Tell us if we missed one. That core idea is channel-guard v1, from 13 December; what we built on it during the period is listed in the README's [Built during the submission period](../README.md#built-during-the-submission-period).
+**The one other policy we know of that does this.** [Tollstream's provider-policy](https://github.com/CodingRangga22/tollstream/blob/7e9953fbadd/contracts/provider-policy/src/lib.rs) (same hackathon, on testnet since 2026-12-21 01:19 UTC) also derives the address of a channel that does not exist yet and lets only that deposit through. Until 25 December this page said we knew of none; that was no longer true. channel-guard v1 was on testnet on 2026-12-14 04:42 UTC ([`CDZX7PFI…`](https://stellar.expert/explorer/testnet/contract/CDZX7PFIEDTRNWACWXERMRVTQEMANHM2MBCTTIIV4DCL5PWIROVJBZXD)). We read both at source level: Tollstream has a cap per channel, a rolling window for the total (OpenZeppelin's `spending_limit`, where ours restarts at 00:00 UTC) and agent rules created with an expiry, which we do not. channel-guard has a voucher key pinned by the owner, a cap on the refund wait, top-ups, direct payments to approved merchants, a freeze, and approvals that expire with their ledger. Tell us if we missed another.
+
+That core idea is channel-guard v1, from 13 December (Mexico City time); what we built on it during the period is listed in the README's [Built during the submission period](../README.md#built-during-the-submission-period).
 
 ## Why soroban-sdk 28
 
@@ -89,11 +91,11 @@ CI holds our code to both, with warnings as errors: `cargo fmt -p channel-guard 
 
 ## Design notes: logo, type, color and page structure
 
-Redesigned on 2026-12-16 and again on 2026-12-17. The first version was hard to read: black capitals, the same thick border on everything, five accent colors and floating coins. The green version fixed the reading but still looked generic and had a weak logo, so three directions were drawn side by side and the black and yellow one was chosen.
+Redesigned on 2026-12-16 and 2026-12-17; on 2026-12-25 it gained the orbit background and the small motions below. Tokens and rules: [design-system/leash-orbit-mou/MASTER.md](../design-system/leash-orbit-mou/MASTER.md). The first version was hard to read: black capitals, the same thick border on everything, five accent colors and floating coins. The green version fixed the reading but still looked generic and had a weak logo, so three directions were drawn side by side and the black and yellow one was chosen.
 
 | Before | After (light) | After (dark) |
 |---|---|---|
-| ![before](design/v3-desktop-dark.png) | ![after, light](design/v5-desktop-light.png) | ![after, dark](design/v5-desktop-dark.png) |
+| ![before](design/v3-desktop-dark.png) | ![after, light](design/v7-desktop-light.png) | ![after, dark](design/v7-desktop-dark.png) |
 
 **Logo.** `web/logo.svg`. A planet with a ring and a small moon on a yellow square. The planet is the owner, the ring is the leash and the orbit, and the moon is Pepe going around inside it. It keeps its own colors on light and on dark, and reads at 16 px.
 
@@ -105,6 +107,8 @@ Redesigned on 2026-12-16 and again on 2026-12-17. The first version was hard to 
 
 **Structure.** The landing opens with the message and the demo video right under it, so the product is the first picture. Then one idea per section: what one answer costs, the six rules, the attacks, what happens when something goes wrong, how to use it. The live demo puts the question on the left, and the counters and the leash on the right.
 
-**Motion.** Only what carries meaning: a result fades in and a payment counter moves. All of it stops with reduced motion.
+**Background.** The logo, drawn large in 3D on one canvas (`web/orbit.js`, no library). A yellow leash goes around the headline, payments run along it, and the moon is Pepe: now and then it pulls outward and the leash brings it back. It never passes behind a paragraph or a button. Below the hero only a thin arc stays in the right margin, where Pepe advances with the reading; on phones there is no arc. An earlier try let the orbit cross the text and was dropped because it was hard to read. The drawing stops when the hero is off screen or the tab is hidden.
 
-**Light and dark.** The page follows the system setting until you press the sun or moon button, and then remembers your choice.
+**Motion.** Only what carries meaning, in `web/micro.js`: the theme switch, the choices of the try box, the answer on its way, the sections menu on phones, the progress of *Run all attacks*, and the main button, which leans toward a mouse. The progress bar counts real answers and never fills when a run is stopped early. *Freeze Pepe* has no motion, because an emergency has to be instant. With reduced motion nothing changes position by itself. The page works without these files.
+
+**Light and dark.** The page follows the system setting until you use the switch, and then remembers your choice.

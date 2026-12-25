@@ -1,0 +1,41 @@
+# Leash Orbit Mou: design system
+
+What the page (`web/index.html`) really uses. The first draft came from a local style generator (UI/UX Pro Max, query "fintech developer tool security minimal"). It proposed navy and green, IBM Plex Sans and a dark-only page. We kept its rules on contrast, visible focus, 150 to 300 ms transitions, staggered entrances, reduced motion and SVG icons, and kept our own brand for the rest. The reasons are in [docs/DESIGN.md](../../docs/DESIGN.md#design-notes-logo-type-color-and-page-structure).
+
+## Color
+
+One brand color. Every color in a component is one of these tokens.
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--bg` | `#F7F7F8` | `#111113` | page |
+| `--surface` | `#FFFFFF` | `#1B1B1F` | cards, menu |
+| `--tint` | `#EEEEF1` | `#25252A` | quiet blocks, hover |
+| `--rail` | `#DADAE0` | `#35353C` | track of a switch, a choice or a progress bar |
+| `--pill` | `#FFFFFF` | `#55555F` | the chosen option |
+| `--ink` / `--muted` | `#141416` / `#55555E` | `#F2F2F4` / `#A9A9B3` | text |
+| `--accent` | `#141416` | `#FFC62E` | the one main button of a zone |
+| `--brand` | `#FFC62E` | `#FFC62E` | logo, highlight, link underline, the leash |
+| `--error` | `#B3261E` | `#FF9C94` | error or danger, always with an icon and a word |
+
+## Type and shape
+
+- Figtree for everything, JetBrains Mono for ids and code. Display 36 to 64 px, title 32 to 50, heading 21, body 18 (17 on phones). Nothing under 14 px.
+- Radius 8 px; 6 px inside a rail, 12 px on the menu, round only on the theme switch.
+- Touch targets of 44 px or more. No sideways scroll at 320 px.
+
+## Motion
+
+Only `transform`, `opacity` and `clip-path`. Springs where a person can interrupt, 150 to 600 ms curves elsewhere. With *Reduce motion*, position never animates: color or a short fade says the same. It is followed live, not only on load. The page works without either file.
+
+| Where | What moves | File |
+|---|---|---|
+| Background | the logo's orbit around the headline; in the margin, Pepe advances with the reading | `web/orbit.js` |
+| Theme switch | the knob stretches toward where it goes | `web/micro.js` |
+| Main button of the hero | leans toward a mouse that comes near; never on touch | `web/micro.js` |
+| "What Pepe does", "Who gets the money", "Who signs" | one pill slides to the choice | `web/micro.js` |
+| Answer of the try box | its outline, then one pass of light uncovers it | `web/micro.js` |
+| Sections menu, phones and tablets | grows out of its button | `web/micro.js` |
+| *Run all attacks* (demo) | the button becomes the real progress of the run | `web/micro.js` |
+
+Never: motion on *Freeze Pepe* (an emergency has to be instant), press-and-hold to confirm, or a motion that is the only way to know something.

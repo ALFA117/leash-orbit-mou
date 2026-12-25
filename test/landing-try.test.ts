@@ -133,7 +133,12 @@ test("README and OPERATIONS say run.sh comes before pnpm demo, and name the owne
 });
 
 test("the heading over the new pieces claims no more than its text", () => {
-  assert.match(page, /As far as we know, no other policy guards payment channels/);
+  // Tollstream's policy also guards channels that do not exist yet, so "no other policy" would be false in any of these.
+  for (const f of ["web/index.html", "README.md", "SUBMISSION.md", "docs/DESIGN.md"]) {
+    const text = readFileSync(join(import.meta.dirname, "..", f), "utf8");
+    assert.match(text, /github\.com\/CodingRangga22\/tollstream/, `${f} names the other policy`);
+    assert.doesNotMatch(text, /no other (smart-account )?policy guards/, f);
+  }
   assert.match(page, /<h2 id="t-why">What was missing<\/h2>/);
   assert.match(page.match(/<p class="hard">.*/)?.[0] ?? "", /channel-guard<\/span>, our on-chain rulebook, checks it first/, "the hero says what channel-guard is");
 });

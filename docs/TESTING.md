@@ -12,7 +12,7 @@ No keys are needed for the first seven rows. Times are rough.
 
 | Time | Command | What you should see |
 |---|---|---|
-| 1 min | `pnpm install && pnpm test` | 600 TypeScript tests pass, none skipped |
+| 1 min | `pnpm install && pnpm test` | 601 TypeScript tests pass, none skipped |
 | 2 min | `cargo test --locked --workspace` (needs Rust) | 149 contract tests pass, 121 of ours |
 | seconds | `pnpm verify-close 7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020` | 30 of 30 checks on a real cash-out, from public data only |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) in the browser | channel-guard refusing on testnet, with a key that is public on purpose |
