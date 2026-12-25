@@ -1,0 +1,332 @@
+/**
+ * `pnpm rescue`, against a fake chain where a thief with the agent's key restarts every refund wait:
+ * the dry run sends nothing, a run ends with all the money back, and a run cut off after any step is
+ * finished by the next one without repeating a step.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Address, Keypair, Networks, SorobanDataBuilder, StrKey, type Transaction, nativeToScVal, type rpc, xdr } from "@stellar/stellar-sdk";
+import { ChannelBook, type SavedChannel } from "../src/agent/book.ts";
+import type { Deployment } from "../src/lib/config.ts";
+import { closeStart } from "../src/lib/channel.ts";
+import { Soroban, SorobanError, type SmartAccountAuth, type TxResult } from "../src/lib/soroban.ts";
+import { onlyThisCall, parseRescueArgs, rescue, type RescueActors } from "../src/owner/rescue.ts";
+import { fakeChain } from "./fake-chain.ts";
+
+const id = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
+const CODE = "ab".repeat(32);
+const ownerKey = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9));
+const OWNER_HEX = Buffer.from(ownerKey.rawPublicKey()).toString("hex");
+const AGENT_HEX = Buffer.from(Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).rawPublicKey()).toString("hex");
+const signer = (hex: string) => ["External", id(90), Buffer.from(hex, "hex")];
+const refused = (code: number, contract = "") => new SorobanError(`HostError: Error(Contract, #${code})`, undefined, [{ contract, code }]);
+const record = (channel: string, over: Partial<SavedChannel> = {}): SavedChannel => ({ channel, provider: "G", commitmentPublicHex: "", signed: "0", status: "open", createdAt: 1, ...over });
+
+/** Pepe's account with its two rules, channel-guard's freeze, and channels that follow the contract's rules on closing. */
+function world() {
+  const { chain, sb: base, dep } = fakeChain();
+  Object.assign(dep, { network: "testnet", channelWasmHash: CODE, ownerRuleId: 0, ownerPublicKey: OWNER_HEX, agentPublicKey: AGENT_HEX });
+  const dir = mkdtempSync(join(tmpdir(), "leash-rescue-"));
+  const w = {
+    chain,
+    dep,
+    bookFile: join(dir, "pepe-channels.json"),
+    lines: [] as string[],
+    frozen: false,
+    rule: { signers: [signer(AGENT_HEX)] as unknown[], policies: [dep.channelGuard] } as { signers: unknown[]; policies: unknown[] } | undefined,
+    code: new Map<string, string>(),
+    /** What took effect on the chain, in order: "method contract". */
+    done: [] as string[],
+    /** The process is "killed" right after this many calls took effect: then nothing answers any more. */
+    dieAfter: Number.POSITIVE_INFINITY,
+    /** Runs at each look at the ledger: where the thief plays. */
+    onLedger: async () => {},
+    o: undefined as unknown as RescueActors,
+    channel(n: number, over: Partial<{ to: string; from: string; deposited: bigint; closeAt: number }> = {}) {
+      chain.channels.set(id(n), { from: dep.pepeAccount, to: dep.provider, commitmentKey: "00".repeat(32), deposited: 5_000_000n, withdrawn: 0n, refunded: false, ...over });
+      return id(n);
+    },
+    /** The thief calls close_start with the agent's key. */
+    thief: (channel: string) => closeStart(w.o.sb as unknown as Soroban, { ...w.o.owner, ruleId: 1 }, channel),
+    run: (channels: string[] = []) => rescue(w.o, { bookFile: w.bookFile, channels, out: (l) => void w.lines.push(l), pollMs: 1 }),
+    writes: () => w.done.map((d) => d.split(" ")[0]),
+  };
+  const alive = () => {
+    if (w.done.length >= w.dieAfter) throw new Error("killed");
+  };
+  const invoke = async (contract: string, method: string, args: xdr.ScVal[], auth?: SmartAccountAuth): Promise<TxResult> => {
+    alive();
+    if (auth?.ruleId === 1 && !w.rule) throw refused(3000, dep.pepeAccount);
+    const c = chain.channels.get(contract);
+    if (method === "set_frozen") {
+      if (!w.rule) throw refused(4100, dep.channelGuard);
+      w.frozen = true;
+    } else if (method === "remove_context_rule") {
+      assert.equal(contract, dep.pepeAccount);
+      if (!w.rule) throw refused(3000, dep.pepeAccount);
+      w.rule = undefined;
+    } else if (method === "close_start" && c?.closeAt !== undefined && chain.ledger >= c.closeAt) throw refused(4, contract);
+    else if (method === "refund" && (c?.closeAt === undefined || chain.ledger < c.closeAt)) throw refused(c?.closeAt === undefined ? 2 : 3, contract);
+    else await base.invoke(contract, method, args, auth);
+    if (auth?.ruleId === 0) w.done.push(`${method} ${contract}`);
+    alive();
+    return { hash: `hash-${method}-${w.done.length}`, ledger: chain.ledger, returnValue: undefined };
+  };
+  const sb = {
+    ...base,
+    invoke,
+    async read(contract: string, method: string, ...args: xdr.ScVal[]) {
+      alive();
+      if (method === "get_context_rule") {
+        if (!w.rule) throw new SorobanError("HostError: Error(Contract, #3000)");
+        return w.rule;
+      }
+      if (method === "get_context_rules_count") return w.rule ? 2 : 1;
+      if (method === "frozen") return w.frozen;
+      return base.read(contract, method, ...args);
+    },
+    server: {
+      async getContractData(contract: string) {
+        alive();
+        const d = await base.server.getContractData(contract);
+        (d.val.contractData.val.instance as { executable: unknown }).executable = { type: "contractExecutableWasm", wasmHash: { value: Buffer.from(w.code.get(contract) ?? CODE, "hex") } };
+        return d;
+      },
+      async getLatestLedger() {
+        alive();
+        await w.onLedger();
+        return base.server.getLatestLedger();
+      },
+    },
+  };
+  w.o = {
+    dep,
+    sb: sb as unknown as RescueActors["sb"],
+    owner: { account: dep.pepeAccount, ruleId: 0, signer: { secretHex: "", publicHex: OWNER_HEX, verifier: id(90) } },
+    feePayer: ownerKey.publicKey(),
+    dryRun: false,
+  };
+  return w;
+}
+
+test("a thief who keeps restarting the wait is locked out, and every channel comes back", async () => {
+  const w = world();
+  const [a, b] = [w.channel(11), w.channel(12)];
+  new ChannelBook(w.bookFile).put(record(a));
+  let restarted = 0;
+  let stopped = 0;
+  // Before the rescue: frozen, and the thief still moves the end of the wait.
+  w.frozen = true;
+  await w.thief(a);
+  const first = w.chain.channels.get(a)!.closeAt!;
+  w.chain.ledger += 11;
+  await w.thief(a);
+  assert.ok(w.chain.channels.get(a)!.closeAt! > first);
+  w.frozen = false;
+  w.onLedger = async () => {
+    await w.thief(a).then(() => restarted++, () => stopped++);
+  };
+  const r = await w.run([b]);
+  assert.deepEqual(r, { refunded: 10_000_000n, problems: [] });
+  assert.equal(restarted, 0);
+  assert.ok(stopped > 1);
+  // The thief started a's close, so only b needs one. The lock-out comes first.
+  assert.deepEqual(w.done, [`set_frozen ${w.dep.channelGuard}`, `remove_context_rule ${w.dep.pepeAccount}`, `close_start ${b}`, `refund ${a}`, `refund ${b}`]);
+  const saved = new ChannelBook(w.bookFile).all();
+  assert.deepEqual(saved.map((c) => [c.channel, c.status, c.refundTx]), [[a, "closed", "hash-refund-4"]], "the named channel is not added to Pepe's book");
+  const text = w.lines.join("\n");
+  for (const h of ["hash-set_frozen-1", "hash-remove_context_rule-2", "hash-close_start-3", "hash-refund-4", "hash-refund-5"]) assert.ok(text.includes(h), h);
+  assert.match(text, /waiting: ledger \d+ of \d+ \(\d+ left, about \d+ s\)/);
+  assert.match(text, /Pepe cannot pay any more until the owner installs a new agent rule/);
+});
+
+test("cut off after any step, the next run finishes it and repeats nothing", async () => {
+  const all = ["set_frozen", "remove_context_rule", "close_start", "close_start", "refund", "refund"];
+  for (let n = 1; n <= all.length; n++) {
+    const w = world();
+    const book = new ChannelBook(w.bookFile);
+    book.put(record(w.channel(11)), record(w.channel(12), { createdAt: 2 }));
+    w.dieAfter = n;
+    await w.run().catch(() => {});
+    assert.equal(w.done.length, n);
+    w.dieAfter = Number.POSITIVE_INFINITY;
+    const r = await w.run();
+    assert.deepEqual(r.problems, [], `cut after ${n}`);
+    assert.deepEqual(w.writes(), all, `cut after ${n}`);
+    assert.ok([...w.chain.channels.values()].every((c) => c.refunded));
+    // A third run has nothing left to do.
+    assert.deepEqual(await w.run(), { refunded: 0n, problems: [] });
+    assert.equal(w.done.length, all.length);
+  }
+});
+
+test("a rule already removed, a close already started and a channel already refunded are fine", async () => {
+  const w = world();
+  w.rule = undefined;
+  const closing = w.channel(11, { closeAt: 110 });
+  const over = w.channel(12, { closeAt: 50 });
+  w.channel(13, { closeAt: 50 });
+  w.chain.channels.get(id(13))!.refunded = true;
+  new ChannelBook(w.bookFile).put(record(closing, { status: "closing" }), record(over), record(id(13), { status: "closed" }), record(id(14), { status: "pending" }));
+  const r = await w.run();
+  assert.deepEqual(r, { refunded: 10_000_000n, problems: [] });
+  assert.deepEqual(w.done.sort(), [`refund ${closing}`, `refund ${over}`]);
+  assert.match(w.lines.join("\n"), /rule 1 is already gone[\s\S]*2 channel\(s\) held nothing/);
+});
+
+test("the provider may cash its last voucher during the wait: the rest is counted, with no refund of ours", async () => {
+  const w = world();
+  const a = w.channel(11);
+  w.onLedger = async () => {
+    const c = w.chain.channels.get(a)!;
+    Object.assign(c, { withdrawn: 1_000_000n, refunded: true, closeAt: w.chain.ledger });
+  };
+  assert.deepEqual(await w.run([a]), { refunded: 4_000_000n, problems: [] });
+  assert.ok(!w.writes().includes("refund"));
+  assert.match(w.lines.join("\n"), /provider cashed 0\.1 USDC/);
+});
+
+test("the owner signs for no contract that is not Pepe's channel, and the others still come back", async () => {
+  const w = world();
+  const good = w.channel(11);
+  const fake = w.channel(12);
+  w.code.set(fake, "cd".repeat(32));
+  const others = w.channel(13, { from: id(77) });
+  const r = await w.run([fake, others, good, id(14)]);
+  assert.equal(r.refunded, 5_000_000n);
+  assert.equal(r.problems.length, 3);
+  for (const [c, why] of [[fake, /does not run this deployment's channel code/], [others, /not to Pepe's account/], [id(14), /not found/]] as const) {
+    assert.match(r.problems.find((p) => p.startsWith(c)) ?? "", why);
+  }
+  assert.ok(w.done.every((d) => !d.includes(fake) && !d.includes(others)), w.done.join());
+});
+
+test("onlyThisCall refuses a call with another one inside it, or another call", () => {
+  const call = (contract: string, fn: string, sub: xdr.SorobanAuthorizedInvocation[] = []) =>
+    new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(new xdr.InvokeContractArgs({ contractAddress: new Address(contract).toScAddress(), functionName: fn, args: [] })),
+      subInvocations: sub,
+    });
+  const check = (rootInvocation: xdr.SorobanAuthorizedInvocation) => onlyThisCall(id(11), "close_start")({ rootInvocation } as xdr.SorobanAuthorizationEntry);
+  check(call(id(11), "close_start"));
+  assert.throws(() => check(call(id(11), "close_start", [call(id(4), "transfer")])), /asks the owner to sign more/);
+  assert.throws(() => check(call(id(4), "transfer")), /asks the owner to sign more/);
+  assert.throws(() => check(call(id(12), "close_start")), /asks the owner to sign more/);
+});
+
+test("it never removes the owner's rule, or one it does not know", async () => {
+  const cases: [string, (w: ReturnType<typeof world>) => void, RegExp][] = [
+    ["same id", (w) => Object.assign(w.dep, { agentRuleId: 0 }), /owner's own rule/],
+    ["owner's key", (w) => w.rule!.signers.push(signer(OWNER_HEX)), /holds the owner's key/],
+    ["stranger", (w) => Object.assign(w.rule!, { signers: [signer("77".repeat(32))], policies: [] }), /neither channel-guard nor the agent's key/],
+  ];
+  for (const [name, change, why] of cases) {
+    const w = world();
+    w.channel(11);
+    change(w);
+    await assert.rejects(w.run([id(11)]), why, name);
+    assert.deepEqual(w.done, [], name);
+  }
+});
+
+test("an agent's rule left with no channel-guard is removed at once, with nothing to freeze", async () => {
+  const w = world();
+  w.rule!.policies = [];
+  const r = await w.run([w.channel(11)]);
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(w.writes(), ["remove_context_rule", "close_start", "refund"]);
+});
+
+test("a book that cannot be read does not stop the lock-out or the named channels", async () => {
+  const w = world();
+  writeFileSync(w.bookFile, "{ half a file");
+  const r = await w.run([w.channel(11)]);
+  assert.equal(r.refunded, 5_000_000n);
+  assert.match(r.problems.join(), /book was not read/);
+  assert.equal(readFileSync(w.bookFile, "utf8"), "{ half a file");
+});
+
+test("the RPC failing for a while during the wait does not end the run", async () => {
+  const w = world();
+  let fails = 3;
+  w.onLedger = async () => {
+    if (fails-- > 0) throw new Error("fetch failed");
+  };
+  assert.deepEqual(await w.run([w.channel(11)]), { refunded: 5_000_000n, problems: [] });
+});
+
+test("the command line takes channel ids and --yes, and nothing else", () => {
+  assert.deepEqual(parseRescueArgs([]), { yes: false, channels: [] });
+  assert.deepEqual(parseRescueArgs([id(1), "--yes", id(1)]), { yes: true, channels: [id(1)] });
+  for (const bad of [["-y"], ["yes"], ["--yess"], [ownerKey.publicKey()], ["--yes", "--dry-run"]]) assert.throws(() => parseRescueArgs(bad), Error, bad.join(" "));
+});
+
+test("the dry run, with the real client on a fake RPC, sends nothing, changes no file and says what it would do", async () => {
+  const w = world();
+  const a = w.channel(11);
+  const b = w.channel(12, { closeAt: 5_000 });
+  // An old book, which Pepe itself would rewrite when it reads it.
+  const old = JSON.stringify({ G: { channel: a, provider: "G", signed: "0" } });
+  writeFileSync(w.bookFile, old);
+  const signed: string[] = [];
+  let sent = 0;
+  const u32 = xdr.ScVal.scvU32;
+  const sym = xdr.ScVal.scvSymbol;
+  const entry = (k: string, val: xdr.ScVal) => new xdr.ScMapEntry({ key: sym(k), val });
+  const rule = xdr.ScVal.scvMap([
+    entry("policies", xdr.ScVal.scvVec([new Address(w.dep.channelGuard).toScVal()])),
+    entry("signers", xdr.ScVal.scvVec([xdr.ScVal.scvVec([sym("External"), new Address(id(90)).toScVal(), xdr.ScVal.scvBytes(Buffer.from(AGENT_HEX, "hex"))])])),
+  ]);
+  const server = {
+    getContractData: (c: string) => w.o.sb.server.getContractData(c, xdr.ScVal.scvLedgerKeyContractInstance()),
+    getLedgerEntries: async () => ({ entries: [], latestLedger: 1 }),
+    getLatestLedger: async () => ({ id: "x", sequence: 1_000, protocolVersion: 23 }),
+    async simulateTransaction(tx: Transaction) {
+      const op = tx.operations[0] as unknown as { func: { invokeContract: xdr.InvokeContractArgs }; auth?: xdr.SorobanAuthorizationEntry[] };
+      const args = op.func.invokeContract;
+      const contract = Address.fromScAddress(args.contractAddress).toString();
+      const method = args.functionName.toString();
+      const ok = (retval: xdr.ScVal, auth: xdr.SorobanAuthorizationEntry[] = []) => ({ _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "100", transactionData: new SorobanDataBuilder(), result: { auth, retval } });
+      if (method === "get_context_rule") return ok(rule);
+      if (method === "get_context_rules_count") return ok(u32(2));
+      if (method === "frozen") return ok(xdr.ScVal.scvBool(false));
+      if (["balance", "deposited", "withdrawn"].includes(method)) return ok(nativeToScVal(await w.o.sb.read(contract, method), { type: "i128" }));
+      if (op.auth?.length) {
+        signed.push(`${method} ${contract}`);
+        return ok(xdr.ScVal.scvVoid());
+      }
+      const credentials = xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new xdr.SorobanAddressCredentials({ address: new Address(w.dep.pepeAccount).toScAddress(), nonce: xdr.Int64.fromString("7"), signatureExpirationLedger: 0, signature: xdr.ScVal.scvVoid() }),
+      );
+      const rootInvocation = new xdr.SorobanAuthorizedInvocation({ function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(args), subInvocations: [] });
+      return ok(xdr.ScVal.scvVoid(), [new xdr.SorobanAuthorizationEntry({ credentials, rootInvocation })]);
+    },
+    async sendTransaction() {
+      sent++;
+      throw new Error("a dry run must not send");
+    },
+  } as unknown as rpc.Server;
+  const dep = { ...w.dep, networkPassphrase: Networks.TESTNET } as Deployment;
+  const secretHex = Buffer.alloc(32, 9).toString("hex");
+  const o: RescueActors = { ...w.o, dep, dryRun: true, sb: new Soroban(dep, ownerKey, true, { server, simulateUnfunded: true }), owner: { ...w.o.owner, signer: { ...w.o.owner.signer, secretHex } } };
+  const lines: string[] = [];
+  const r = await rescue(o, { bookFile: w.bookFile, channels: [b], out: (l) => void lines.push(l), pollMs: 1 });
+
+  assert.deepEqual(r, { refunded: 0n, problems: [] });
+  assert.equal(sent, 0);
+  assert.deepEqual(w.done, []);
+  assert.deepEqual(signed, [`set_frozen ${w.dep.channelGuard}`, `remove_context_rule ${w.dep.pepeAccount}`], "only the simulation saw signatures");
+  assert.equal(readFileSync(w.bookFile, "utf8"), old);
+  const text = lines.join("\n");
+  assert.match(text, /^Dry run: nothing is sent/);
+  assert.match(text, /1\. Freeze Pepe/);
+  assert.match(text, /2\. Remove the agent's rule 1/);
+  assert.match(text, /3\. Take the money back from 2 channel\(s\), 1 USDC in all/);
+  assert.ok(text.includes(`${a} (Pepe's book): 0.5 USDC, provider ${w.dep.provider}: close_start, wait 12 ledgers (about 60 s), refund`));
+  assert.ok(text.includes(`${b} (named here): 0.5 USDC, provider ${w.dep.provider}: its close is already started, wait until ledger 5000, refund`));
+  assert.match(text, /Pepe cannot pay any more until the owner installs a new agent rule/);
+  assert.ok(text.endsWith(`Nothing was sent. To do it: pnpm rescue ${b} --yes`));
+});

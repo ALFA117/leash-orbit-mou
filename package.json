@@ -27,6 +27,7 @@
     "approve-provider": "tsx src/owner/approve-provider.ts",
     "freeze": "tsx src/owner/freeze-cli.ts on",
     "unfreeze": "tsx src/owner/freeze-cli.ts off",
+    "rescue": "tsx src/owner/rescue-cli.ts",
     "prove-hidden-call": "tsx src/owner/prove-hidden-call.ts",
     "prove-revoke": "tsx src/owner/prove-revoke.ts",
     "verify-live": "tsx scripts/verify-live.ts",

@@ -97,14 +97,15 @@ export function maxProviderMessageBytes(maxTokens: number): number {
   return Math.min(64 * 1024 + 2 * maxTokens * CHARS_PER_TOKEN * 6, 100 * 1024 * 1024);
 }
 
-const notFound = (e: unknown) => (e as { code?: number }).code === 404;
+/** The RPC answered that it knows no such contract. */
+export const notFound = (e: unknown) => (e as { code?: number }).code === 404;
 /** channel-guard's #4109 UnknownChannel: the refusal is about this channel, not about Pepe's budget or a freeze. */
 const unknownToGuard = (e: unknown, guard: string) => e instanceof SorobanError && e.contractId === guard && e.contractCode === 4109;
 /**
  * Nothing is left in the channel, by two answers of the RPC that agree: its balance, and its record of a close
  * (or of everything paid out). One wrong "balance 0" alone must not make Pepe forget a deposit.
  */
-const emptied = (st: ChannelState) => st.balance === 0n && (st.closeEffectiveAt !== undefined || (st.deposited > 0n && st.withdrawn >= st.deposited));
+export const emptied = (st: ChannelState) => st.balance === 0n && (st.closeEffectiveAt !== undefined || (st.deposited > 0n && st.withdrawn >= st.deposited));
 const usdc = (n: bigint) => Number(n) / 1e7;
 
 export class Pepe {

@@ -54,7 +54,7 @@ export interface LoadOwnerOptions {
  * set) or the same names in the environment. Never reads the agent's, the vouchers' or the
  * provider's file.
  */
-export function loadOwner(o: LoadOwnerOptions = {}): OwnerActors {
+export function loadOwner(o: LoadOwnerOptions = {}): OwnerActors & { sb: Soroban } {
   const dep = loadDeployment();
   const s = (o.secrets ?? loadSecrets)("owner");
   const secretHex = need(s, "OWNER_SECRET_HEX");

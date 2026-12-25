@@ -426,6 +426,7 @@ const ENTRY_POINTS: [string, string[]][] = [
   ["src/owner/approve-provider.ts", [P2]],
   ["src/owner/owner-cli.ts", ["limit", "3"]],
   ["src/owner/owner-cli.ts", ["keep-alive"]],
+  ["src/owner/rescue-cli.ts", ["--yes"]],
 ];
 
 for (const [script, args] of ENTRY_POINTS) {
