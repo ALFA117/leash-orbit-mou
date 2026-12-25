@@ -85,6 +85,14 @@ jobs:
       # README, SUBMISSION, AGENTS and docs/AI-USE state "<N> TypeScript tests"; N must be what just ran.
       - name: Docs state the real number of TypeScript tests
         run: node scripts/check-doc-counts.mjs "$RUNNER_TEMP/ts-tests.txt"
+      # The same tests again, for the coverage of the src files they load (Node leaves out files no test loads).
+      # Its own step, so a coverage problem never hides the test result above. Fails under 90% of lines; it was
+      # 94.88% on Node 22.24.0 on 2026-12-25. Prints only the table, or everything if it fails.
+      - name: Test coverage of src
+        shell: bash
+        run: |
+          pnpm test:coverage > "$RUNNER_TEMP/coverage.txt" 2>&1 || { cat "$RUNNER_TEMP/coverage.txt"; exit 1; }
+          sed -n '/start of coverage report/,$p' "$RUNNER_TEMP/coverage.txt"
 
   interop:
     name: Interop ${{ matrix.package }} (typecheck + offline tests)
