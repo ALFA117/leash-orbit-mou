@@ -33,6 +33,8 @@ export interface AskResult {
   tokens: number;
   vouchers: number;
   paid: bigint;
+  /** What this answer's vouchers paid on top of `paid`: tokens an earlier stream left unpaid. Missing when there were none. */
+  settled?: bigint;
   model: string;
   reportedOutputTokens?: number;
   finish: Finish;
@@ -387,6 +389,8 @@ export class Pepe {
     // The book may be newer than `c` if another request finished in between. Never start below either.
     const latest = this.book.get(c.channel);
     const start = latest && BigInt(latest.signed) > BigInt(c.signed) ? BigInt(latest.signed) : BigInt(c.signed);
+    // The start may include a debt Pepe acknowledged and has signed nothing after.
+    const debt = latest?.debt?.signed === start.toString() ? BigInt(latest.debt.amount) : 0n;
     let signed = start;
     let received = 0;
     let vouchers = 0;
@@ -425,7 +429,7 @@ export class Pepe {
         clearTimeout(idle);
         ev.signal?.removeEventListener("abort", hangUp);
         ws.close();
-        resolve({ text, tokens: received, vouchers, paid: signed - start, model, reportedOutputTokens, finish: why });
+        resolve({ text, tokens: received, vouchers, paid: signed - start, ...(debt > 0n && vouchers > 0 ? { settled: debt } : {}), model, reportedOutputTokens, finish: why });
       };
       const hangUp = () => {
         cancelled = true;

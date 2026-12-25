@@ -48,7 +48,7 @@ export async function runAgent(o: AgentRun): Promise<AskResult> {
   const secs = (performance.now() - t0) / 1000;
   log(
     `\n· ${r.tokens} tokens, ${r.vouchers} vouchers signed off-chain (avg ${(signTotal / Math.max(1, r.vouchers)).toFixed(2)} ms), ` +
-      `paid ${Number(r.paid) / 1e7} USDC in ${secs.toFixed(1)} s, 0 on-chain txs for this answer. model: ${r.model}`,
+      `paid ${Number(r.paid) / 1e7} USDC${r.settled ? ` (also settled ${Number(r.settled) / 1e7} USDC of earlier unpaid tokens)` : ""} in ${secs.toFixed(1)} s, 0 on-chain txs for this answer. model: ${r.model}`,
   );
   return r;
 }

@@ -374,6 +374,26 @@ test("pnpm agent never keeps adding deposits because Pepe's price cap is far abo
   }
 });
 
+test("the agent's summary says once when an answer also settled earlier unpaid tokens", async () => {
+  const a = await agentRuns({ deposit: 5_000_000n, maxTokens: 25 });
+  try {
+    assert.doesNotMatch((await a.run()).summary, /settled/);
+    const pepe = a.newPepe();
+    pepe.acknowledge(pepe.a.dep.provider, 30_000n);
+    pepe.acknowledge(pepe.a.dep.provider, 2_000n);
+    const r = await a.run();
+    assert.equal(r.paid, 25_000n, "the answer alone");
+    assert.equal(r.settled, 32_000n, "both debts");
+    assert.match(r.summary, /paid 0\.0025 USDC \(also settled 0\.0032 USDC of earlier unpaid tokens\) in /);
+    assert.equal(a.newPepe().current()?.signed, "82000", "25,000 + 32,000 + 25,000");
+    const next = await a.run();
+    assert.equal(next.settled, undefined);
+    assert.doesNotMatch(next.summary, /settled/);
+  } finally {
+    a.close();
+  }
+});
+
 test("a voucher that cannot be saved locally is not sent, and the error says so (not 'bad message from the provider')", async () => {
   fresh();
   const s = CommitmentSigner.random();

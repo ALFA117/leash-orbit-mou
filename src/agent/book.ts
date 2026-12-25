@@ -28,6 +28,8 @@ export interface SavedChannel {
   commitmentPublicHex: string;
   /** Highest amount Pepe has signed so far. */
   signed: string;
+  /** The last debt Pepe acknowledged, and what `signed` was right after. Used only to tell the user it was settled. */
+  debt?: { amount: string; signed: string };
   status: ChannelStatus;
   /** Missing while pending, or when the open landed but its answer was lost. */
   openTx?: string;
@@ -94,6 +96,7 @@ export function migrateBook(raw: unknown): { book: BookFile; changed: boolean } 
       createdAt: typeof o.createdAt === "number" ? o.createdAt : 0,
     };
     for (const k of ["openTx", "salt", "closeTx", "refundTx"] as const) if (typeof o[k] === "string" && o[k]) rec[k] = o[k];
+    if (typeof o.debt?.amount === "string" && /^\d+$/.test(o.debt.amount) && typeof o.debt.signed === "string") rec.debt = { amount: o.debt.amount, signed: o.debt.signed };
     channels[rec.channel] = mergeRecord(channels[rec.channel], rec);
   }
   return { book: { version: 2, channels }, changed };
@@ -139,7 +142,11 @@ export class ChannelBook {
   addSigned(channel: string, delta: bigint): void {
     this.change((ch) => {
       const old = ch[channel];
-      if (old) ch[channel] = { ...old, signed: (BigInt(old.signed) + delta).toString() };
+      if (!old) return;
+      const signed = (BigInt(old.signed) + delta).toString();
+      // Two debts with no voucher in between are settled together.
+      const before = old.debt?.signed === old.signed ? BigInt(old.debt.amount) : 0n;
+      ch[channel] = { ...old, signed, debt: { amount: (before + delta).toString(), signed } };
     });
   }
 
