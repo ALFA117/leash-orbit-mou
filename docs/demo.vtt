@@ -12,11 +12,14 @@ Would you hand your wallet to an AI?
 00:00:11.080 --> 00:00:12.769
 I would. On a leash.
 
-00:00:13.688 --> 00:00:16.726
-I'm Edgar, and this is Leash Orbit Mou: an agent that pays
+00:00:13.688 --> 00:00:15.715
+I'm Edgar, and this is Leash Orbit Mou:
 
-00:00:16.726 --> 00:00:19.830
-on its own, with limits it cannot break, on Stellar.
+00:00:15.715 --> 00:00:17.395
+an agent that pays on its own,
+
+00:00:17.395 --> 00:00:19.830
+with limits it cannot break, on Stellar.
 
 00:00:20.712 --> 00:00:24.087
 This is Pepe. I ask a question, and while the model answers,
@@ -24,98 +27,98 @@ This is Pepe. I ask a question, and while the model answers,
 00:00:24.087 --> 00:00:26.480
 Pepe pays for every bit of text.
 
-00:00:26.480 --> 00:00:28.394
+00:00:26.480 --> 00:00:28.266
 Each payment is a signed voucher:
 
-00:00:28.394 --> 00:00:31.099
-under a millisecond, and nothing on-chain.
+00:00:28.266 --> 00:00:31.791
+about a millisecond, and nothing on-chain.
 
-00:00:32.102 --> 00:00:35.406
+00:00:32.563 --> 00:00:35.867
 The run we published made 231 payments
 
-00:00:35.406 --> 00:00:37.240
+00:00:35.867 --> 00:00:37.702
 with only two transactions.
 
-00:00:38.103 --> 00:00:40.611
+00:00:38.564 --> 00:00:41.073
 At the end, the provider cashes the last voucher,
 
-00:00:40.611 --> 00:00:42.931
+00:00:41.073 --> 00:00:43.393
 and what is left goes back to Pepe.
 
-00:00:42.931 --> 00:00:45.175
+00:00:43.393 --> 00:00:45.637
 And if the provider vanishes?
 
-00:00:45.175 --> 00:00:46.636
-Pepe closes the channel without it
+00:00:45.637 --> 00:00:47.307
+Pepe closes the channel alone
 
-00:00:46.636 --> 00:00:48.500
-and gets the rest back.
+00:00:47.307 --> 00:00:48.961
+and gets its money back.
 
-00:00:49.181 --> 00:00:51.759
+00:00:49.643 --> 00:00:52.221
 Here is the hard part: every payment channel
 
-00:00:51.759 --> 00:00:54.183
+00:00:52.221 --> 00:00:54.644
 is a new address that does not exist yet.
 
-00:00:54.183 --> 00:00:57.420
+00:00:54.644 --> 00:00:57.881
 Our contract works it out before any money leaves.
 
-00:00:58.413 --> 00:01:01.434
+00:00:58.875 --> 00:01:01.723
 The rules do not live in the AI.
 
-00:01:01.434 --> 00:01:02.642
+00:01:01.723 --> 00:01:03.104
 They live in the contract:
 
-00:01:02.642 --> 00:01:04.627
+00:01:03.104 --> 00:01:05.089
 a daily budget, approved payees,
 
-00:01:04.627 --> 00:01:07.394
+00:01:05.089 --> 00:01:07.856
 and a freeze switch only the owner holds.
 
-00:01:08.107 --> 00:01:13.055
-Now try to rob him. This Pepe's key is public, on purpose.
+00:01:08.568 --> 00:01:13.517
+Now try to rob it. This Pepe's key is public, on purpose.
 
-00:01:13.055 --> 00:01:15.440
+00:01:13.517 --> 00:01:15.901
 Send money to a stranger?
 
-00:01:15.440 --> 00:01:16.574
+00:01:15.901 --> 00:01:17.035
 Blocked.
 
-00:01:16.574 --> 00:01:18.073
+00:01:17.035 --> 00:01:18.534
 Go over the budget?
 
-00:01:18.073 --> 00:01:19.453
+00:01:18.534 --> 00:01:19.914
 Blocked.
 
-00:01:19.453 --> 00:01:21.633
+00:01:19.914 --> 00:01:22.095
 Pay one cent to the approved shop?
 
-00:01:21.633 --> 00:01:25.121
+00:01:22.095 --> 00:01:25.583
 That goes through, as a real transaction on testnet.
 
-00:01:26.109 --> 00:01:29.546
+00:01:26.571 --> 00:01:29.922
 We also tricked the model with hidden instructions.
 
-00:01:29.546 --> 00:01:30.635
+00:01:29.922 --> 00:01:31.096
 The model fell for it.
 
-00:01:30.635 --> 00:01:32.188
+00:01:31.096 --> 00:01:32.649
 The money did not move.
 
-00:01:33.033 --> 00:01:37.346
+00:01:33.495 --> 00:01:37.808
 We ran 11 attacks with real keys, and all 11 were stopped.
 
-00:01:37.346 --> 00:01:38.997
+00:01:37.808 --> 00:01:39.458
 Our contract stopped seven.
 
-00:01:38.997 --> 00:01:41.626
+00:01:39.458 --> 00:01:42.087
 The network, channel and provider stopped the rest.
 
-00:01:42.727 --> 00:01:46.635
+00:01:43.188 --> 00:01:47.097
 It is all open source, and every transaction can be checked.
 
-00:01:47.392 --> 00:01:51.711
+00:01:47.854 --> 00:01:51.923
 Today it runs on Stellar testnet. Go in and try to break it.
 
-00:01:51.711 --> 00:01:55.460
+00:01:52.173 --> 00:01:55.921
 Leash Orbit Mou. Your agent pays. You hold the leash.
