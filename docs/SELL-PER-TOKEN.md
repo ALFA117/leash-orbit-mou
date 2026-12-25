@@ -18,7 +18,7 @@ A guide for providers: put our provider in front of any model server that speaks
 
 ## What you risk
 
-- **Input tokens are free by default.** With the defaults, any agent may send a prompt of up to 4,000 tokens (20,000 characters, `MAX_PROMPT_CHARS` in `src/lib/protocol.ts`) on every request and ask for one paid output token. The only limits are then the rate limits: 120 new connections a minute and 8 open at once per address (`src/provider/listen.ts`). In front of a model that bills you per input token, set `MAX_INPUT_TOKENS` and `INPUT_PRICE_PER_TOKEN` ([Input tokens](#input-tokens)). Then each prompt is paid in the first voucher of its answer, and what an agent can leave unpaid on one channel is the credit window plus one prompt.
+- **Input tokens are free by default.** With the defaults, any agent may send a prompt of up to 4,000 tokens (20,000 characters, `MAX_PROMPT_CHARS` in `src/lib/protocol.ts`) on every request and ask for one paid output token. The only limits are then the rate limits: 120 new connections a minute and 8 open at once per address (`src/provider/listen.ts`). In front of a model that bills you per input token, set `MAX_INPUT_TOKENS` and `INPUT_PRICE_PER_TOKEN` ([Input tokens](#input-tokens)). Then each prompt is paid by a voucher before the model sees it. An agent that hangs up after `ready`, or never pays, gets no output and leaves nothing owed for the prompt, so what it can leave unpaid on one channel is the credit window of output alone.
 - **About 32 unpaid output tokens per channel.** The provider streams at most `CREDIT_TOKENS = 32` tokens ahead of payment (`src/provider/provider.ts`), then waits up to 5 seconds for a voucher and ends the answer if none arrives. The window belongs to the channel, so reconnecting does not refill it. That is 0.0032 USDC. Exception: one model batch bigger than the window is still sent, once everything before it is paid.
 - **Tokens are estimated.** Both sides count 5 characters of delivered text as one token, so they agree. Your upstream's count can differ.
 - **The price is a setting, and the agent has a ceiling.** You set `PRICE_PER_TOKEN` (and `INPUT_PRICE_PER_TOKEN`). Pepe refuses, before it pays for a single token, a provider that asks more than its `MAX_PRICE_PER_TOKEN` (default `LIST_PRICE`) or more per input token than its `MAX_INPUT_PRICE_PER_TOKEN` (default 0). So a Pepe agent must raise its ceiling before you can charge it for prompts, and you cannot raise a price on it silently (`test/price.test.ts`, `test/input-tokens.test.ts`). The smallest price is 1 base unit per token, $0.10 per million ([COSTS.md](COSTS.md#our-list-price-against-open-model-apis)).
@@ -26,13 +26,13 @@ A guide for providers: put our provider in front of any model server that speaks
 
 ## Input tokens
 
-Two settings on the provider, one on the agent. Read in `src/provider/server.ts`, `src/lib/price.ts` and `src/agent/pepe.ts`.
+Two settings on the provider, one on the agent. `pnpm provider` reads the first two (`src/provider/server.ts`); `pnpm agent` and `pnpm gateway` read the third (`src/agent/cli.ts`, `src/gateway/cli.ts`). The parsers are in `src/lib/price.ts`. The hosted demo (`src/demo/server.ts`) reads none of them and uses the defaults.
 
 - **`MAX_INPUT_TOKENS`** (default 4,000, the most an open can carry). A longer prompt gets `error: prompt too long: N input tokens, this provider takes at most M` before the provider reads the channel or starts the model. No voucher is asked and nothing is signed.
-- **`INPUT_PRICE_PER_TOKEN`** (default 0). The provider's `ready` message then also carries `inputTokens` and `inputPricePerToken`. The prompt's price is added to the first `tokens` message, so the agent's first voucher pays the prompt and the first batch of output. That batch is sent on credit, like any first batch; the next one waits for that voucher. A channel whose balance cannot pay the prompt plus one output token is refused.
+- **`INPUT_PRICE_PER_TOKEN`** (default 0). The provider's `ready` message then also carries `inputTokens` and `inputPricePerToken`. Right after `ready`, the provider sends a `tokens` message with no text and `tokens: 0` whose `owed` adds the prompt's price. It starts the model only once a voucher pays that amount. With no voucher within 5 seconds, or if the agent hangs up, the session ends, the model never runs, and nothing is left owed for the prompt. So the prompt is never on credit. A channel whose balance cannot pay the prompt plus one output token is refused. The gateway adds the prompt's expected price to a top-up, at the input price the provider last asked (Pepe's ceiling before the first answer).
 - **`MAX_INPUT_PRICE_PER_TOKEN`** (Pepe, default 0). Pepe refuses a provider that asks more per input token, before any voucher. Pepe also counts the prompt's tokens itself, with the same 5-characters rule, and refuses a provider that counts more.
 
-Both sides count input tokens as they count output: 5 characters of the prompt's text are one token. Your upstream's count can differ. An answer that streams no output at all bills no input. With the defaults, nothing changes on the wire, so recorded runs stay valid. These settings are tested offline (`test/input-tokens.test.ts`), not yet on testnet.
+Both sides count input tokens as they count output: 5 characters of the prompt's text are one token. Your upstream's count can differ. The prompt is paid even if the model then streams no output. With the defaults, nothing changes on the wire, so recorded runs stay valid. These settings are tested offline (`test/input-tokens.test.ts`), not yet on testnet.
 
 ## How to cash, and when
 
@@ -54,7 +54,7 @@ You pay the close fee in XLM from the provider's account, which also needs a USD
 | `PORT`, `HOST` | `8787`, `127.0.0.1` | where agents connect. `HOST=0.0.0.0` lets agents on other machines reach it |
 | `PRICE_PER_TOKEN` | `1000` base units (0.0001 USDC) | asked per output token. Base units (`2`) or USDC with a decimal point (`0.0000002`); above 0.01 USDC is refused at start |
 | `MAX_INPUT_TOKENS` | `4000` | longer prompts are refused before the model runs ([Input tokens](#input-tokens)) |
-| `INPUT_PRICE_PER_TOKEN` | `0` (free) | asked per input token, paid in the answer's first voucher |
+| `INPUT_PRICE_PER_TOKEN` | `0` (free) | asked per input token, paid by a voucher before the model runs |
 
 Read in `pickLlm` (`src/lib/llm.ts`) and `src/provider/server.ts`, which logs the price and the input policy it read at start. The provider also reads `deployments/testnet.json` for the channel code it accepts, the USDC contract and the RPC.
 

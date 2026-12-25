@@ -220,7 +220,7 @@ Output prices from OpenRouter's public model list (`https://openrouter.ai/api/v1
 Limits of the price today:
 
 - **The smallest price is 1 base unit, $0.10 per million tokens.** USDC has 7 decimals and the price is per token, so Llama 3.1 8B's $0.04 cannot be asked. Pricing per 1,000 tokens would remove this limit; the protocol does not do it.
-- **Input tokens are free by default.** The provider can charge for the prompt with `INPUT_PRICE_PER_TOKEN` (billed in the first voucher of the answer), and refuses any prompt above `MAX_INPUT_TOKENS` (default 4,000, the most an open can carry) before it runs the model. Pepe refuses any input price above `MAX_INPUT_PRICE_PER_TOKEN` (default 0). See [SELL-PER-TOKEN.md](SELL-PER-TOKEN.md#input-tokens). Tested offline (`test/input-tokens.test.ts`), not yet on testnet.
+- **Input tokens are free by default.** The provider can charge for the prompt with `INPUT_PRICE_PER_TOKEN` (paid by a voucher before the model runs, so a client that hangs up first gets nothing read), and refuses any prompt above `MAX_INPUT_TOKENS` (default 4,000, the most an open can carry) before it runs the model. Pepe refuses any input price above `MAX_INPUT_PRICE_PER_TOKEN` (default 0). See [SELL-PER-TOKEN.md](SELL-PER-TOKEN.md#input-tokens). Tested offline (`test/input-tokens.test.ts`), not yet on testnet.
 
 ## Caveats
 
