@@ -1,5 +1,6 @@
 /**
- * The price per output token, in USDC base units (7 decimals: 1 base unit = 0.0000001 USDC).
+ * The price per output token, in USDC base units (7 decimals: 1 base unit = 0.0000001 USDC),
+ * and the provider's input-token policy.
  *
  * The provider asks PRICE_PER_TOKEN. Pepe refuses any provider whose "ready" asks more
  * than MAX_PRICE_PER_TOKEN, before it pays for a single token. Both default to LIST_PRICE.
@@ -12,8 +13,14 @@
  * "2" is 2 base units, "2.0" would be 2 USDC. So any price above MAX_SANE_PRICE
  * (0.01 USDC per token) is refused as a likely mistake. The smallest price is
  * 1 base unit per token, which is $0.10 per million tokens at 1 USDC = $1.
+ *
+ * Input tokens. The provider refuses a prompt above MAX_INPUT_TOKENS before it runs the
+ * model, and may ask INPUT_PRICE_PER_TOKEN for each input token, billed with the first
+ * batch of output. Pepe refuses any provider whose "ready" asks more per input token than
+ * MAX_INPUT_PRICE_PER_TOKEN. Both input prices default to 0: input is free, as before.
  */
-import { LIST_PRICE } from "./protocol.ts";
+import { estimateTokens } from "./llm.ts";
+import { LIST_PRICE, MAX_PROMPT_CHARS, type Prompt } from "./protocol.ts";
 
 const DECIMALS = 7;
 
@@ -56,4 +63,33 @@ export function formatPrice(units: bigint): string {
 export function describePrice(units: bigint): string {
   const perMillion = (Number(units) * 1e6) / 1e7;
   return `${units} base units (${formatPrice(units)}, $${perMillion} per million tokens at 1 USDC = $1)`;
+}
+
+/** The largest prompt any open can carry (MAX_PROMPT_CHARS at 5 characters per token): 4,000 tokens. The default MAX_INPUT_TOKENS. */
+export const DEFAULT_MAX_INPUT_TOKENS = estimateTokens("x".repeat(MAX_PROMPT_CHARS));
+
+/**
+ * The input tokens of a prompt, as both sides count them: the same 5-characters rule as the
+ * output, over the text of every message. The provider and Pepe see the same prompt, so they agree.
+ */
+export function inputTokens(prompt: Prompt): number {
+  const text = typeof prompt === "string" ? prompt : prompt.map((m) => (typeof m.content === "string" ? m.content : "")).join("");
+  return estimateTokens(text);
+}
+
+/** Like priceFromEnv, but 0 is allowed and is the default: for INPUT_PRICE_PER_TOKEN and MAX_INPUT_PRICE_PER_TOKEN. */
+export function inputPriceFromEnv(name: string): bigint {
+  const v = process.env[name];
+  if (v === undefined || v.trim() === "" || /^0*(\.0*)?$/.test(v.trim())) return 0n;
+  return parsePrice(v, name);
+}
+
+/** MAX_INPUT_TOKENS: a whole number of tokens from 1 to DEFAULT_MAX_INPUT_TOKENS. Unset or empty: the default. */
+export function maxInputTokensFromEnv(name = "MAX_INPUT_TOKENS"): number {
+  const v = process.env[name]?.trim();
+  if (v === undefined || v === "") return DEFAULT_MAX_INPUT_TOKENS;
+  if (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > DEFAULT_MAX_INPUT_TOKENS) {
+    throw new Error(`${name} "${v}" must be a whole number of tokens from 1 to ${DEFAULT_MAX_INPUT_TOKENS} (a prompt is at most ${MAX_PROMPT_CHARS} characters)`);
+  }
+  return Number(v);
 }

@@ -2,11 +2,14 @@
  * Pay-per-token streaming protocol over a WebSocket.
  *
  *   agent  -> provider  {type:"open", channel, prompt, maxTokens, resume?}   (prompt: text, or a list of chat messages)
- *   provider -> agent   {type:"ready", pricePerToken, creditTokens, model, paid}
+ *   provider -> agent   {type:"ready", pricePerToken, creditTokens, model, paid, inputTokens?, inputPricePerToken?}
  *   provider -> agent   {type:"tokens", text, tokens, owed}      (repeated)
  *   agent  -> provider  {type:"voucher", amount, sig}            (one per "tokens")
  *   provider -> agent   {type:"done", outputTokens, owed, finish?}
  *   either             {type:"error", reason}
+ *
+ * `inputTokens` and `inputPricePerToken` come together, only from a provider that charges for
+ * the prompt. Their product is added to the first "tokens" message's `owed`.
  *
  * `resume` is the agent's best voucher so far. It settles anything an earlier
  * connection left unpaid, even if the provider lost its own copy.
@@ -34,7 +37,7 @@ export type AgentMsg =
   | { type: "voucher"; amount: string; sig: string };
 
 export type ProviderMsg =
-  | { type: "ready"; pricePerToken: string; creditTokens: number; model: string; paid: string }
+  | { type: "ready"; pricePerToken: string; creditTokens: number; model: string; paid: string; inputTokens?: number; inputPricePerToken?: string }
   | { type: "tokens"; text: string; tokens: number; owed: string }
   | { type: "done"; outputTokens: number; owed: string; finish?: Finish }
   | { type: "error"; reason: string };
@@ -90,9 +93,14 @@ const MAX_LABEL = 500;
 export function parseProviderMsg(raw: string): ProviderMsg | undefined {
   const m = parseObject(raw);
   switch (m?.type) {
-    case "ready":
+    case "ready": {
       if (!isAmount(m.pricePerToken) || !isCount(m.creditTokens) || typeof m.model !== "string" || !isAmount(m.paid)) return undefined;
-      return { type: "ready", pricePerToken: m.pricePerToken, creditTokens: m.creditTokens, model: m.model.slice(0, MAX_LABEL), paid: m.paid };
+      const ready: ProviderMsg = { type: "ready", pricePerToken: m.pricePerToken, creditTokens: m.creditTokens, model: m.model.slice(0, MAX_LABEL), paid: m.paid };
+      if (m.inputTokens === undefined && m.inputPricePerToken === undefined) return ready;
+      // Both or neither: a price without a count (or the reverse) cannot be checked.
+      if (!isCount(m.inputTokens) || !isAmount(m.inputPricePerToken)) return undefined;
+      return { ...ready, inputTokens: m.inputTokens, inputPricePerToken: m.inputPricePerToken };
+    }
     case "tokens":
       if (typeof m.text !== "string" || !isCount(m.tokens) || !isAmount(m.owed)) return undefined;
       return { type: "tokens", text: m.text, tokens: m.tokens, owed: m.owed };

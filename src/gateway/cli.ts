@@ -6,19 +6,20 @@
  *   DEPOSIT_USDC (0.5: how much each channel opening or top-up locks),
  *   LEASH_IDLE_MS (30000: a provider silent this long is dropped, so the next request is served),
  *   LEASH_GATEWAY_KEY (if set, apps must send it as their API key),
- *   MAX_PRICE_PER_TOKEN (1000 base units: a provider asking more is refused)
+ *   MAX_PRICE_PER_TOKEN (1000 base units: a provider asking more is refused),
+ *   MAX_INPUT_PRICE_PER_TOKEN (0: a provider that charges for the prompt is refused)
  */
 import { Pepe } from "../agent/pepe.ts";
 import { loadAgent } from "../lib/actors.ts";
 import { explain } from "../lib/explain.ts";
-import { describePrice, priceFromEnv } from "../lib/price.ts";
+import { describePrice, inputPriceFromEnv, priceFromEnv } from "../lib/price.ts";
 import { createGateway, payWithPepe } from "./gateway.ts";
 
 const port = Number(process.env.GATEWAY_PORT ?? 8788);
 const url = process.env.PROVIDER_URL ?? "ws://localhost:8787";
 const deposit = BigInt(Math.round(Number(process.env.DEPOSIT_USDC ?? 0.5) * 1e7));
 const a = loadAgent();
-const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"));
+const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"), inputPriceFromEnv("MAX_INPUT_PRICE_PER_TOKEN"));
 console.log(`· Pepe pays at most ${describePrice(pepe.maxPricePerToken)}`);
 // Settles opens whose answer was lost before a restart (network errors leave them for later).
 await pepe.reconcile(undefined, (s) => console.log(`· ${s}`)).catch((e: unknown) => console.log(`· could not check pending channels: ${(e as Error).message}`));

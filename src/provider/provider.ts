@@ -10,6 +10,13 @@
  * channel: the watcher ends its live answer, and the channel is read again before
  * every new window of credit, so a close the watcher has not seen yet costs at
  * most CREDIT_TOKENS tokens.
+ *
+ * Input tokens. A prompt above `maxInputTokens` is refused before the channel is read or
+ * the model runs, and no voucher is asked for it. With `inputPricePerToken` above zero, the
+ * prompt's tokens are billed with the first batch of output: that batch is sent on credit
+ * like any first batch, and the next one waits for a voucher that covers both. So the
+ * provider's risk per channel is the credit window plus one prompt of at most
+ * `maxInputTokens`. An answer with no output at all bills no input.
  */
 import { type Keypair, StrKey, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { join } from "node:path";
@@ -18,7 +25,8 @@ import { dataDir, type Deployment } from "../lib/config.ts";
 import { Soroban, SorobanError, type SorobanOptions, type TxResult } from "../lib/soroban.ts";
 import { readChannel, settleWith, verifyVoucher, type ChannelState, type Voucher } from "../lib/channel.ts";
 import { estimateTokens, type Llm } from "../lib/llm.ts";
-import { LIST_PRICE, parseAgentMsg, send, type AgentMsg, type Finish } from "../lib/protocol.ts";
+import { LIST_PRICE, parseAgentMsg, send, type AgentMsg, type Finish, type ProviderMsg } from "../lib/protocol.ts";
+import { DEFAULT_MAX_INPUT_TOKENS, inputTokens } from "../lib/price.ts";
 import { readJson, writeJson } from "../lib/json-file.ts";
 
 /** Tokens the provider will stream ahead of payment. Bounds its risk to 32 tokens. */
@@ -50,6 +58,8 @@ interface Session {
   owed: bigint;
   /** Left unpaid by earlier connections on the same channel. */
   carried: bigint;
+  /** The prompt's price, billed in `owed` and not yet covered by a voucher. */
+  inputUnpaid: bigint;
   abort: AbortController;
   paymentArrived?: () => void;
   /** Ends the connection, telling Pepe why. */
@@ -73,6 +83,10 @@ export interface ProviderOptions {
   soroban?: SorobanOptions;
   /** USDC base units asked per output token. Default: LIST_PRICE (0.0001 USDC). The servers pass PRICE_PER_TOKEN from the environment. */
   pricePerToken?: bigint;
+  /** The longest prompt served, in tokens (5 characters each). Default: DEFAULT_MAX_INPUT_TOKENS (4,000), the most an open can carry. The server passes MAX_INPUT_TOKENS. */
+  maxInputTokens?: number;
+  /** USDC base units asked per input token, billed with the first batch of output. Default 0: the prompt is free. The server passes INPUT_PRICE_PER_TOKEN. */
+  inputPricePerToken?: bigint;
 }
 
 /**
@@ -133,6 +147,10 @@ export class Provider {
   private readonly afterDoneMs: number;
   /** USDC base units per output token, sent to Pepe in "ready". */
   readonly pricePerToken: bigint;
+  /** The longest prompt served, in tokens. */
+  readonly maxInputTokens: number;
+  /** USDC base units per input token. 0: the prompt is free. */
+  readonly inputPricePerToken: bigint;
 
   constructor(
     readonly dep: Deployment,
@@ -151,6 +169,10 @@ export class Provider {
     this.afterDoneMs = options.afterDoneMs ?? VOUCHER_TIMEOUT_MS;
     this.pricePerToken = options.pricePerToken ?? LIST_PRICE;
     if (this.pricePerToken <= 0n) throw new Error("the price per token must be above zero");
+    this.maxInputTokens = options.maxInputTokens ?? DEFAULT_MAX_INPUT_TOKENS;
+    if (!Number.isSafeInteger(this.maxInputTokens) || this.maxInputTokens < 1) throw new Error("the input token limit must be a whole number above zero");
+    this.inputPricePerToken = options.inputPricePerToken ?? 0n;
+    if (this.inputPricePerToken < 0n) throw new Error("the price per input token cannot be negative");
     // One voucher book per provider; the first keeps its original file name.
     this.file = join(dataDir(), keypair.publicKey() === dep.provider ? "provider-vouchers.json" : `provider-vouchers-${keypair.publicKey().slice(0, 8)}.json`);
     this.load();
@@ -271,7 +293,7 @@ export class Provider {
       if (this.books.get(msg.channel)?.closing) return end("channel rejected: channel is closing");
       // Taken before the first await, so two connections can never both get the channel.
       if (this.live.has(msg.channel)) return end("channel already in use");
-      session = { channel: msg.channel, paid: 0n, owed: 0n, carried: 0n, abort: new AbortController(), end };
+      session = { channel: msg.channel, paid: 0n, owed: 0n, carried: 0n, inputUnpaid: 0n, abort: new AbortController(), end };
       this.live.set(msg.channel, session);
       this.serve(ws, session, msg).catch((e: unknown) => end(`internal error: ${(e as Error).message}`));
     });
@@ -293,7 +315,17 @@ export class Provider {
     const v: Voucher = { channel: s.channel, amount, sig };
     if (amount > book.state.deposited) return "voucher exceeds the channel deposit";
     if (!verifyVoucher(v, book.state.commitmentKey, this.sb.passphrase)) return "bad voucher signature";
-    const newTokens = Number((amount - s.paid) / this.pricePerToken);
+    // The part of a voucher that pays for the prompt is not output tokens.
+    // (bigints: Math.min does not take them.)
+    let forOutput = amount - s.paid;
+    if (forOutput > s.inputUnpaid) {
+      forOutput -= s.inputUnpaid;
+      s.inputUnpaid = 0n;
+    } else {
+      s.inputUnpaid -= forOutput;
+      forOutput = 0n;
+    }
+    const newTokens = Number(forOutput / this.pricePerToken);
     s.paid = amount;
     book.best = v;
     book.unpaid = s.carried + (s.owed > amount ? s.owed - amount : 0n);
@@ -317,6 +349,12 @@ export class Provider {
   }
 
   private async serve(ws: WebSocket, s: Session, msg: Extract<AgentMsg, { type: "open" }>): Promise<void> {
+    // Before anything costs the provider: no channel read, no model, no voucher asked.
+    const promptTokens = inputTokens(msg.prompt);
+    if (promptTokens > this.maxInputTokens) {
+      return s.end(`prompt too long: ${promptTokens} input tokens, this provider takes at most ${this.maxInputTokens}`);
+    }
+    const inputCost = BigInt(promptTokens) * this.inputPricePerToken;
     let book: ChannelBook;
     try {
       book = s.book = await this.admit(msg.channel);
@@ -341,12 +379,15 @@ export class Provider {
     const credit = BigInt(CREDIT_TOKENS) * this.pricePerToken;
     if (s.carried >= credit) return s.end(`${s.carried / this.pricePerToken} tokens are still unpaid on this channel`);
 
-    const affordable = Number((book.state.deposited - s.paid) / this.pricePerToken);
+    const affordable = Number((book.state.deposited - s.paid - inputCost) / this.pricePerToken);
     const maxTokens = Math.min(msg.maxTokens, affordable);
     if (maxTokens < 1) return s.end("channel has no balance left; top it up");
     // A model started after the provider is picked up here, so "ready" names the one that answers.
     await this.llm.refresh?.();
-    send(ws, { type: "ready", pricePerToken: this.pricePerToken.toString(), creditTokens: CREDIT_TOKENS, model: this.llm.name, paid: s.paid.toString() });
+    const ready: ProviderMsg = { type: "ready", pricePerToken: this.pricePerToken.toString(), creditTokens: CREDIT_TOKENS, model: this.llm.name, paid: s.paid.toString() };
+    // Sent only when the prompt is charged, so a provider with free input speaks exactly as before.
+    send(ws, this.inputPricePerToken > 0n ? { ...ready, inputTokens: promptTokens, inputPricePerToken: this.inputPricePerToken.toString() } : ready);
+    let inputDue = inputCost;
 
     const waitForPayment = () =>
       new Promise<boolean>((resolve) => {
@@ -404,7 +445,11 @@ export class Provider {
           // Pepe is hanging up: this text would never arrive, so it must not count as debt.
           if (ws.readyState !== ws.OPEN) return s.abort.abort();
           streamed += tokens;
-          s.owed += cost;
+          // The prompt is billed with the first batch. That batch never waits above (nothing is owed
+          // yet), and the next one waits for a voucher that covers both.
+          s.owed += cost + inputDue;
+          s.inputUnpaid += inputDue;
+          inputDue = 0n;
           book.unpaid = s.carried + s.owed - s.paid;
           send(ws, { type: "tokens", text, tokens, owed: s.owed.toString() });
         },

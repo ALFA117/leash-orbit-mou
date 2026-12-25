@@ -13,6 +13,7 @@ import type { AgentActors } from "../lib/actors.ts";
 import { channelAddress, closeStart, openChannel, readChannel, refund, topUp, type ChannelState } from "../lib/channel.ts";
 import { SorobanError } from "../lib/soroban.ts";
 import { estimateTokens } from "../lib/llm.ts";
+import { inputTokens } from "../lib/price.ts";
 import { parseProviderMsg, send, type Finish, type Prompt, type ProviderMsg, LIST_PRICE } from "../lib/protocol.ts";
 import { ChannelBook, type SavedChannel } from "./book.ts";
 
@@ -77,10 +78,14 @@ export class Pepe {
   /**
    * The most Pepe pays per token (USDC base units). A provider asking more is refused before Pepe
    * pays for a single token. Default: LIST_PRICE (0.0001 USDC). The CLIs pass MAX_PRICE_PER_TOKEN.
+   *
+   * `maxInputPricePerToken` is the same for input tokens. Default 0: a provider that charges
+   * for the prompt at all is refused. The CLIs pass MAX_INPUT_PRICE_PER_TOKEN.
    */
   constructor(
     readonly a: AgentActors,
     readonly maxPricePerToken = LIST_PRICE,
+    readonly maxInputPricePerToken = 0n,
   ) {}
 
   /**
@@ -354,6 +359,9 @@ export class Pepe {
     // Twice maxTokens at the accepted price: Pepe counts tokens from the text, which can run above the model's count.
     const capPerRequest = 2n * BigInt(maxTokens) * this.maxPricePerToken;
     let price = 0n;
+    // What the prompt costs, once the provider's "ready" is accepted. Pepe counts the prompt's tokens itself.
+    const promptTokens = inputTokens(prompt);
+    let inputCost = 0n;
     // The book may be newer than `c` if another request finished in between. Never start below either.
     const latest = this.book.get(c.channel);
     const start = latest && BigInt(latest.signed) > BigInt(c.signed) ? BigInt(latest.signed) : BigInt(c.signed);
@@ -429,6 +437,14 @@ export class Pepe {
             if (price <= 0n) return stop("the provider sent an invalid price");
             if (price > this.maxPricePerToken) return stop(`the provider asks ${price} per token, more than the ${this.maxPricePerToken} Pepe accepts`);
             if (BigInt(msg.paid) !== start) return stop(`the provider says ${msg.paid} is paid, but Pepe signed ${start}`);
+            if (msg.inputPricePerToken !== undefined && msg.inputTokens !== undefined) {
+              const inputPrice = BigInt(msg.inputPricePerToken);
+              if (inputPrice > this.maxInputPricePerToken) {
+                return stop(`the provider asks ${inputPrice} per input token, more than the ${this.maxInputPricePerToken} Pepe accepts`);
+              }
+              if (msg.inputTokens > promptTokens) return stop(`the provider counts ${msg.inputTokens} input tokens, but the prompt has ${promptTokens}`);
+              inputCost = BigInt(msg.inputTokens) * inputPrice;
+            }
             this.quoted.set(c.provider, price);
             return;
           case "tokens": {
@@ -438,11 +454,12 @@ export class Pepe {
             const tokens = estimateTokens(text) - received;
             received += tokens;
             ev.onText?.(msg.text);
-            const amount = start + BigInt(received) * price;
+            // The prompt is paid with the first batch of output.
+            const amount = start + inputCost + BigInt(received) * price;
             if (BigInt(msg.owed) > amount) {
               return stop(`provider claims ${msg.owed} but only ${amount} was delivered; refusing to pay`);
             }
-            if (amount - start > capPerRequest) {
+            if (amount - start > capPerRequest + inputCost) {
               return stop("per-request cap reached");
             }
             if (amount === signed) return; // a few letters more, but not yet another token
