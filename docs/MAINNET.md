@@ -14,8 +14,9 @@
 | 6 | A rolling budget window instead of the UTC day | not started |
 | 7 | A verified Stellar Registry name | unverified name published on testnet |
 | 8 | A proposal upstream to OpenZeppelin | not opened |
-| 9 | Pilots through the OpenAI-style gateway | gateway tested on testnet with the OpenAI SDK; no pilot partner |
+| 9 | Pilots through the OpenAI-style gateway | gateway tested on testnet with the OpenAI SDK; no tool calls yet; no pilot partner |
 | 10 | More providers | [provider guide](SELL-PER-TOKEN.md) written; price and input policy are settings; no MPP credentials |
+| 11 | An owner command that gives Pepe a new key after `pnpm rescue` | not built; the call it needs has a working example |
 
 ## The steps
 
@@ -45,9 +46,11 @@ The refund gap needs a new guard: it would record a channel's first `close_start
 
 **8. Upstream to OpenZeppelin.** OpenZeppelin's `spending_limit` caps the amount, and `recipient_guard` (#1008, pre-release v0.9.0-rc.1) allows known addresses. Neither covers a recipient that does not exist yet, such as a payment channel. channel-guard attaches to any OpenZeppelin smart account. To stop a hidden open from leaving an approval pending, the account must also call `assert_settled` at the end of `__check_auth`, only for rules that carry the guard, so it also needs a check of which rule signed ([USE-CHANNEL-GUARD.md §2](USE-CHANNEL-GUARD.md#settle-approvals-in-the-same-signed-tree)). Only pepe-account does today; another wallet keeps the weaker guarantee described there. Even on pepe-account, indexers must still confirm `channel_approved` ([note below](#note-for-indexers-confirm-channel_approved)). We plan a discussion in OpenZeppelin/stellar-contracts on guarding a predicted contract address, and a settle check (`assert_settled`) run after the policies. Not opened yet.
 
-**9. Pilots through the gateway.** `pnpm gateway` lets an app that uses the OpenAI SDK pay per token by changing its base URL. It was tested with the official OpenAI SDK on testnet on 2026-12-16 (README, "Use it in your own app"). First pilots: apps and agent frameworks that already accept an OpenAI-compatible base URL. No framework beyond the OpenAI SDK has been tested, and there is no pilot partner yet.
+**9. Pilots through the gateway.** `pnpm gateway` lets an app that uses the OpenAI SDK pay per token by changing its base URL. It was tested with the official OpenAI SDK on testnet on 2026-12-16 (README, "Use it in your own app"). First pilots: apps that ask for plain text (chat, summaries, batch writing) and accept an OpenAI-compatible base URL. Agent frameworks that send `tools` need tool-call support in the gateway first; today it answers HTTP 400. No framework beyond the OpenAI SDK has been tested, and there is no pilot partner yet.
 
 **10. More providers.** [SELL-PER-TOKEN.md](SELL-PER-TOKEN.md) shows how to run the provider in front of any OpenAI-style model server. The price is a setting: `PRICE_PER_TOKEN` on the provider, `MAX_PRICE_PER_TOKEN` on Pepe, and the same for prompts with `INPUT_PRICE_PER_TOKEN`, `MAX_INPUT_PRICE_PER_TOKEN` and `MAX_INPUT_TOKENS`. Open gaps: the smallest price is 1 base unit per token ($0.10 per million), so pricing per 1,000 tokens would be needed below that, and our provider does not accept MPP credentials.
+
+**11. A new agent key after a rescue.** `pnpm rescue` removes the agent's rule, so Pepe cannot pay again until the owner installs a new rule with a new key. No command does that yet: the owner calls `add_context_rule` by hand and writes the rule's id and key in the deployment file ([OPERATIONS.md](OPERATIONS.md#owner-controls-from-the-terminal)). A working example of the call, with channel-guard as the rule's only policy, is step 4 of [interop/sak/demo.ts](../interop/sak/demo.ts); it uses Smart Account Kit on its own wallet, not Pepe's account. An `owner new-agent` command would do all of it, and needs its own tests and a rehearsal on testnet.
 
 ## Note for indexers: confirm `channel_approved`
 
