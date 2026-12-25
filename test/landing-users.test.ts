@@ -76,13 +76,16 @@ test("the fee cards follow from the stroops and the XLM price the page prints", 
 });
 
 test("every pnpm command the landing, README and OPERATIONS name exists", () => {
-  const scripts = JSON.parse(read("package.json")).scripts as Record<string, string>;
+  const scriptsOf = (dir: string) => JSON.parse(read(`${dir}package.json`)).scripts as Record<string, string>;
   // pnpm's own commands. The docs name `pnpm owner` only to say it is not ours.
   const builtIn = new Set(["install", "exec", "owner"]);
   let seen = 0;
   for (const f of ["web/index.html", "README.md", "docs/OPERATIONS.md"]) {
     for (const m of read(f).matchAll(/(?:`|<code>|&& |amp; |0\.0\.0\.0 )pnpm (run )?([a-z][a-z:-]*)/g)) {
       seen++;
+      // `cd interop/x402 && pnpm install && pnpm pay-leashed` runs a script of that folder
+      const dir = read(f).slice(0, m.index).match(/`cd ([\w/-]+) &&[^`\n]*$/)?.[1];
+      const scripts = scriptsOf(dir ? `${dir}/` : "");
       assert.ok(scripts[m[2]!] || (!m[1] && builtIn.has(m[2]!)), `${f} names pnpm ${m[2]}`);
     }
   }
