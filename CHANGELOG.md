@@ -4,6 +4,19 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 ## During the submission period
 
+### 2026-12-25 (testing round)
+
+We attacked our own project on seven fronts and fixed what broke. The summary, with what is still open, is [docs/TESTING.md](docs/TESTING.md); every attack is in [docs/evidence/testing](docs/evidence/testing/). No contract source changed. The seven fronts were merged with their last fixes in `e5e3827`.
+
+- **Contracts:** a random thief compared with a second model of the rules, 23 attack and limit tests in channel-guard, and 3 in pepe-account (`ca5a4ae`, `826587e`, `f613116`, `9e57765`). 122 of 126 bugs planted by hand are caught, and the other 4 change no result. One gap found and documented: a stolen agent key can delay a channel's refund by repeating `close_start` ([SECURITY.md](SECURITY.md)). The deployed v6 still has it.
+- **Payment protocol:** fuzzing, hostile peers and killed processes over real WebSockets (`f8fa386`), then the fixes (`0d2c8c8`, `3fc8736`). The provider asks for proof of the voucher key before it gives credit; a deposit is never written off on a guess; text after `done` counts for nothing; debts left by a crash are settled by the next answer; an RPC request ends after 10 s. Pepe and the provider must both have this version.
+- **HTTP servers:** false hosts, request smuggling, hostile bodies and a fuzz of the try box (`c0377ce`). `GET //` no longer stops the demo or the provider, and a misspelt freeze or limit request is a 400 instead of an owner signature (`b79fea3`, `f044519`). The demo page escapes text from the server (`e5e3827`).
+- **AI model:** `pnpm injection --corpus`, 66 attack prompts and 4 harmless ones, with every reply recorded (`51fc8cc`). A model server that lies, breaks or never ends (`2b3eca0`, `95627c1`).
+- **Live:** `scripts/use-cases.ts` runs 20 user journeys on a fresh testnet deployment (`9aba4ae`, `233e7e3`). 20 of 20 passed, twice; 119 transactions with the checks by hand (`c2cac16`). From what they found: `pnpm attacks` reads the owner's rules from the chain and never locks money in attack 2, `pnpm reclaim` covers every provider, the gateway checks the provider before it opens a channel, and a second `/close` is refused (`e5e3827`).
+- **Simulated visitors:** an AI played nine kinds of visitor; no real people (`7fedf86`). The landing no longer waits for the font server or the animation script, and input errors, keyboard focus, contrast and screen reader messages are fixed (`3b5457b`).
+- **Infrastructure:** GitHub Actions pinned to commits, a 15-minute limit on CI jobs (`39b9a5b`), `run.sh` works with an older pnpm (`34279e5`), and 27 tests for money-path checks that no test held (`701e641`, `2681bee`).
+- **Tests:** 149 contract tests, 121 ours (channel-guard 112, pepe-account 9), and 543 TypeScript tests.
+
 ### 2026-12-25 (final review fixes)
 
 - **The known v6 gap, stated in full.** Any payment the agent signs (an open, a top-up or a direct payment to an approved merchant) is charged when it is authorized, even if the transaction never runs it. The docs named only the hidden open and top-up. No money moves and nothing can be stolen; its only effect on money is that it uses up Pepe's own daily budget. A fourth test pins it (`known_gap_hidden_merchant_transfer`). The contracts did not change: the wasm is the same bytes as on testnet. docs/MAINNET.md and docs/USE-CHANNEL-GUARD.md now say which planned fix covers a merchant payment, and which contract each fix changes.

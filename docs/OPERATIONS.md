@@ -38,9 +38,11 @@ find . -maxdepth 1 -name 'data.prev-[0-9]*' -exec rm -rf {} +
 
 ### Tests
 
-`pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 122 contract tests: 94 of ours (channel-guard 88, pepe-account 6) and 28 that came with the vendored stellar-experimental channel (26) and factory (2). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. `pnpm test` runs 368 TypeScript tests, none skipped. `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
+`pnpm test:contracts` builds the wasm, then runs `cargo test --locked --workspace`: 149 contract tests: 121 of ours (channel-guard 112, pepe-account 9) and 28 that came with the vendored stellar-experimental channel (26) and factory (2). The channel-guard tests build real authorization trees; `mock_all_auths` only sets the scene (registering, minting), and a stand-in verifier accepts the signatures, while the real Ed25519 verifier runs on testnet. One of them runs a seeded random sequence of operations with real auth and checks every invariant after each step; `LOM_SEQ_SEED` picks another seed. Another plays a thief with the agent key and compares every answer with a second model of the rules (`LOM_MODEL_SEED`, `LOM_MODEL_STEPS`). `pnpm test` runs 543 TypeScript tests, none skipped. `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
 
-More commands are in [AGENTS.md](../AGENTS.md). What changed and when is in [CHANGELOG.md](../CHANGELOG.md). CI runs both test suites on every push.
+More commands are in [AGENTS.md](../AGENTS.md). What changed and when is in [CHANGELOG.md](../CHANGELOG.md). CI runs both test suites on every push. What we attacked and what is still open: [TESTING.md](TESTING.md).
+
+`pnpm exec tsx scripts/use-cases.ts` runs 20 user journeys for real on your own deployment, about 8 minutes, with the demo stopped. It spends about 1.7 USDC of the day's budget, changes the owner's settings and Pepe's voucher key, and puts the settings back. It refuses to run on the project's live deployments. `--list` shows the cases.
 
 ## Use it in your own app
 
@@ -55,6 +57,7 @@ After the first `./scripts/run.sh`, which makes the keys, try it with three term
 - **Streaming and full conversations work.** Each answer also says what it cost, in a `leash` field.
 - **The channel refills itself.** When too little is left for the next answer, Pepe tops the channel up, and channel-guard counts that in the same daily budget.
 - **If the leash refuses, the app gets a normal error:** HTTP 402 with the reason, for example `channel-guard #4104 ProviderNotApproved`. The leash acts on-chain, so it refuses when Pepe needs a new channel or a top-up. Money already in an open channel can still pay that approved provider, up to the deposit.
+- **If no provider answers, nothing is locked:** the app gets HTTP 502 before Pepe opens a channel. If an answer fails halfway, the error says how much was already paid.
 - **If the app hangs up, the spending stops.**
 - **Only this machine can use it.** Other web pages are refused. Set `LEASH_GATEWAY_KEY` to also require a key from local apps.
 
@@ -91,7 +94,7 @@ On testnet (2026-12-23 UTC), with only the owner's file: `pnpm run owner freeze`
 
 **A second provider.** `pnpm approve-provider` creates a second testnet provider and has the **owner's** key add it to channel-guard (the owner's fee payer pays; see above). The demo page then shows a picker: Pepe can pay either one, and one daily budget covers both.
 
-**Provider vanished?** `pnpm reclaim` (or the "Reclaim" button on the demo page) gets Pepe's money back without the provider's help. Pepe starts the close and the provider gets 12 ledgers, about a minute, to cash Pepe's last voucher. Then Pepe takes back the rest. channel-guard allows both calls only on channels it saw Pepe open. A recorded run is on the landing page.
+**Provider vanished?** `pnpm reclaim` (or the "Reclaim" button on the demo page) gets Pepe's money back without the provider's help. Pepe starts the close and the provider gets 12 ledgers, about a minute, to cash Pepe's last voucher. Then Pepe takes back the rest. `pnpm reclaim` goes over every provider Pepe has a channel with. channel-guard allows both calls only on channels it saw Pepe open. A recorded run is on the landing page.
 
 **Landing page.** `node scripts/record-proof.mjs` runs the attacks and the control payment against a running demo and writes `web/proof.json`. `node scripts/build-site.mjs` builds `site/`: the same page in static mode, reading that file, with no server and no keys. Deploy it with `cd site && vercel deploy --prod`.
 
@@ -113,7 +116,7 @@ The XLM fee is paid by the agent key used as a plain Stellar account, `GCBZUDUB2
 
 The first two real sends, made on 2026-12-24 through the same function run locally (testnet): [`4a386ad0…`](https://stellar.expert/explorer/testnet/tx/4a386ad0f05bf953c517bcfc70ae1a6c79bdc9de6e9e82c1c26807a08f7ab0da) and [`4ca9d620…`](https://stellar.expert/explorer/testnet/tx/4ca9d62060b266a8abab3e27bb019ee8ec027d402a21b42307fce4a95c14ff09), 0.01 USDC each from public Pepe to the merchant. The first from the hosted site, tapped on https://leash-orbit-mou.vercel.app/#try after the deploy: [`7d4a535e…`](https://stellar.expert/explorer/testnet/tx/7d4a535e07a1e645d50fe7f3cb4209ac40176d72ef7c4700953f4b16a1c70764) (successful on Horizon, 2026-12-24 21:20 UTC).
 
-`pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. Attacks 7 and 8 only simulate: even if the guard allowed one, nothing would be sent. Not all 11 are stopped by channel-guard. channel-guard stops 7: attacks 1 to 4 and 6 to 8 (attack 8 through pepe-account's `assert_settled` call). The Soroban host stops attack 5: Pepe's key cannot call its own rulebook, because the guard is the agent rule's own policy and the host refuses the re-entry. The channel contract stops 9 and 10, a forged and a replayed voucher. The provider stops 11, off-chain, at the 32-token credit window.
+`pnpm attacks` (or the buttons on the demo page) signs each attack with the real keys. It sends each one through simulation in enforcing mode, which runs the same `__check_auth` path the network runs on submit. Attacks 2, 7 and 8 only simulate: even if the guard allowed one, nothing would be sent. The daily limit, the merchants and `max_payment` are read from the chain, so attack 2 always asks for 1 USDC more than the limit in force. Not all 11 are stopped by channel-guard. channel-guard stops 7: attacks 1 to 4 and 6 to 8 (attack 8 through pepe-account's `assert_settled` call). The Soroban host stops attack 5: Pepe's key cannot call its own rulebook, because the guard is the agent rule's own policy and the host refuses the re-entry. The channel contract stops 9 and 10, a forged and a replayed voucher. The provider stops 11, off-chain, at the 32-token credit window.
 
 After the attacks comes one **control, not an attack**: Pepe pays the approved merchant 0.01 USDC, inside every limit. It must be allowed, so the run shows the leash is not just refusing everything. It is only simulated and never submitted by us, and it is not counted in "11 of 11". The signed authorization does reach the testnet RPC inside the simulation request, so on a simulation-only run signatures expire two ledgers ahead (about 10 seconds) instead of the usual 60 (about 5 minutes). `pnpm attacks` exits 0 only when every attack is blocked and the control is allowed.
 

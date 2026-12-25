@@ -17,7 +17,7 @@ Two different things use AI here, and they are not the same:
 | Area | What the AI produced | What Edgar (the author) did |
 |---|---|---|
 | Soroban contracts (`contracts/channel-guard`, the account constructor) | Most of the Rust code and its tests | Defined the rules, chose to reuse the OpenZeppelin smart account and the one-way channel, reviewed each rule against the attacks |
-| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 368 TypeScript tests | Set the scope, had every flow run on testnet from his own machine and accounts, decided what ships |
+| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 543 TypeScript tests | Set the scope, had every flow run on testnet from his own machine and accounts, decided what ships |
 | Security review | Adversarial reviews of the policy and the client; the holes in [the README](../README.md#the-hole-we-found-in-our-own-policy) were found during the build | Decided each fix and had the attacks run again on testnet after each change (8 at first, 11 now) |
 | Docs (README, SUBMISSION, CHANGELOG, this file) | First drafts | Decides what is published; every number comes from a run on testnet |
 | Design (landing, demo page, logo, icons) | Three directions drawn side by side, then the chosen one built | Picked the direction (black and yellow, planet and orbit) and rejected earlier versions that were hard to read |
@@ -31,6 +31,7 @@ Two different things use AI here, and they are not the same:
 | Every transaction and contract linked in the docs exists on testnet | `pnpm verify-live`, also run by `.github/workflows/watch.yml` on every push to `main` and on an hourly schedule (GitHub runs it every few hours) |
 | The tests pass | `pnpm test` and `cargo test --workspace`, run by CI on every push |
 | The 11 attacks are blocked, each with the refusal it expects, and the control payment is allowed | `pnpm attacks` against testnet; the last recorded run is in `web/proof.json` |
+| What was attacked, what broke and what is still open | [TESTING.md](TESTING.md). The attackers and the simulated visitors were AI agents, not people |
 | Anything simulated or recorded says so | The landing labels recorded runs with their date; everything is testnet only |
 
 ## Limits we know about
