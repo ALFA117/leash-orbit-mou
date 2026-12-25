@@ -368,6 +368,21 @@ test("no credit without a fresh look: a failed check ends the answer", async () 
   }
 });
 
+test("one check of the channel that fails is asked again, and the paid answer goes on", async () => {
+  let asked = 0;
+  // every first try times out, every second one answers
+  const s = setup({}, { options: { closing: async () => (++asked % 2 ? Promise.reject(new Error("timeout of 10000 ms exceeded")) : false) } });
+  try {
+    const c = await s.connect({ pay: true });
+    c.say({ ...open, maxTokens: 100 });
+    await c.until("done");
+    assert.equal(c.tokens(), 100);
+    assert.equal(asked, 6, "three windows, two tries each");
+  } finally {
+    s.close();
+  }
+});
+
 test("closing the channel ends its live answer first and cashes the last voucher", async () => {
   const rpc = fakeRpc();
   const s = setup({}, { options: { soroban: { server: rpc.server, pollMs: 5 } } });
