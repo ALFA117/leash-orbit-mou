@@ -68,6 +68,16 @@ async function paidSetup(run: (pay: Pay, see: { prompts: Prompt[]; provider: Pro
   }
 }
 
+/**
+ * The provider's best voucher, once it holds `amount` (waits up to 5 s). "done" does not wait for the
+ * last voucher, so an answer can end while that voucher is still on its way. The caller still asserts.
+ */
+async function bestVoucherSoon(see: { provider: Provider; channel: string }, amount: bigint): Promise<bigint | undefined> {
+  const best = () => see.provider.bestVoucher(see.channel)?.amount;
+  for (const end = Date.now() + 5_000; best() !== amount && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+  return best();
+}
+
 test("the official OpenAI SDK gets a paid answer, and the provider holds a voucher for exactly that", async () => {
   await paidSetup(async (pay, see) => {
     await serve({ pay }, async (_base, ai) => {
@@ -78,7 +88,7 @@ test("the official OpenAI SDK gets a paid answer, and the provider holds a vouch
       assert.equal(r.model, "test-model", "names the model that really answered");
       assert.equal(r.usage?.completion_tokens, 20);
       assert.deepEqual(see.prompts[0], [{ role: "system", content: "be brief" }, ...hi]);
-      assert.equal(see.provider.bestVoucher(see.channel)?.amount, 20_000n);
+      assert.equal(await bestVoucherSoon(see, 20_000n), 20_000n);
     });
   });
 });
@@ -115,7 +125,7 @@ test("streaming works through the SDK, and simultaneous requests take turns on o
         return { text, tokens };
       };
       for (const r of await Promise.all([one(), one(), one()])) assert.deepEqual(r, { text: "abcde".repeat(100), tokens: 100 });
-      assert.equal(see.provider.bestVoucher(see.channel)?.amount, 300_000n);
+      assert.equal(await bestVoucherSoon(see, 300_000n), 300_000n);
     });
   });
 });
@@ -135,7 +145,8 @@ test("an app that hangs up stops the spending, the paid part still counts, and t
       // Every voucher the provider holds shows up in the gateway's totals, cancelled answers included.
       const total = (await (await fetch(`${base}/leash`)).json()) as { answers: number; paid_usdc: number };
       assert.equal(total.answers, 41);
-      assert.equal(Math.round(total.paid_usdc * 1e7), Number(see.provider.bestVoucher(see.channel)!.amount));
+      const paid = BigInt(Math.round(total.paid_usdc * 1e7));
+      assert.equal(await bestVoucherSoon(see, paid), paid);
     });
   });
 });
