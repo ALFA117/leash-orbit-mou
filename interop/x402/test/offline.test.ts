@@ -25,8 +25,9 @@ import {
 } from "../src/config.ts";
 import { GUARD_CODES, codesInText, contractErrors, describeCode, guardVerdict } from "../src/guard-codes.ts";
 import { entryAddress, leashedAuthorizeEntry, leashedSigner, loadLeash } from "../src/leashed.ts";
-import { DEFAULT_LEASH, V5_LEASH, feeMeasure, leashFile, matchesExpectation } from "../src/pay-leashed.ts";
+import { DEFAULT_LEASH, V5_LEASH, feeMeasure, leashFile, lostAnswer, matchesExpectation } from "../src/pay-leashed.ts";
 import { earlierRuns, recordResult } from "../src/result.ts";
+import { findBySignedEntry } from "../src/wallet.ts";
 
 const GUARD = "CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG";
 const ACCOUNT = "CAUV3XJBHG6FWWFWWRCJ6LWJ5MQYHZZ6JRCKQ6IFUWZODXOIVAZYSJX4";
@@ -265,6 +266,32 @@ test("fee measure and expectations (v5 refusal, v6 outcomes)", () => {
   assert.equal(matchesExpectation({ expect: { outcome: "settled" } }, false, refused(4105)).ok, false);
   // A signature error (not from the guard) never counts as the expected guard refusal.
   assert.equal(matchesExpectation(exp(4110), false, { byGuard: false, code: 3016, contract: ACCOUNT }).ok, false);
+});
+
+test("a settlement whose answer was lost is found on Horizon by its signed entry, and never counts as expected", async () => {
+  const mine = Buffer.from("my signed entry").toString("base64");
+  const envelope = (inner: string) => Buffer.concat([Buffer.from("head"), Buffer.from(inner), Buffer.from("tail")]).toString("base64");
+  const pages = [
+    [{ hash: "other", successful: true, envelope_xdr: envelope("someone else's entry") }],
+    [
+      { hash: "other", successful: true, envelope_xdr: envelope("someone else's entry") },
+      { hash: "ours", successful: true, envelope_xdr: envelope("my signed entry") },
+    ],
+  ];
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => Response.json({ _embedded: { records: pages[Math.min(calls++, 1)] } })) as typeof fetch;
+  try {
+    assert.equal(await findBySignedEntry("GX", mine, 1, 0), undefined, "another payment to the same merchant is not ours");
+    calls = 0;
+    assert.equal((await findBySignedEntry("GX", mine, 3, 0))?.hash, "ours");
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const settled = lostAnswer({ expect: { outcome: "settled" } }, "ours");
+  assert.equal(settled.ok, false);
+  assert.match(settled.why, /settled on chain \(ours\).*pays again/);
 });
 
 test("a new gate A run keeps the earlier settled runs", () => {

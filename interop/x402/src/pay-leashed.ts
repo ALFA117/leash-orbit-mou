@@ -50,7 +50,7 @@ import { createLocalFacilitator } from "./local-facilitator.ts";
 import { leashedSigner, leashedTransfer, loadLeash, simulateEnforcing, type EnforcingSimulation, type Leash } from "./leashed.ts";
 import { recordResult } from "./result.ts";
 import { createSeller } from "./seller.ts";
-import { ensureUsdcTrustline, fundWithFriendbot, horizonTx, keypair, loadOrCreateKeys } from "./wallet.ts";
+import { ensureUsdcTrustline, findBySignedEntry, fundWithFriendbot, horizonTx, keypair, loadOrCreateKeys, type HorizonTx } from "./wallet.ts";
 
 /** Public Pepe on channel-guard v6: settles, with a key that is public on purpose. */
 export const DEFAULT_LEASH = join(PKG_DIR, "leash", "public-pepe-v6.json");
@@ -112,6 +112,12 @@ export function matchesExpectation(leash: Pick<Leash, "expect">, settled: boolea
   return { ok: false, why: `expected #${exp.code} ${exp.name} from channel-guard, got ${describeCode(verdict.code)} from ${verdict.contract ?? "nobody"}` };
 }
 
+/** Money moved but the x402 exchange did not finish: never "as expected", and never "no settlement". */
+export function lostAnswer(leash: Pick<Leash, "expect">, hash: string): { ok: boolean; why: string } {
+  const refusal = leash.expect?.outcome === "refused" ? ` (expected refusal #${leash.expect.code} ${leash.expect.name})` : "";
+  return { ok: false, why: `the payment settled on chain (${hash}) but the facilitator's answer was lost, so the seller did not serve the page${refusal}. Running again pays again` };
+}
+
 function errorText(e: unknown): string {
   const err = e as Error & { cause?: unknown };
   const cause = err.cause ? ` (cause: ${String((err.cause as Error).message ?? err.cause)})` : "";
@@ -168,8 +174,12 @@ export async function payLeashed(file = leashFile()) {
     // 1. the full x402 flow
     console.log("\n1. x402 flow (@x402/fetch, leashed ClientStellarSigner)");
     const flow: FlowOutcome = { facilitator: facilitatorLabel(choice), settled: false };
+    let signedEntry: string | undefined;
     try {
-      const client = new x402Client().register(NETWORK, new ExactStellarScheme(leashedSigner(leash), { url: RPC_URL }));
+      const signer = leashedSigner(leash, (entry) => {
+        signedEntry = entry;
+      });
+      const client = new x402Client().register(NETWORK, new ExactStellarScheme(signer, { url: RPC_URL }));
       const res = await wrapFetchWithPayment(fetch, client)(url);
       flow.status = res.status;
       const text = await res.text();
@@ -232,7 +242,14 @@ export async function payLeashed(file = leashFile()) {
       horizon = { successful: tx.successful, ledger: tx.ledger, fee_charged_stroops: Number(tx.fee_charged) };
       say(`settled: ${flow.settlement.transaction} on Horizon testnet successful=${tx.successful}, fee_charged ${tx.fee_charged} stroops, ${expertTx(flow.settlement.transaction)}`);
     }
-    const check = matchesExpectation(leash, flow.settled && horizon?.successful === true, verdict);
+    // The seller answered but reported no settlement. The facilitator may still have settled and lost its answer.
+    let lost: HorizonTx | undefined;
+    if (!flow.settled && flow.status !== undefined && sim.ok && signedEntry) {
+      say("no settlement reported; looking for this signed payment on Horizon");
+      lost = await findBySignedEntry(merchant, signedEntry);
+      say(lost ? `found: ${lost.hash} successful=${lost.successful}, ${expertTx(lost.hash)}` : "not found: no money moved so far");
+    }
+    const check = lost?.successful ? lostAnswer(leash, lost.hash) : matchesExpectation(leash, flow.settled && horizon?.successful === true, verdict);
     console.log(`\n${check.ok ? "As expected" : "NOT as expected"}: ${check.why}`);
 
     recordResult(`leashed_${basename(leash.file, ".json")}`, {
@@ -251,6 +268,7 @@ export async function payLeashed(file = leashFile()) {
       enforcingSimulation: { ok: sim.ok, error: sim.error, contractErrors: sim.errors, events: sim.events, verdict },
       fee,
       ...(horizon && flow.settlement ? { settlement: { transaction: flow.settlement.transaction, explorer: expertTx(flow.settlement.transaction), horizon } } : {}),
+      ...(lost ? { foundOnHorizonOnly: { transaction: lost.hash, explorer: expertTx(lost.hash), horizon: { successful: lost.successful, ledger: lost.ledger, fee_charged_stroops: Number(lost.fee_charged) } } } : {}),
     });
     console.log(`Run recorded in ${RESULT_FILE}${RESULT_FILE === COMMITTED_RESULT_FILE ? " (the committed record)" : " (set X402_RECORD=1 to update the committed result-testnet.json)"}`);
     if (!check.ok) process.exitCode = 1;
