@@ -136,8 +136,14 @@ export interface ChannelState {
   wasmHash?: string;
 }
 
+/** What `readChannel` needs of a `Soroban`. */
+export interface ChannelReader {
+  read: Soroban["read"];
+  server: Pick<Soroban["server"], "getContractData">;
+}
+
 /** Reads the channel's instance storage in one RPC call. */
-export async function readChannel(sb: Soroban, channel: string): Promise<ChannelState> {
+export async function readChannel(sb: ChannelReader, channel: string): Promise<ChannelState> {
   const data = await sb.server.getContractData(channel, xdr.ScVal.scvLedgerKeyContractInstance());
   if (data.val.type !== "contractData" || data.val.contractData.val.type !== "scvContractInstance") {
     throw new Error(`${channel} is not a deployed contract`);
@@ -227,12 +233,13 @@ export function topUp(sb: Soroban, auth: SmartAccountAuth, channel: string, amou
   return sb.invoke(channel, "top_up", [nativeToScVal(amount, { type: "i128" })], auth);
 }
 
-export function closeStart(sb: Soroban, auth: SmartAccountAuth, channel: string): Promise<TxResult> {
-  return sb.invoke(channel, "close_start", [], auth);
+/** `check` sees each authorization entry before it is signed; throwing stops the call. */
+export function closeStart(sb: Pick<Soroban, "invoke">, auth: SmartAccountAuth, channel: string, check?: (entry: xdr.SorobanAuthorizationEntry) => void): Promise<TxResult> {
+  return sb.invoke(channel, "close_start", [], auth, [], check);
 }
 
-export function refund(sb: Soroban, auth: SmartAccountAuth, channel: string): Promise<TxResult> {
-  return sb.invoke(channel, "refund", [], auth);
+export function refund(sb: Pick<Soroban, "invoke">, auth: SmartAccountAuth, channel: string, check?: (entry: xdr.SorobanAuthorizationEntry) => void): Promise<TxResult> {
+  return sb.invoke(channel, "refund", [], auth, [], check);
 }
 
 /** Provider side: settle or close with a voucher. Signed by the provider as tx source. */

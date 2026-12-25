@@ -278,19 +278,7 @@ export function isPriced(step: Step | undefined, account: string, current = "v6"
   return true;
 }
 
-/** The ledger an RPC getEvents cursor points at: the top 32 bits of its first part (TOID). */
-export function cursorLedger(cursor: string): number {
-  const toid = cursor.split("-")[0];
-  return toid && /^\d+$/.test(toid) ? Number(BigInt(toid) >> 32n) : 0;
-}
-
-/**
- * Whether a getEvents scan is done. RPC scans a window of ledgers per request (10,000 on testnet),
- * so a short or empty page is not the end on its own: the cursor must also have reached the latest ledger.
- */
-export function scanFinished(page: { events: unknown[]; cursor: string; latestLedger: number }, limit: number): boolean {
-  return page.events.length < limit && cursorLedger(page.cursor) >= page.latestLedger;
-}
+export { cursorLedger, scanFinished } from "../src/lib/events.ts";
 
 /** The voucher a simulated close cashes: `step` more than already withdrawn, never more than deposited. */
 export function voucherAmount(withdrawn: bigint, deposited: bigint, step: bigint): bigint {
