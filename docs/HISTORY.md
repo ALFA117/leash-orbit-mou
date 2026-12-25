@@ -36,7 +36,7 @@ In numbers: channel-guard went from v1 to v6 and from 16 to 88 contract tests; p
 
 ## Versions
 
-channel-guard cannot be upgraded in place, so each version is a new deployment with a new account. Earlier transactions stay on testnet. The full contract IDs of each version are in `deployments/testnet.v1.json` to [`testnet.v5.json`](../deployments/testnet.v5.json):
+channel-guard cannot be upgraded in place, so each version is a new deployment with a new account. Earlier transactions stay on testnet. The full contract IDs of v1 to v5 are in `deployments/testnet.v1.json` to [`testnet.v5.json`](../deployments/testnet.v5.json); the clean-clone deployment is recorded only in this table:
 
 | Version | channel-guard | Pepe's account | What ran on it |
 |---|---|---|---|
