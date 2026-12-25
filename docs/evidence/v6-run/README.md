@@ -1,6 +1,6 @@
 # The v6 run: two answers, 231 vouchers, one cash-out (testnet, 2026-12-24 UTC)
 
-Pepe asked two questions through the local demo. Qwen2.5-1.5B-Instruct answered on this machine, and Pepe paid per token over one payment channel, checked by channel-guard v6. Two transactions are on testnet:
+Pepe asked two questions through the local demo. Qwen2.5-1.5B-Instruct answered on the developer's laptop, and Pepe paid per token over one payment channel, checked by channel-guard v6. Two transactions are on testnet:
 
 | Step | Transaction | Time (UTC) |
 |---|---|---|
@@ -20,7 +20,8 @@ pnpm verify-close 7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f5220
 It reads Horizon and Soroban RPC (testnet), signs nothing and needs no keys. It finds the open in `web/proof.json`; `--open <hash>` names it instead. Without network, `pnpm verify-close --fixture test/fixtures/v6-close.json` runs the same checks on a saved copy of what it read. It checks:
 
 - the close's envelope hashes to `7c27ec1b…`, the transaction succeeded, and it calls `close(308000, ed094f50…7404)` on the channel;
-- the voucher key `fc24997bd8b82e30fa176f284e7c5a67015c0987b8a58c320c6c55304cabccc5` is the same in five places on the chain: the channel's storage (the key `close` checks), the open's `commitment_key` argument, the channel's `open` event, channel-guard's record of the channel, and the key channel-guard pins now for Pepe's agent rule;
+- the open's `channel_approved` event came from the deployed channel-guard (`CAFFXWGE…`, in `deployments/testnet.json`), and that contract runs the channel-guard v6 code (wasm `34140a6b…fc5f`);
+- the voucher key `fc24997bd8b82e30fa176f284e7c5a67015c0987b8a58c320c6c55304cabccc5` is the same in five places on the chain: the channel's storage (the key `close` checks), the open's `commitment_key` argument, the channel's `open` event, channel-guard's record of the channel, and the key channel-guard pins now for Pepe's agent rule. The owner can change the pinned key later (`set_commitment_key`); a channel keeps the key it was opened with, so a later change shows as a note, not a failure;
 - the factory, Pepe's account and the open's salt give exactly this channel address, and the channel runs the payment channel code (wasm `0fe19fca…4f45`);
 - the commitment bytes rebuilt locally (`commitmentBytes` in [src/lib/channel.ts](../../../src/lib/channel.ts), the XDR of `Commitment {amount, channel, domain: "chancmmt", network}` in [contracts/channel](../../../contracts/channel/src/lib.rs)) are the bytes the channel's own `prepare_commitment(308000)` returns;
 - the signature is a valid ed25519 signature by that key over those bytes, with the host's strict rules (`verifyVoucher`);
@@ -29,7 +30,15 @@ It reads Horizon and Soroban RPC (testnet), signs nothing and needs no keys. It 
 
 Amounts are in USDC base units (7 decimals). 308,000 base units at the run's price of 1,000 base units (0.0001 USDC) per token pay for 308 tokens. The price is set off-chain (`PRICE_PER_TOKEN`), so the token count is the amount divided by the price, not a number the chain stores.
 
-On 2026-12-24 the live run gave `28 of 28 checks passed (testnet)`. `pnpm verify-live` runs the same checks, so CI keeps them true.
+On 2026-12-24 the live run gave `30 of 30 checks passed (testnet)`. `pnpm verify-live` runs the same checks, plus one: channel-guard's records must come from the deployed channel-guard. CI runs it on a schedule, so it keeps them true.
+
+**Fewer checks later, and why.** Soroban RPC keeps a transaction's result (its events and return value) for about 7 days. After about 2026-12-31 it no longer has the open and the close. The script then reads the envelopes and the money split from Horizon, which keeps them for good, and finds channel-guard from `deployments/testnet.json`. It prints a note for each thing it could not read, and runs 25 checks instead of 30 (the events of the open are gone). If the channel's contract instance were also archived, it would run 14. Fewer checks then is expected, not a failure. The tests pin both counts (`test/verify-close.test.ts`). The full 30-check run stays available offline, from the copy of what it read on 2026-12-24 and 2026-12-25 UTC:
+
+```
+pnpm verify-close --fixture test/fixtures/v6-close.json
+```
+
+To keep the channel's storage and channel-guard's record readable through judging, we extended their time to live on 2026-12-24 with two `stellar contract extend` transactions from a throwaway testnet account (`GDRQHQ45…AJ2C`, created for this): the channel's instance ([`01a5d555…`](https://stellar.expert/explorer/testnet/tx/01a5d55562db6009e747373a0d1c8fc44b0c6f94e0117dbbfa159a1e264cce99), now live until ledger 7983585) and channel-guard's record of the channel ([`5c400a29…`](https://stellar.expert/explorer/testnet/tx/5c400a29d6f4de1ea9160ae5ae56cae6459be0824f241d8cee163853ffc1ae58), until ledger 7983586). That is about 90 days at 5 seconds a ledger. Extending only pays rent; it changes no data.
 
 ## The voucher log
 
@@ -56,7 +65,7 @@ The `done` events also carry `reportedOutputTokens`, the model server's own coun
 
 ## The model
 
-The provider answered with Qwen2.5-1.5B-Instruct, Q4_K_M, in llama-server on this machine (`pnpm llm`, which runs `llama-server -hf Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M`). The `done` events name it as `Qwen2.5-1.5B-Instruct`: the provider sends the name of the model its model server lists, without the path and the `.gguf` or `-GGUF:…` ending. With no model server, the labelled mock would be named `mock (no model running)`.
+The provider answered with Qwen2.5-1.5B-Instruct, Q4_K_M, in llama-server on the developer's laptop (`pnpm llm`, which runs `llama-server -hf Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M`). The `done` events name it as `Qwen2.5-1.5B-Instruct`: the provider sends the name of the model its model server lists, without the path and the `.gguf` or `-GGUF:…` ending. With no model server, the labelled mock would be named `mock (no model running)`.
 
 | | |
 |---|---|
@@ -65,4 +74,4 @@ The provider answered with Qwen2.5-1.5B-Instruct, Q4_K_M, in llama-server on thi
 | SHA-256 | `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e` |
 | Hugging Face revision | `91cad51170dc346986eccefdc2dd33a9da36ead9` of `Qwen/Qwen2.5-1.5B-Instruct-GGUF` |
 
-The file is the one llama-server downloaded into `~/.cache/huggingface/hub`. It is the only Qwen model file on the machine that ran the demo. We hashed it with `shasum -a 256` on 2026-12-24. Hugging Face lists the same size and SHA-256 for this file at that revision: `curl -s https://huggingface.co/api/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/91cad51170dc346986eccefdc2dd33a9da36ead9`. The hash says which file it is. It does not prove that this file wrote these two answers: the llama-server log of the run was not saved.
+The file is the one llama-server downloaded into `~/.cache/huggingface/hub`. It is the only Qwen2.5 model file, and the only `.gguf` file, in the model caches (`~/.cache`, `~/Library/Caches`) of the developer's laptop that ran the demo. We hashed it with `shasum -a 256` on 2026-12-24. Hugging Face lists the same size and SHA-256 for this file at that revision: `curl -s https://huggingface.co/api/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/91cad51170dc346986eccefdc2dd33a9da36ead9`. The hash says which file it is. It does not prove that this file wrote these two answers: the llama-server log of the run was not saved.
