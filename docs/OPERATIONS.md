@@ -79,7 +79,7 @@ With the owner's key only. `pnpm run owner <command>` loads `.env.testnet.owner`
 
 | Command | What it does |
 |---|---|
-| `status` | read-only: daily limit and today's spend, the freeze, each provider with its own cap and today's spend, merchants and `max_payment`, terms, the voucher key, how long the guard's code, instance and the rule's entries stay on-chain, and whether the fee payer is funded |
+| `status` | read-only: daily limit and today's spend, the freeze, Pepe's USDC balance and each channel that still holds money (from channel-guard's events, which the RPC keeps for about 7 days), each provider with its own cap and today's spend, merchants and `max_payment`, terms, the voucher key, how long the guard's code, instance and the rule's entries stay on-chain, and whether the fee payer is funded |
 | `freeze`, `unfreeze` | the emergency stop (`set_frozen`) |
 | `approve <G...>`, `remove <G...>` | add or remove a provider (`set_providers`) |
 | `limit <usdc>` | the daily limit (`set_daily_limit`); refused before signing if it would be under `max_payment` |

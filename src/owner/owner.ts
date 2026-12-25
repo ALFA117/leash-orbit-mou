@@ -12,7 +12,9 @@
  */
 import { Address, Keypair, StrKey, nativeToScVal, type rpc, xdr } from "@stellar/stellar-sdk";
 import { basename } from "node:path";
+import { type ChannelReader, readChannel } from "../lib/channel.ts";
 import { loadDeployment, loadSecrets, need, secretsFile, type Deployment, type Role } from "../lib/config.ts";
+import { approvedChannels } from "../lib/events.ts";
 import { Soroban, type SmartAccountAuth, type TxResult } from "../lib/soroban.ts";
 import { freeze, isFrozen, unfreeze } from "./freeze.ts";
 
@@ -211,6 +213,82 @@ export async function readStatus(o: Pick<OwnerActors, "dep" | "sb" | "feePayer">
     }
   }
   return { ledger: latest.sequence, params, spentToday, frozen, providers, ttl, feePayer: { address: o.feePayer, funded } };
+}
+
+/** What reading Pepe's money needs: also the channels' own storage and channel-guard's events. */
+export interface MoneyReader {
+  dep: Deployment;
+  sb: ChannelReader & { server: Pick<rpc.Server, "getHealth" | "getEvents"> };
+}
+
+/** USDC in Pepe's own account: not what is locked in channels. */
+export async function readBalance(o: MoneyReader): Promise<bigint> {
+  return (await o.sb.read(o.dep.usdc, "balance", accountArg(o))) as bigint;
+}
+
+export interface OwnerChannel {
+  channel: string;
+  provider: string;
+  /** What is still inside. Up to all of it may already be owed to the provider in vouchers. */
+  balance: bigint;
+  /** Set once a close has started: from this ledger on, Pepe can take the rest back. */
+  refundFrom?: number;
+}
+
+export interface ChannelsStatus {
+  /** The first ledger the RPC still has events for. Channels approved before it are not in the list. */
+  since: number;
+  withMoney: OwnerChannel[];
+  /** Channels with nothing inside, and approvals whose channel was never opened. */
+  empty: number;
+  /** Channels that do not run this deployment's channel code: what they say about themselves is not shown. */
+  unknownCode: string[];
+  /** Channels the RPC did not answer for: they may hold money. */
+  unread: string[];
+}
+
+/** Channels read at once, so the public RPC does not refuse them. */
+const READS_AT_ONCE = 4;
+
+/** Where Pepe's money is locked: every channel in channel-guard's recent events, read on-chain. Sends nothing. */
+export async function readChannels(o: MoneyReader): Promise<ChannelsStatus> {
+  const { since, channels } = await approvedChannels(o.sb.server, o.dep.channelGuard, o.dep.pepeAccount);
+  const out: ChannelsStatus = { since, withMoney: [], empty: 0, unknownCode: [], unread: [] };
+  const look = async (id: string) => {
+    try {
+      const st = await readChannel(o.sb, id);
+      if (st.wasmHash !== o.dep.channelWasmHash) out.unknownCode.push(id);
+      else if (st.balance > 0n) out.withMoney.push({ channel: id, provider: st.to, balance: st.balance, refundFrom: st.closeEffectiveAt });
+      else out.empty++;
+    } catch (e) {
+      // Only "no such contract" means the channel was never opened. Any other error says nothing about its money.
+      if ((e as { code?: unknown }).code === 404) out.empty++;
+      else out.unread.push(id);
+    }
+  };
+  for (let i = 0; i < channels.length; i += READS_AT_ONCE) await Promise.all(channels.slice(i, i + READS_AT_ONCE).map(look));
+  // Answers come in any order: list them as they were approved.
+  out.withMoney.sort((a, b) => channels.indexOf(a.channel) - channels.indexOf(b.channel));
+  return out;
+}
+
+/** The `balance` and `channels` lines of `pnpm run owner status`. A part that cannot be read says so, and the rest stays. */
+export async function moneyLines(o: MoneyReader, ledger: number): Promise<string[]> {
+  const why = (e: unknown) => ((e as Error).message ?? String(e)).split("\n")[0];
+  const [balance, channels] = await Promise.allSettled([readBalance(o), readChannels(o)]);
+  const lines = [`balance:       ${balance.status === "fulfilled" ? `${formatUsdc(balance.value)} in Pepe's account` : `not read (${why(balance.reason)})`}`];
+  if (channels.status === "rejected") return [...lines, `channels:      not read (${why(channels.reason)})`];
+  const { since, withMoney, empty, unknownCode, unread } = channels.value;
+  const inside = withMoney.reduce((n, c) => n + c.balance, 0n);
+  lines.push(`channels:      ${withMoney.length} with money, ${formatUsdc(inside)} inside`);
+  for (const c of withMoney) {
+    const state = c.refundFrom === undefined ? "open" : `closing, refund from ledger ${c.refundFrom}`;
+    lines.push(`  ${c.channel}  ${formatUsdc(c.balance)} inside, provider ${c.provider}, ${state}`);
+  }
+  for (const id of unread) lines.push(`  ${id}  not read: it may hold money, try again`);
+  for (const id of unknownCode) lines.push(`  ${id}  does not run this deployment's channel code: not counted`);
+  lines.push(`  ${empty} more hold nothing or were never opened. Events go back to ledger ${since} (about ${ttlDays(ledger, since).toFixed(1)} days): older channels are not listed`);
+  return lines;
 }
 
 /** Whether the fee payer exists on the network (it must, to send anything). */
