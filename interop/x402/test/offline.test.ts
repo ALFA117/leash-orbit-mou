@@ -25,7 +25,7 @@ import {
 } from "../src/config.ts";
 import { GUARD_CODES, codesInText, contractErrors, describeCode, guardVerdict } from "../src/guard-codes.ts";
 import { entryAddress, leashedAuthorizeEntry, leashedSigner, loadLeash } from "../src/leashed.ts";
-import { DEFAULT_LEASH, feeMeasure, leashFile, matchesExpectation } from "../src/pay-leashed.ts";
+import { DEFAULT_LEASH, V5_LEASH, feeMeasure, leashFile, matchesExpectation } from "../src/pay-leashed.ts";
 import { earlierRuns, recordResult } from "../src/result.ts";
 
 const GUARD = "CCRPOTAZQCY4NLIEPEPE6EIDMZYBB6VFKPOLGPRGANDQWDXJS3TYTGZG";
@@ -95,7 +95,7 @@ function tempLeash(extra: Record<string, unknown> = {}, keyFile = "agent.json", 
   return { file, kp, secretHex };
 }
 
-test("leash file: agent key from JSON or KEY=value, validated fields, v5 default", () => {
+test("leash file: agent key from JSON or KEY=value, validated fields, v6 default", () => {
   const { file, kp } = tempLeash();
   const l = loadLeash(file);
   assert.equal(l.agentPublicHex, Buffer.from(kp.rawPublicKey()).toString("hex"));
@@ -109,10 +109,30 @@ test("leash file: agent key from JSON or KEY=value, validated fields, v5 default
   assert.equal(leashFile([], undefined), DEFAULT_LEASH);
   assert.equal(leashFile(["x.json"], "y.json"), "x.json");
   assert.equal(leashFile([], "y.json"), "y.json");
-  const v5 = loadLeash(DEFAULT_LEASH);
+  const v5 = loadLeash(V5_LEASH);
   assert.equal(v5.account, ACCOUNT);
   assert.equal(v5.guard, GUARD);
   assert.deepEqual(v5.expect, { outcome: "refused", code: 4110, name: "UnexpectedTransfer" });
+});
+
+test("default leash: public Pepe v6, a published key, a merchant and price its owner approved, expected to settle", () => {
+  const pub = JSON.parse(readFileSync(join(REPO_ROOT, "deployments", "public-pepe.json"), "utf8")) as {
+    channelGuard: string;
+    ed25519Verifier: string;
+    usdc: string;
+    pepeAccount: string;
+    agentRuleId: number;
+    agentSecretHex: string;
+    merchants: string[];
+    maxPayment: string;
+  };
+  const l = loadLeash(DEFAULT_LEASH);
+  assert.equal(l.agentSecretHex, pub.agentSecretHex, "the key comes from the committed file, so a fresh clone needs no key");
+  assert.deepEqual([l.account, l.ruleId, l.guard, l.verifier, l.usdc], [pub.pepeAccount, pub.agentRuleId, pub.channelGuard, pub.ed25519Verifier, pub.usdc]);
+  assert.ok(l.merchant && pub.merchants.includes(l.merchant), `merchant ${l.merchant} is approved`);
+  assert.equal(l.price, "100000");
+  assert.ok(BigInt(l.price) <= BigInt(pub.maxPayment));
+  assert.deepEqual(l.expect, { outcome: "settled" });
 });
 
 // A committed leash that reads a committed key file (deployments/*.json) must sign for the
@@ -129,7 +149,7 @@ test("leash files: a committed key file names the same account and agent key as 
     assert.equal(loadLeash(join(dir, name)).agentPublicHex, dep.agentPublicKey, `${name}: agent key`);
     checked++;
   }
-  assert.ok(checked >= 1, "the v5 leash reads deployments/public-pepe.v5.json");
+  assert.ok(checked >= 2, "the v5 and v6 public leashes read deployments/public-pepe*.json");
 });
 
 function field(name: string, val: xdr.ScVal) {

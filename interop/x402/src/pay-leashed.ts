@@ -2,11 +2,13 @@
  * A leashed smart account (C address) pays the local seller over x402.
  *
  * Which account pays is read from a leash file (account, agent key file, rule
- * id, guard, verifier, expected outcome). Pointing at another file, for example
- * a channel-guard v6 deployment that approved this seller's merchant, is the
- * only change needed to run the same payment against it:
+ * id, guard, verifier, merchant, expected outcome). The default is public Pepe on
+ * channel-guard v6: its agent key is published on purpose, so the payment settles
+ * for real (0.01 testnet USDC to the approved merchant) with no key of your own.
+ * Pointing at another file is the only change needed to pay from another account:
  *
- *   pnpm pay-leashed                               leash/public-pepe-v5.json
+ *   pnpm pay-leashed                               leash/public-pepe-v6.json
+ *   pnpm pay-leashed leash/public-pepe-v5.json     the older guard, which refuses (#4110)
  *   pnpm pay-leashed path/to/leash.json            another deployment
  *   X402_LEASH=path/to/leash.json pnpm pay-leashed
  *   X402_FACILITATOR=local pnpm pay-leashed        seller uses the local facilitator
@@ -16,7 +18,8 @@
  *  2. the same signed transfer sent to the /verify endpoint of the public
  *     facilitator and of the local facilitator (verify simulates; nothing is sent);
  *  3. an RPC simulateTransaction of that transfer in enforcing mode, which runs
- *     the account's __check_auth and its policies, to name the contract that refused.
+ *     the account's __check_auth and its policies, to measure the fee or to name
+ *     the contract that refused.
  */
 import type { Server } from "node:http";
 import { basename, join } from "node:path";
@@ -49,7 +52,10 @@ import { recordResult } from "./result.ts";
 import { createSeller } from "./seller.ts";
 import { ensureUsdcTrustline, fundWithFriendbot, horizonTx, keypair, loadOrCreateKeys } from "./wallet.ts";
 
-export const DEFAULT_LEASH = join(PKG_DIR, "leash", "public-pepe-v5.json");
+/** Public Pepe on channel-guard v6: settles, with a key that is public on purpose. */
+export const DEFAULT_LEASH = join(PKG_DIR, "leash", "public-pepe-v6.json");
+/** Public Pepe on channel-guard v5, kept as history: refused with #4110. */
+export const V5_LEASH = join(PKG_DIR, "leash", "public-pepe-v5.json");
 /** Inclusion fee the @x402/stellar 2.34.0 facilitator adds to the resource fee before comparing with its ceiling. */
 export const DEFAULT_INCLUSION_FEE_STROOPS = 100;
 
@@ -130,14 +136,19 @@ export async function payLeashed(file = leashFile()) {
   const leash = loadLeash(file);
   console.log(`Leashed x402 payer: ${leash.label}`);
   console.log(`  account ${leash.account}, rule ${leash.ruleId}, guard ${leash.guard}`);
-  console.log(`  agent key ${leash.agentPublicHex} (from ${basename(file)}; never printed in full)`);
+  console.log(`  agent public key ${leash.agentPublicHex}`);
 
-  const keys = loadOrCreateKeys(["merchant", "facilitator"]);
-  await fundWithFriendbot(keys.merchant.publicKey);
-  await ensureUsdcTrustline(keypair(keys.merchant));
-  await fundWithFriendbot(keys.facilitator.publicKey);
-  const merchant = leash.merchant ?? keys.merchant.publicKey;
   const choice = facilitatorChoice();
+  let merchant = leash.merchant;
+  if (!merchant) {
+    const fresh = loadOrCreateKeys(["merchant"]).merchant;
+    await fundWithFriendbot(fresh.publicKey);
+    await ensureUsdcTrustline(keypair(fresh));
+    merchant = fresh.publicKey;
+  }
+  const facilitator = loadOrCreateKeys(["facilitator"]).facilitator;
+  // Verify only simulates. The local facilitator's account must exist only when it settles.
+  if (choice.kind === "local") await fundWithFriendbot(facilitator.publicKey);
   const local = { kind: "local", port: FACILITATOR_PORT } as const;
   const lines: string[] = [];
   const say = (line: string) => {
@@ -147,7 +158,7 @@ export async function payLeashed(file = leashFile()) {
 
   const servers: Server[] = [];
   try {
-    const lf = createLocalFacilitator({ secret: keys.facilitator.secret, maxTransactionFeeStroops: MAX_FEE_STROOPS, log: say });
+    const lf = createLocalFacilitator({ secret: facilitator.secret, maxTransactionFeeStroops: MAX_FEE_STROOPS, log: say });
     servers.push(await listen(lf.app, local.port));
     say(`local facilitator up on ${facilitatorUrl(local)}, maxTransactionFeeStroops ${lf.maxTransactionFeeStroops}`);
     servers.push(await listen(createSeller({ payTo: merchant, facilitatorUrl: facilitatorUrl(choice), log: say, ...(leash.price ? { priceUnits: BigInt(leash.price) } : {}) }), SELLER_PORT));
@@ -208,7 +219,9 @@ export async function payLeashed(file = leashFile()) {
     const verdict = guardVerdict(sim.errors, leash.guard);
     if (sim.ok) say(`simulation succeeded; contract events: ${JSON.stringify(sim.events)}`);
     else say(`simulation failed: ${sim.error}; contract errors (innermost first): ${JSON.stringify(sim.errors)}`);
-    say(verdict.byGuard ? `refused by channel-guard ${leash.guard}: ${describeCode(verdict.code)}` : `not a channel-guard refusal (${describeCode(verdict.code)})`);
+    if (verdict.byGuard) say(`refused by channel-guard ${leash.guard}: ${describeCode(verdict.code)}`);
+    else if (sim.ok) say(`allowed by channel-guard ${leash.guard}`);
+    else say(`not a channel-guard refusal (${describeCode(verdict.code)})`);
 
     const fee = feeMeasure(sim, lf.maxTransactionFeeStroops);
     say(fee.measured ? `resource fee ${fee.minResourceFeeStroops} + inclusion ${fee.inclusionFeeStroops} = ${fee.totalStroops} stroops vs the local facilitator's ceiling ${fee.ceilingStroops}` : `fee: not measurable here, ${fee.why}`);
