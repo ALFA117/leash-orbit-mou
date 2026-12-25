@@ -12,7 +12,7 @@ No keys are needed for the first seven rows. Times are rough.
 
 | Time | Command | What you should see |
 |---|---|---|
-| 1 min | `pnpm install && pnpm test` | 571 TypeScript tests pass, none skipped |
+| 1 min | `pnpm install && pnpm test` | 572 TypeScript tests pass, none skipped |
 | 2 min | `cargo test --locked --workspace` (needs Rust) | 149 contract tests pass, 121 of ours |
 | seconds | `pnpm verify-close 7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020` | 30 of 30 checks on a real cash-out, from public data only |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) in the browser | channel-guard refusing on testnet, with a key that is public on purpose |
@@ -30,7 +30,7 @@ No keys are needed for the first seven rows. Times are rough.
 | Contract tests | 149: channel-guard 112, pepe-account 9, and 28 that came with the vendored channel and factory | `contracts/*/src/test*.rs` |
 | Random thief against a model of the rules | 2 seeds of 1,000 steps on every run; 50 seeds of 2,000 steps once, with no disagreement | [`test_model.rs`](../contracts/channel-guard/src/test_model.rs) |
 | Bugs planted in our contracts | 126 small changes, 122 make a test fail, and the other 4 change no result | [contracts.md](evidence/testing/contracts.md#mutation-testing) |
-| TypeScript tests | 571 in 42 files | `test/*.test.ts` |
+| TypeScript tests | 572 in 42 files | `test/*.test.ts` |
 | Bugs planted in the payment code | 86. The tests we had missed 37. With 26 new tests, 85 are caught and the last one changes nothing a caller can see | [`mutation-gaps.test.ts`](../test/mutation-gaps.test.ts) |
 | Protocol attacks over real WebSockets | 54 tests: random messages, hostile peers, processes killed halfway, full disks | `test/protocol-*.test.ts` |
 | HTTP attacks | 17 tests, plus 10,000 random requests to the try box in two runs | [`http-attacks.test.ts`](../test/http-attacks.test.ts), [`try-attacks.test.ts`](../test/try-attacks.test.ts) |

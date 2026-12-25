@@ -74,6 +74,9 @@ export interface ReclaimResult {
   channels?: ReclaimResult[];
 }
 
+/** What reclaim says when the provider closed the channel first and the rest is already back. */
+export const ALREADY_EMPTY = "this channel is already empty";
+
 /** How long an open can still land after it was sent: the transaction is valid 120 s, Pepe waits 130 s. */
 export const PENDING_MS = 180_000;
 /** How long after its open Pepe looks again, before each request, for a channel the RPC did not know. `reclaim` always looks. */
@@ -401,7 +404,7 @@ export class Pepe {
     }
     if (!jobs.length) {
       if (failures.length) throw new Error(`could not reclaim: ${failures.join("; ")}`);
-      throw new Error("this channel is already empty");
+      throw new Error(ALREADY_EMPTY);
     }
     for (let waiting = jobs; waiting.length; ) {
       const { sequence } = await this.a.sb.server.getLatestLedger();

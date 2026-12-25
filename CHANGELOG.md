@@ -17,7 +17,7 @@ We attacked our own project on seven fronts and fixed what broke. The summary, w
 - **Infrastructure:** GitHub Actions pinned to commits, a 15-minute limit on CI jobs (`39b9a5b`), `run.sh` works with an older pnpm (`34279e5`), and 27 tests for money-path checks that no test held (`701e641`, `2681bee`).
 - **`pnpm rescue`, for a stolen agent key.** With the owner's key only: freezes Pepe, removes the agent's rule, and closes and refunds every channel, the thief's too. Run twice on testnet against a thief ([rescue.md](docs/evidence/testing/rescue.md)).
 - **A second review of the merged fixes** found seven more problems in the payment code and seven on the demo page and the scripts, all fixed. The worst: a big close that started while small ones were being cashed was seen too late, and the demo page said *Blocked* when the RPC did not answer ([protocol.md](docs/evidence/testing/protocol.md)).
-- **Tests:** 149 contract tests, 121 ours (channel-guard 112, pepe-account 9), and 571 TypeScript tests.
+- **Tests:** 149 contract tests, 121 ours (channel-guard 112, pepe-account 9), and 572 TypeScript tests.
 
 ### 2026-12-25 (final review fixes)
 

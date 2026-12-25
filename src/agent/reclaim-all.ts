@@ -1,5 +1,5 @@
 /** What `pnpm reclaim` does: takes Pepe's money back from every provider it has a channel with. */
-import type { Pepe } from "./pepe.ts";
+import { ALREADY_EMPTY, type Pepe } from "./pepe.ts";
 
 export async function reclaimAll(
   pepe: Pick<Pepe, "reclaim"> & { a: { dep: { provider: string } }; book: Pick<Pepe["book"], "all"> },
@@ -24,10 +24,15 @@ export async function reclaimAll(
         );
       }
     } catch (e) {
-      if ((e as Error).message === "Pepe has no channel with this provider") nothing ??= e;
-      else {
+      const { message } = e as Error;
+      if (message === "Pepe has no channel with this provider") nothing ??= e;
+      // The provider closed it before, and the rest came back then. That is no failure.
+      else if (message === ALREADY_EMPTY) {
+        nothing = e;
+        log(`provider ${provider}: its channel was closed before; nothing is left in it`);
+      } else {
         failed ??= e;
-        log(`provider ${provider}: ${(e as Error).message.split("\n")[0]}`);
+        log(`provider ${provider}: ${message.split("\n")[0]}`);
       }
     }
   }

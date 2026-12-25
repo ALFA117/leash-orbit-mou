@@ -17,7 +17,7 @@ Two different things use AI here, and they are not the same:
 | Area | What the AI produced | What Edgar (the author) did |
 |---|---|---|
 | Soroban contracts (`contracts/channel-guard`, the account constructor) | Most of the Rust code and its tests | Defined the rules, chose to reuse the OpenZeppelin smart account and the one-way channel, reviewed each rule against the attacks |
-| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 571 TypeScript tests | Set the scope, had every flow run on testnet from his own machine and accounts, decided what ships |
+| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 572 TypeScript tests | Set the scope, had every flow run on testnet from his own machine and accounts, decided what ships |
 | Security review | Adversarial reviews of the policy and the client; the holes in [the README](../README.md#the-hole-we-found-in-our-own-policy) were found during the build | Decided each fix and had the attacks run again on testnet after each change (8 at first, 11 now) |
 | Docs (README, SUBMISSION, CHANGELOG, this file) | First drafts | Decides what is published; every number comes from a run on testnet |
 | Design (landing, demo page, logo, icons) | Three directions drawn side by side, then the chosen one built | Picked the direction (black and yellow, planet and orbit) and rejected earlier versions that were hard to read |

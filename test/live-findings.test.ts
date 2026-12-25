@@ -51,6 +51,20 @@ test("pnpm reclaim takes the money back from every provider, not only the first"
   await assert.rejects(reclaimAll(w.pepe(undefined, `${w.dir}-new`), () => {}, () => {}), /no channel with this provider/);
 });
 
+test("pnpm reclaim does not fail because another provider had already closed its channel", async () => {
+  const w = world();
+  const pepe = w.pepe();
+  const other = (w.dep as { provider2?: string }).provider2!;
+  const [open, gone] = [await pepe.ensureChannel(1_000n), await pepe.ensureChannel(1_000n, other)];
+  // That provider cashed out: the rest is back with Pepe, but Pepe's book does not know yet.
+  Object.assign(w.chain.channels.get(gone.channel)!, { refunded: true, closeAt: 1 });
+  const [out, log]: [string[], string[]] = [[], []];
+  await reclaimAll(pepe, (s) => out.push(s), (s) => log.push(s), 1);
+  assert.equal(w.chain.channels.get(open.channel)!.refunded, true);
+  assert.match(log.join("\n"), /was closed before; nothing is left in it/);
+  assert.equal(pepe.book.get(gone.channel)?.status, "closed");
+});
+
 test("a closed channel is not closed again: that would be a fee for nothing", async () => {
   const w = world();
   const srv = w.provider();
