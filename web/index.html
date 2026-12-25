@@ -1235,6 +1235,8 @@ $("ask-form").addEventListener("submit", async (e) => {
         $("c-vouchers").textContent = Number($("c-vouchers").textContent) + 1;
         $("c-paid").textContent = Number($("c-paid").textContent) + v.tokens;
         if (n % 8 === 1) bump($("c-vouchers"));
+        // The open of a new channel is already on chain by the first voucher: show it now, not when the answer ends.
+        if (n === 1) fetch("/api/state").then((r) => r.json()).then((s) => { $("c-txs").textContent = s.txs.length; }).catch(() => {});
       },
       done: (r) => setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens paid with ${r.vouchers} vouchers. No transaction needed.</span>`),
     });
