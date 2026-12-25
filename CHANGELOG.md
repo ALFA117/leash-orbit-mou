@@ -4,6 +4,17 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 ## During the submission period
 
+### 2026-12-25 (what was missing)
+
+Another review of the whole project as a judge, then the gaps it found. No contract source changed.
+
+- **Pepe checks who it pays, and the price, before it locks a deposit.** Our providers announce their address and prices when Pepe connects; a wrong address or a price above the ceiling stops it with nothing sent. `PROVIDER_ADDRESS` pays any provider the owner approved (`778502f`). Checked again on testnet ([live.md](docs/evidence/testing/live.md#the-check-before-the-channel)).
+- **An x402 payment anyone can repeat, with no key of their own.** `pnpm pay-leashed` pays 0.01 USDC from public Pepe on v6, three times recorded (`917415e`, `c592820`). If the facilitator pays but its answer is lost, the script finds the payment on Horizon, and it says so when it cannot know (`825382c`, `8739c4f`).
+- **Clearer refusals.** The demo says what helps after a spent budget or a freeze (`4ec3470`, `7e78070`), the OpenAI example prints the reason on one line (`ea7f2de`), and `pnpm run owner status` shows Pepe's balance and the channels that still hold money (`d391aa6`).
+- **Costs at a market price.** The landing says what 1 USDC a day buys at $2 per million tokens, and that x402 is cheaper than a channel at the demo price (`4153df5`). docs/COSTS.md has the v6 fees of 67 channel steps by contract function (`ec3d9c6`).
+- **For judges:** `pnpm verify-close`, one command with no keys, 30 checks on the recorded cash-out, is now first in the README and SUBMISSION (`25f6f9f`).
+- **Checks:** lint covers the interop packages, CI prints the test coverage of `src`, and a test that depended on timing is fixed (`9226324`, `2929288`, `8739c4f`).
+
 ### 2026-12-25 (testing round)
 
 We attacked our own project on seven fronts and fixed what broke. The summary, with what is still open, is [docs/TESTING.md](docs/TESTING.md); every attack is in [docs/evidence/testing](docs/evidence/testing/). No contract source changed. The seven fronts were merged with their last fixes in `e5e3827`.
