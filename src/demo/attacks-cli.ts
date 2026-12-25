@@ -4,40 +4,51 @@
  * Exits 0 only when every attack is blocked and every control is allowed. An attack or control
  * this deployment cannot run (no merchant approved, e.g. deployed with MERCHANTS=none) is reported
  * as needing an approved merchant and does not fail the run.
+ * PROVIDER_URL defaults to ws://localhost:${PORT:-8787}. It checks that the provider answers before
+ * it opens a channel: with no provider it exits 1 and sends nothing. A setup error (no keys, a
+ * refusal while opening the channel) prints one named line; VERBOSE=1 adds the stack.
  */
-import { loadActors } from "../lib/actors.ts";
+import { type Actors, loadActors } from "../lib/actors.ts";
 import { Pepe } from "../agent/pepe.ts";
+import { checkProvider, providerUrl, runCli } from "../lib/cli.ts";
+import { loadDeployment } from "../lib/config.ts";
 import { priceFromEnv } from "../lib/price.ts";
 import { ATTACKS, CONTROLS, NEEDS_MERCHANT } from "./attacks.ts";
 
-const a = loadActors();
-const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"));
-await pepe.reconcile(undefined, (s) => console.log(`· ${s}`));
-const c = await pepe.ensureChannel(5_000_000n, undefined, (s) => console.log(`· ${s}`));
-const ctx = { channel: c.channel, providerUrl: process.env.PROVIDER_URL ?? "ws://localhost:8787" };
-let held = 0;
-let notRun = 0;
-let notApplicable = 0;
-for (const atk of ATTACKS) {
-  const r = await atk.run(a, ctx);
-  if (r.unpaid) pepe.acknowledge(c.provider, BigInt(r.unpaid));
-  if (r.blocked) held++;
-  if (r.notRun) notRun++;
-  if (r.notApplicable) notApplicable++;
-  console.log(`${r.blocked ? "BLOCKED" : r.otherRefusal ? "OTHER REFUSAL" : r.notApplicable ? "NOT RUN (no merchant)" : r.notRun ? "NOT RUN" : "NOT BLOCKED"}  [${r.who}] ${r.title}${r.notRun && !r.otherRefusal ? "" : `\n          by ${r.by}`}\n          ${r.detail}\n`);
+await runCli("attacks", main, { guard: () => loadDeployment().channelGuard });
+
+async function main(): Promise<number> {
+  const url = providerUrl();
+  await checkProvider(url);
+  const a: Actors = loadActors();
+  const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"));
+  await pepe.reconcile(undefined, (s) => console.log(`· ${s}`));
+  const c = await pepe.ensureChannel(5_000_000n, undefined, (s) => console.log(`· ${s}`));
+  const ctx = { channel: c.channel, providerUrl: url };
+  let held = 0;
+  let notRun = 0;
+  let notApplicable = 0;
+  for (const atk of ATTACKS) {
+    const r = await atk.run(a, ctx);
+    if (r.unpaid) pepe.acknowledge(c.provider, BigInt(r.unpaid));
+    if (r.blocked) held++;
+    if (r.notRun) notRun++;
+    if (r.notApplicable) notApplicable++;
+    console.log(`${r.blocked ? "BLOCKED" : r.otherRefusal ? "OTHER REFUSAL" : r.notApplicable ? "NOT RUN (no merchant)" : r.notRun ? "NOT RUN" : "NOT BLOCKED"}  [${r.who}] ${r.title}${r.notRun && !r.otherRefusal ? "" : `\n          by ${r.by}`}\n          ${r.detail}\n`);
+  }
+  let allowed = 0;
+  let ctlNotApplicable = 0;
+  for (const ctl of CONTROLS) {
+    const r = await ctl.run(a);
+    if (r.allowed) allowed++;
+    if (r.notApplicable) ctlNotApplicable++;
+    console.log(`${r.allowed ? "ALLOWED" : r.notApplicable ? "NOT RUN (no merchant)" : r.notRun ? "NOT RUN" : "REFUSED"}  [control] ${r.title}${r.notRun ? "" : `\n          ${r.by}`}\n          ${r.detail}\n`);
+  }
+  console.log(`${held}/${ATTACKS.length} attacks blocked${notRun ? `, ${notRun} not run (they prove nothing either way)` : ""}`);
+  if (notApplicable) console.log(`${notApplicable} of the not run ${notApplicable === 1 ? "needs" : "need"} an approved merchant: running again will not help; deploy with MERCHANTS`);
+  if (notRun > notApplicable) console.log(`${notRun - notApplicable} not run for another reason (busy or unreachable): try them again`);
+  console.log(`${allowed}/${CONTROLS.length} control payments allowed (not attacks; simulated, not submitted)${ctlNotApplicable ? `, ${ctlNotApplicable} not run: ${NEEDS_MERCHANT}` : ""}`);
+  const attacksOk = held + notApplicable === ATTACKS.length;
+  const controlsOk = allowed + ctlNotApplicable === CONTROLS.length;
+  return attacksOk && controlsOk ? 0 : 1;
 }
-let allowed = 0;
-let ctlNotApplicable = 0;
-for (const ctl of CONTROLS) {
-  const r = await ctl.run(a);
-  if (r.allowed) allowed++;
-  if (r.notApplicable) ctlNotApplicable++;
-  console.log(`${r.allowed ? "ALLOWED" : r.notApplicable ? "NOT RUN (no merchant)" : r.notRun ? "NOT RUN" : "REFUSED"}  [control] ${r.title}${r.notRun ? "" : `\n          ${r.by}`}\n          ${r.detail}\n`);
-}
-console.log(`${held}/${ATTACKS.length} attacks blocked${notRun ? `, ${notRun} not run (they prove nothing either way)` : ""}`);
-if (notApplicable) console.log(`${notApplicable} of the not run ${notApplicable === 1 ? "needs" : "need"} an approved merchant: running again will not help; deploy with MERCHANTS`);
-if (notRun > notApplicable) console.log(`${notRun - notApplicable} not run for another reason (busy or unreachable): try them again`);
-console.log(`${allowed}/${CONTROLS.length} control payments allowed (not attacks; simulated, not submitted)${ctlNotApplicable ? `, ${ctlNotApplicable} not run: ${NEEDS_MERCHANT}` : ""}`);
-const attacksOk = held + notApplicable === ATTACKS.length;
-const controlsOk = allowed + ctlNotApplicable === CONTROLS.length;
-process.exit(attacksOk && controlsOk ? 0 : 1);

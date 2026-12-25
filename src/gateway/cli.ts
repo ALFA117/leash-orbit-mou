@@ -2,7 +2,7 @@
  * `pnpm gateway`: the OpenAI-style API on http://127.0.0.1:8788/v1, paid by Pepe.
  * Needs a running provider (`pnpm demo` or `pnpm provider`). Reads only Pepe's key file.
  *
- *   GATEWAY_PORT (8788), PROVIDER_URL (ws://localhost:8787),
+ *   GATEWAY_PORT (8788), PROVIDER_URL (ws://localhost:${PORT:-8787}),
  *   DEPOSIT_USDC (0.5: how much each channel opening or top-up locks),
  *   LEASH_IDLE_MS (30000: a provider silent this long is dropped, so the next request is served),
  *   LEASH_GATEWAY_KEY (if set, apps must send it as their API key),
@@ -10,12 +10,13 @@
  */
 import { Pepe } from "../agent/pepe.ts";
 import { loadAgent } from "../lib/actors.ts";
+import { providerUrl } from "../lib/cli.ts";
 import { explain } from "../lib/explain.ts";
 import { describePrice, priceFromEnv } from "../lib/price.ts";
 import { createGateway, payWithPepe } from "./gateway.ts";
 
 const port = Number(process.env.GATEWAY_PORT ?? 8788);
-const url = process.env.PROVIDER_URL ?? "ws://localhost:8787";
+const url = providerUrl();
 const deposit = BigInt(Math.round(Number(process.env.DEPOSIT_USDC ?? 0.5) * 1e7));
 const a = loadAgent();
 const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"));
