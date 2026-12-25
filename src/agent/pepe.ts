@@ -76,6 +76,8 @@ export function maxProviderMessageBytes(maxTokens: number): number {
 }
 
 const notFound = (e: unknown) => (e as { code?: number }).code === 404;
+/** channel-guard's #4109 UnknownChannel: the refusal is about this channel, not about Pepe's budget or a freeze. */
+const unknownToGuard = (e: unknown, guard: string) => e instanceof SorobanError && e.contractId === guard && e.contractCode === 4109;
 const usdc = (n: bigint) => Number(n) / 1e7;
 
 export class Pepe {
@@ -175,7 +177,8 @@ export class Pepe {
    * With `atLeast`, a channel with less than that left is topped up with `deposit` first, so a
    * long answer is not cut. channel-guard counts top-ups in the same daily budget.
    * A channel whose voucher key is no longer the one the owner pins is never topped up: Pepe
-   * leaves it for `reclaim` and opens a new one.
+   * leaves it for `reclaim` and opens a new one. It does the same with an empty channel that
+   * channel-guard has no record of.
    */
   ensureChannel(deposit: bigint, provider = this.a.dep.provider, log: (s: string) => void = () => {}, atLeast = 0n): Promise<SavedChannel> {
     return this.serial(provider, () => this.ensureNow(deposit, provider, log, atLeast));
@@ -270,7 +273,13 @@ export class Pepe {
         log(`topped the channel up with ${usdc(deposit)} USDC (checked by channel-guard), tx ${tx.hash}`);
       } catch (e) {
         // Refused (budget spent, or frozen): what is already in the channel can still be used.
-        if (left <= 0n) throw e;
+        if (left <= 0n) {
+          if (!unknownToGuard(e, this.a.dep.channelGuard)) throw e;
+          // channel-guard has no record of this one channel, so no later top-up would pass either. A new open may.
+          log(`channel ${saved.channel} is empty and channel-guard does not know it (#4109); Pepe stops using it and opens a new one`);
+          this.book.patch(saved.channel, { status: "closing" });
+          return undefined;
+        }
         log(`no top-up (${(e as Error).message.split("\n")[0]}); ${usdc(left)} USDC left in the channel`);
       }
       return this.book.get(saved.channel) ?? saved;

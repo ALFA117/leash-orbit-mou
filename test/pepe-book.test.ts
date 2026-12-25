@@ -330,7 +330,7 @@ async function agentRuns(o: { deposit: bigint; maxTokens: number; prompt?: strin
     for (const x of wss.clients) x.terminate();
     wss.close();
   };
-  return { run, moves, newPepe, close };
+  return { run, moves, newPepe, close, chain };
 }
 
 test("pnpm agent tops up a channel that cannot pay the prompt any more, instead of being refused on every run", async () => {
@@ -340,6 +340,29 @@ test("pnpm agent tops up a channel that cannot pay the prompt any more, instead 
     for (let i = 0; i < 3; i++) assert.equal((await a.run()).paid, 25_000n);
     assert.deepEqual(a.moves(), ["open", "top_up", "top_up"]);
     assert.equal(a.newPepe().channels().length, 1);
+  } finally {
+    a.close();
+  }
+});
+
+test("an empty channel that channel-guard does not know is replaced; any other refused top-up still stops Pepe", async () => {
+  const a = await agentRuns({ deposit: 5_000_000n, maxTokens: 25 });
+  try {
+    await a.run();
+    const first = a.newPepe().current()!;
+    a.newPepe().book.raiseSigned(first.channel, 5_000_000n); // nothing left
+    let code = 4105;
+    a.chain.before = (i) => {
+      if (i.method === "top_up") throw new SorobanError(`HostError: Error(Auth, InvalidAction) (#${code})`, undefined, [{ contract: a.chain.dep.channelGuard, code }]);
+    };
+    for (code of [4105, 4114]) await assert.rejects(a.run(), new RegExp(`#${code}`));
+    assert.equal(a.newPepe().current()?.channel, first.channel, "budget spent or frozen: the channel is kept");
+    assert.equal(opens(a.chain).length, 1, "and no other one is opened");
+    code = 4109; // UnknownChannel
+    assert.equal((await a.run()).paid, 25_000n);
+    assert.equal((await a.run()).paid, 25_000n);
+    assert.deepEqual(a.moves(), ["open", "top_up", "top_up", "top_up", "open"], "one new channel, used by both runs");
+    assert.deepEqual(a.newPepe().channels().map((c) => c.status), ["closing", "open"], "the old one is left for reclaim");
   } finally {
     a.close();
   }
