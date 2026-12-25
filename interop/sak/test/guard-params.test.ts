@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Keypair, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Keypair, scValToNative, type xdr } from "@stellar/stellar-sdk";
 import { guardParamsKeys, guardParamsScVal } from "../src/guard-params.ts";
 import { parseTarget } from "../src/target.ts";
 

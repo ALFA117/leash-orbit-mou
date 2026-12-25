@@ -6,7 +6,7 @@ import {
   Account,
   Address,
   Contract,
-  Keypair,
+  type Keypair,
   Operation,
   TransactionBuilder,
   humanizeEvents,

@@ -15,7 +15,7 @@ run.sh does not start a model. For real answers, run `pnpm llm` in another termi
 ## Before a pull request
 
 ```bash
-pnpm check              # pnpm typecheck, then pnpm test
+pnpm check              # pnpm typecheck, pnpm lint, then pnpm test, as CI does
 pnpm test:contracts     # stellar contract build --locked && cargo test --locked --workspace
 ```
 

@@ -2,7 +2,7 @@
 
 Network fees of every on-chain step of Leash Orbit Mou, for the current deployment (channel-guard v6, `deployments/testnet.json`), and the number of paid requests after which a payment channel costs less in fees than paying on chain for every request (x402 `exact`).
 
-The tables of fees below are copied from one run of `pnpm costs` (the rows and paragraphs marked 2026-12-24 are newer, see the next paragraph):
+The tables of fees below are copied from one run of `pnpm costs` (the rows and paragraphs marked 2026-12-24 or 25 December are newer):
 
 - **Run:** 2026-12-23 04:05:27 UTC (2026-12-22 22:05 in Mexico City), ledger 6395013, Stellar testnet.
 - **Deployment:** channel-guard `CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X`, Pepe's account `CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU`.
@@ -48,7 +48,7 @@ The open channel the simulations used was `CDL7UVAS26PQX4Y4IXPHRWH4TIMPWNM3MVCIJ
 | Direct merchant payment (smart account, v6) | x402 facilitator | 19,520 | 200 | 19,720 | 0.0019720 | 0.01 USDC to the approved merchant |
 | G-to-G USDC transfer (x402 `exact` shape) | x402 facilitator | 16,592 | 200 | 16,792 | 0.0016792 | 0.01 USDC from the comparison payer to the same merchant, signed auth entry |
 
-A `refund` only works once a `close_start`'s wait is over, and one simulation cannot build on another. So the script simulates it only on a channel of Pepe's that is already past its wait and still holds money. In this run there was none, so the row is empty. No v6 refund has been priced yet, by simulation or on chain. The recorded refunds below, 12,197 to 12,350 stroops, are from v1, v3 and the v5 SAK wallet.
+A `refund` only works once a `close_start`'s wait is over, and one simulation cannot build on another. So the script simulates it only on a channel of Pepe's that is already past its wait and still holds money. In this run there was none, so the row is empty. On chain, v6 refunds cost 12,595 to 12,602 stroops: [`9c654dfd…`](https://stellar.expert/explorer/testnet/tx/9c654dfd505537796a400cddee15a403e945f788e2ae59f0849f5a3324c8dc3e) (12,602, 2026-12-23) and the [25 December runs](#v6-fees-25-december-runs). The refunds in this run's table below, 12,197 to 12,350 stroops, are from v1, v3 and the v5 SAK wallet.
 
 A simulation gives the whole resource fee, rent included, but does not show the rent on its own.
 
@@ -89,6 +89,25 @@ Ranges per step, over all 41 recorded transactions (v1 to v6):
 | refund | 3 | 12,197 | 12,350 | 0.0012197 | 0.0012350 |
 | merchant payment (v6) | 1 | 14,809 | 14,809 | 0.0014809 | 0.0014809 |
 | G-to-G transfer (x402) | 3 | 11,734 | 11,888 | 0.0011734 | 0.0011888 |
+
+### v6 fees, 25 December runs
+
+The headline figure (375,469 stroops) is one open and one close. The runs of 2026-12-25 in [evidence/testing/live.md](evidence/testing/live.md) repeat each step on two fresh v6 deployments. This table takes the 124 transactions linked there, `fee_charged` from Horizon, grouped by the contract function each one called:
+
+| Step | Count | Min (stroops) | Median (stroops) | Max (stroops) |
+|---|---:|---:|---:|---:|
+| open | 30 | 322,354 | 322,357 | 430,291 |
+| top_up | 2 | 18,980 | 18,982 | 18,984 |
+| close by provider | 11 | 22,444 | 22,446 | 22,448 |
+| close_start | 13 | 15,024 | 15,025 | 15,026 |
+| refund | 11 | 12,595 | 12,598 | 12,599 |
+
+- **A normal channel** (median open + close): 344,803 stroops, about $0.0040 at the price in [Economics](#economics-at-real-prices). Break-even against x402 at 11,888: 30 payments.
+- **The provider vanishes** (median open + `close_start` + refund): 349,980 stroops, about $0.0041.
+- **The one dearer open** (430,291) created 5 ledger entries; the other 29 created 4.
+- Fresh deployments, so no open here renewed old account records (RPC `getTransaction`: 0 entries extended in all 30). The 2026-12-22 open that did cost 6,172,595. The 2 repeat closes that moved nothing (2,802 each) are left out.
+
+375,469 stays the basis everywhere else in this sheet.
 
 ## Why the price of an open moves
 
@@ -220,7 +239,7 @@ Output prices from OpenRouter's public model list (`https://openrouter.ai/api/v1
 Limits of the price today:
 
 - **The smallest price is 1 base unit, $0.10 per million tokens.** USDC has 7 decimals and the price is per token, so Llama 3.1 8B's $0.04 cannot be asked. Pricing per 1,000 tokens would remove this limit; the protocol does not do it.
-- **Input tokens are free by default.** The provider can charge for the prompt with `INPUT_PRICE_PER_TOKEN` (paid by a voucher before the model runs, so a client that hangs up first gets nothing read), and refuses any prompt above `MAX_INPUT_TOKENS` (default 4,000, the most an open can carry) before it runs the model. Pepe refuses any input price above `MAX_INPUT_PRICE_PER_TOKEN` (default 0). See [SELL-PER-TOKEN.md](SELL-PER-TOKEN.md#input-tokens). Tested offline (`test/input-tokens.test.ts`), not yet on testnet.
+- **Input tokens are free by default.** The provider can charge for the prompt with `INPUT_PRICE_PER_TOKEN` (paid by a voucher before the model runs, so a client that hangs up first gets nothing read), and refuses any prompt above `MAX_INPUT_TOKENS` (default 4,000, the most an open can carry) before it runs the model. Pepe refuses any input price above `MAX_INPUT_PRICE_PER_TOKEN` (default 0). See [SELL-PER-TOKEN.md](SELL-PER-TOKEN.md#input-tokens). Tested offline (`test/input-tokens.test.ts`) and on testnet (case 17 in [the live runs](evidence/testing/live.md)).
 
 ## Caveats
 
@@ -229,6 +248,6 @@ Limits of the price today:
 - **Who pays.** Pepe's opens, top-ups, `close_start` and refunds are paid by the agent's submitter, a separate G account that is never a signer on the smart account. The provider pays its own close. In x402, the facilitator pays the fee, so the payer pays no XLM. The public x402.org facilitator sponsored `877e15fc…` and `709ead3d…`. A facilitator refuses a payment whose simulated fee is above its ceiling, which is 50,000 stroops by default in `@x402/stellar` (the public one does not publish its own). Both payment rows here are under 20,000.
 - **Fees only.** The break-even compares network fees. It leaves out the USDC paid for the answers, which is the same either way. It also leaves out the deposit a channel locks until it closes.
 - **The guard renews nothing on direct payments.** On a v6 merchant payment the guard extends no TTL, so an agent that only pays merchants needs someone to call `keep_alive` every few weeks. That call's rent is not in this sheet.
-- **`refund` on v6 is not priced yet.** The script simulates it only on a channel of Pepe's that is past its `close_start` wait, and there was none in this run. The recorded refunds, 12,197 to 12,350 stroops, are on earlier versions.
+- **`refund` on v6 was not simulated.** The script simulates it only on a channel of Pepe's that is past its `close_start` wait, and there was none in this run. On chain, v6 refunds cost 12,595 to 12,602 stroops ([25 December runs](#v6-fees-25-december-runs) and `9c654dfd…`).
 - **Simulations carry real signatures.** The auth entries sent to the RPC are signed for real and could be submitted by whoever sees them, so they expire 2 ledgers after signing. The G-to-G row signs with a dedicated comparison payer, never with the provider's key.
 - **Shared testnet.** Other runs open and close Pepe's channels. The script picks the newest open channel it finds, so another run may use a different channel and print slightly different numbers.
