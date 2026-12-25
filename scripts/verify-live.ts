@@ -61,7 +61,12 @@ ok(proofRes.status === 200, `/proof.json ${said(proofRes)}`);
 
 // The "Try to make Pepe overspend" box: a stranger is refused by channel-guard, an approved provider is allowed.
 const tryIt = async (q: string) => {
-  const r = await get(`${SITE}/api/try?${q}`);
+  let r = await get(`${SITE}/api/try?${q}`);
+  // 502: the public testnet RPC did not answer the box. That says nothing about the leash, so it is asked again.
+  for (let n = 0; n < 3 && r.status === 502; n++) {
+    await new Promise((done) => setTimeout(done, 5_000 * 2 ** n));
+    r = await get(`${SITE}/api/try?${q}`);
+  }
   return r.ok ? ((await r.json()) as { allowed: boolean; by: string }) : { allowed: undefined, by: said(r) };
 };
 const stranger = await tryIt("action=open&to=random&usdc=0.1&wait=12");
