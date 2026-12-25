@@ -50,6 +50,17 @@ export class CancelledError extends Error {
   }
 }
 
+/** The answer failed after Pepe had paid for part of it; `partial` says how much. */
+export class PartlyPaidError extends Error {
+  constructor(
+    cause: Error,
+    readonly partial: AskResult,
+  ) {
+    super(cause.message, { cause });
+    this.name = "PartlyPaidError";
+  }
+}
+
 export interface ReclaimResult {
   channel: string;
   closeTx?: string;
@@ -492,7 +503,10 @@ export class Pepe {
         if (answer) return resolve(answer);
         ev.signal?.removeEventListener("abort", hangUp);
         if (cancelled) reject(new CancelledError(result()));
-        else reject(ended !== undefined ? new Error(ended) : (e ?? new Error("the provider hung up before finishing")));
+        else {
+          const why = ended !== undefined ? new Error(ended) : (e ?? new Error("the provider hung up before finishing"));
+          reject(signed > start ? new PartlyPaidError(why, result()) : why);
+        }
       };
       // Both handlers come first: every path below may close the socket, even before it is open.
       ws.on("error", (e: Error & { code?: string }) => {

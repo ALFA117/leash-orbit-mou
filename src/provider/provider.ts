@@ -562,6 +562,11 @@ export class Provider {
   async close(channel: string, method: "close" | "settle" = "close"): Promise<TxResult> {
     const book = this.books.get(channel);
     if (!book?.best) throw new Error("no voucher for this channel");
+    // A second close would be a transaction that pays nothing and costs a fee.
+    if (method === "close" && (await this.read(channel)).balance === 0n) {
+      this.markClosing(channel);
+      throw new Error("this channel is already closed: there is nothing left to cash");
+    }
     const wasClosing = book.closing;
     if (method === "close") this.markClosing(channel);
     try {

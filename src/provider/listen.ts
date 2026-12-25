@@ -88,6 +88,8 @@ export function createProviderServer(provider: Provider, o: ProviderServerOption
     maxPayload: MAX_MESSAGE_BYTES,
     verifyClient: (info: { req: IncomingMessage }, done: (ok: boolean, code?: number, message?: string) => void) => {
       const ip = addressOf(info.req);
+      // A web page open on this machine must not take the slots Pepe needs. Agents send no Origin.
+      if (info.req.headers.origin !== undefined && isLocal(ip) && !sameSite(info.req.headers, (http.address() as AddressInfo).port, o.bindHost)) return done(false, 403, "web pages of other sites may not connect");
       if (wss.clients.size >= maxSockets) return done(false, 503, "the provider is busy, try again soon");
       if ((held.get(ip) ?? 0) >= perAddress) return done(false, 429, "too many open connections from this address");
       if (!opens.allow(ip)) return done(false, 429, "too many connections from this address");

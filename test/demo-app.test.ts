@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StrKey } from "@stellar/stellar-sdk";
 import { WebSocketServer } from "ws";
 import { fakeChain } from "./fake-chain.ts";
 import { Pepe, type ReclaimResult } from "../src/agent/pepe.ts";
@@ -14,7 +15,9 @@ import type { Actors } from "../src/lib/actors.ts";
 import { CommitmentSigner } from "../src/lib/channel.ts";
 import type { ProviderMsg } from "../src/lib/protocol.ts";
 
-const a = { dep: { channelGuard: "CGUARD", provider: "GPROV" } } as unknown as Actors;
+/** What the chain answers: the attacks and controls take the owner's limits from there. */
+const read = async () => ({ providers: [], daily_limit: 50_000_000n, merchants: ["GSHOP"], max_payment: 1_000_000n });
+const a = { dep: { channelGuard: "CGUARD", provider: "GPROV", pepeAccount: StrKey.encodeContract(Buffer.alloc(32, 1)), ruleId: 1, agentRuleId: 1 }, sb: { read } } as unknown as Actors;
 const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: "GPROV", llm: { name: "mock" } } }] as unknown as DemoProvider[];
 const channel = { channel: "CCHAN", provider: "GPROV", commitmentPublicHex: "", signed: "0", status: "open", createdAt: 0 };
 

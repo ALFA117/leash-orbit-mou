@@ -14,7 +14,7 @@
 import { randomUUID, createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { CancelledError, type AskResult, type Pepe } from "../agent/pepe.ts";
+import { CancelledError, PartlyPaidError, type AskResult, type Pepe } from "../agent/pepe.ts";
 import { MAX_PROMPT_CHARS, type ChatMessage } from "../lib/protocol.ts";
 import { sameSite } from "../lib/same-site.ts";
 
@@ -31,8 +31,11 @@ export function payWithPepe(
   url: string,
   deposit: bigint,
   log: (s: string) => void = () => {},
+  /** Fails when no provider answers at the address. Asked first, so no money is locked for an answer nobody will give. */
+  check: (url: string) => Promise<void> = async () => {},
 ): Pay {
   return async (messages, maxTokens, onText, signal) => {
+    await check(url);
     // Enough for the whole answer at the price the provider last asked (Pepe's cap before the first
     // answer), plus the prompt if the provider charges for it.
     const atLeast = BigInt(maxTokens) * pepe.expectedPrice() + (pepe.expectedInputCost?.(messages) ?? 0n);
@@ -194,8 +197,8 @@ export function createGateway(o: GatewayOptions): Server {
     try {
       r = await o.pay(q.messages, q.maxTokens, onText, gone.signal);
     } catch (e) {
-      // The app hung up mid-answer: what already arrived was paid for, so it still counts.
-      if (e instanceof CancelledError && (e.partial.paid > 0n || e.partial.tokens > 0)) count(e.partial);
+      // The app hung up or the answer failed: what already arrived was paid for, so it still counts.
+      if ((e instanceof CancelledError || e instanceof PartlyPaidError) && (e.partial.paid > 0n || e.partial.tokens > 0)) count(e.partial);
       throw e;
     } finally {
       endTurn();
@@ -231,7 +234,8 @@ export function createGateway(o: GatewayOptions): Server {
     })().catch((e: unknown) => {
       if (res.destroyed) return;
       const { status, message } = e instanceof HttpError ? e : (o.describe?.(e) ?? { status: 502, message: (e as Error).message });
-      const error = { message, type: status === 402 ? "insufficient_quota" : status < 500 ? "invalid_request_error" : "api_error", param: null, code: null };
+      const paid = e instanceof PartlyPaidError ? ` (${usdc(e.partial.paid)} USDC was already paid for the part that arrived)` : "";
+      const error = { message: message + paid, type: status === 402 ? "insufficient_quota" : status < 500 ? "invalid_request_error" : "api_error", param: null, code: null };
       // A failed answer may be partly paid. Do not let the app's SDK repeat it by itself.
       if (!res.headersSent) return json(res.setHeader("x-should-retry", "false"), status, { error });
       // Already streaming: say so in the stream, and leave out [DONE], so it never looks finished.

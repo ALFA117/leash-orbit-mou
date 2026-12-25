@@ -117,6 +117,26 @@ test("the local routes answer only this machine's own page or tools", async () =
   }
 });
 
+test("a web page of another site on this machine gets no slot, and an agent (no Origin) does", async () => {
+  const s = await start({ socketsPerAddress: 1 });
+  const from = (origin: string) =>
+    new Promise<number>((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${s.port}`, { origin });
+      ws.once("open", () => {
+        ws.terminate();
+        resolve(101);
+      });
+      ws.once("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
+      ws.once("error", () => {});
+    });
+  try {
+    for (const origin of ["http://127.0.0.1:9040", "https://evil.example", "null"]) assert.equal(await from(origin), 403, origin);
+    assert.equal((await s.open()).status, "open");
+  } finally {
+    await s.stop();
+  }
+});
+
 test("a socket that never sends an open is closed and frees its slot", async () => {
   const s = await start({ maxSockets: 1, helloMs: 100 });
   try {

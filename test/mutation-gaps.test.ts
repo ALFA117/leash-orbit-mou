@@ -86,13 +86,20 @@ function setup(over: Partial<ChannelState> = {}, options: ProviderOptions = {}, 
       return { outputTokens: n, model: "test" };
     },
   };
-  const make = () => new Provider(dep, key, events, llm, async (c) => ({ ...state, channel: c }), options);
+  const make = () => new Provider(dep, key, events, llm, async (c) => ({ ...state, channel: c }), { voucherMs: 300, ...options });
   const provider = make();
   const connect = (p = provider) => {
     const ws = new FakeSocket();
     sockets.push(ws);
     p.handle(ws as unknown as WebSocket);
     const say = (m: unknown) => void ws.emit("message", Buffer.from(JSON.stringify(m)));
+    // As Pepe does: prove who holds the channel's voucher key when the provider asks.
+    const keep = ws.send.bind(ws);
+    ws.send = (data) => {
+      const m = JSON.parse(data) as ProviderMsg;
+      if (m.type !== "challenge") return keep(data);
+      setImmediate(() => say({ type: "proof", sig: signer.prove(channel, m.nonce, Networks.TESTNET) }));
+    };
     const until = async (done: () => boolean, what: string) => {
       for (let i = 0; i < 400; i++) {
         if (done()) return;

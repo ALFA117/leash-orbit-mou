@@ -5,6 +5,7 @@
  */
 import WebSocket from "ws";
 import { explain } from "./explain.ts";
+import { printable } from "./protocol.ts";
 
 /** PROVIDER_URL, or the demo's own port: ws://localhost:${PORT:-8787}. */
 export function providerUrl(env: Record<string, string | undefined> = process.env): string {
@@ -170,7 +171,7 @@ export async function runCli(name: string, main: () => Promise<unknown>, opts: {
     } catch {
       // No deployment file: codes stay numbers.
     }
-    io.error(`${name}: ${describeError(e, guard)}`);
+    io.error(printable(`${name}: ${describeError(e, guard)}`));
     if (io.verbose) io.error(e instanceof Error && e.stack ? e.stack : String(e));
     else if (!isProviderError(e)) io.error("(VERBOSE=1 shows the full error)");
     code = opts.failCode ?? 1;

@@ -12,7 +12,7 @@
  * With no model running at start, the mock keeps looking for a local server
  * (when asked, with at most 10 seconds between looks) and switches to it once one answers.
  */
-import type { ChatMessage, Finish, Prompt } from "./protocol.ts";
+import { type ChatMessage, type Finish, type Prompt, printable } from "./protocol.ts";
 
 export interface Chunk {
   text: string;
@@ -183,9 +183,7 @@ function headers(apiKey?: string): Record<string, string> {
  * Text from a model or a provider, safe to print in a terminal: no control characters except new
  * line and tab. Otherwise it could clear the screen, rewrite earlier lines or set the clipboard.
  */
-export function terminalSafe(text: string): string {
-  return text.replace(/[^\P{Cc}\n\t]/gu, "");
-}
+export const terminalSafe = printable;
 
 /** Model servers may name a model by its file path. Show only the file. */
 function shortName(model: string): string {

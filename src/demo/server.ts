@@ -13,7 +13,13 @@ import { acceptPayments, createDemo, type Demo, type DemoProvider } from "./app.
 const PORT = Number(process.env.PORT ?? 8787);
 // The demo signs with Pepe's keys, so it only listens on this machine unless HOST says otherwise.
 const HOST = process.env.HOST ?? "127.0.0.1";
-const a = loadActors();
+let a: ReturnType<typeof loadActors>;
+try {
+  a = loadActors();
+} catch (e) {
+  console.error(`demo: ${(e as Error).message.split("\n")[0]} (./scripts/run.sh does it all the first time)`);
+  process.exit(1);
+}
 // PRICE_PER_TOKEN is what the providers ask; MAX_PRICE_PER_TOKEN is the most Pepe pays. Both default to 1000 base units.
 const pricePerToken = priceFromEnv("PRICE_PER_TOKEN");
 // Prompts: capped by MAX_INPUT_TOKENS and free unless INPUT_PRICE_PER_TOKEN is set (Pepe refuses more than MAX_INPUT_PRICE_PER_TOKEN).

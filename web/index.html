@@ -1029,6 +1029,8 @@ const paidBefore = (v) => Number(v.amount) - v.tokens * Number(v.price ?? 1000);
 const usdc = (v) => fmt(v) + " USDC";
 const short = (s) => (s ? s.slice(0, 5) + "…" + s.slice(-4) : "");
 const link = (kind, id, text) => `<a href="${X}/${kind}/${id}" target="_blank" rel="noopener">${text ?? short(id)}</a>`;
+// Text that came from the chain, the model or a server error is escaped before it goes into HTML.
+const escText = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const setStatus = (el, html, err) => {
   el.innerHTML = html; el.classList.toggle("err", !!err); el.setAttribute("role", err ? "alert" : "status");
   go(el, { opacity: [0.2, 1], x: [-6, 0] }, { duration: 0.2, ease: "easeOut" });
@@ -1205,7 +1207,7 @@ $("ask-form").addEventListener("submit", async (e) => {
   let n = 0, tokens = 0, base = null;
   try {
     await postStream("/api/ask?p=" + prov + "&prompt=" + encodeURIComponent(prompt), {
-      info: (t) => setStatus($("status"), t),
+      info: (t) => setStatus($("status"), escText(t)),
       text: (t) => {
         const sp = document.createElement("span"); sp.className = "tk"; sp.textContent = t;
         $("out").appendChild(sp); $("out").scrollTop = $("out").scrollHeight;
@@ -1244,7 +1246,7 @@ $("close").addEventListener("click", async () => {
       toast("Channel settled on testnet. The rest went back to Pepe.");
     }
   } catch (e) {
-    setStatus($("close-status"), `${icon("alert")}<span>${e.message}</span>`, true);
+    setStatus($("close-status"), `${icon("alert")}<span>${escText(e.message)}</span>`, true);
     toast("The close transaction failed. See the message under the button.", true);
   }
   b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-coins");
@@ -1274,9 +1276,9 @@ async function setLimit(as) {
     if (r.error) throw new Error(r.error);
     const what = scope ? (v ? `${scopeName()}'s daily limit to ${v} USDC` : `no limit of its own for ${scopeName()}`) : `the daily limit to ${v} USDC`;
     if (r.ok) { setStatus($("limit-status"), `${icon("check")}<span>${as === "owner" ? "The owner" : "Pepe"} set ${what} in ${link("tx", r.hash)}.</span>`); toast(scope ? `${scopeName()}: ${v ? "at most " + v + " USDC a day" : "no limit of its own"}.` : `Daily limit is now ${v} USDC.`); }
-    else setStatus($("limit-status"), `${icon("shield")}<span>Blocked: ${r.by}. Pepe cannot loosen its own leash.</span>`);
+    else setStatus($("limit-status"), `${icon("shield")}<span>Blocked: ${escText(r.by)}. Pepe cannot loosen its own leash.</span>`);
   } catch (e) {
-    setStatus($("limit-status"), `${icon("alert")}<span>${e.message}. Try again.</span>`, true);
+    setStatus($("limit-status"), `${icon("alert")}<span>${escText(e.message)}. Try again.</span>`, true);
   } finally { btns.forEach((b) => (b.disabled = false)); refresh(); }
 }
 $("limit-form").addEventListener("submit", (e) => { e.preventDefault(); setLimit("owner"); });
@@ -1290,13 +1292,13 @@ async function setFrozen(on, as) {
   try {
     const r = await fetch(`/api/freeze?on=${on ? 1 : 0}&as=${as}`, { method: "POST" }).then((x) => x.json());
     if (r.error) throw new Error(r.error);
-    if (!r.ok) setStatus($("freeze-status"), `${icon("shield")}<span>Blocked: ${r.by}. ${as === "agent" ? "Pepe cannot unfreeze itself." : "Try again."}</span>`, as === "owner");
+    if (!r.ok) setStatus($("freeze-status"), `${icon("shield")}<span>Blocked: ${escText(r.by)}. ${as === "agent" ? "Pepe cannot unfreeze itself." : "Try again."}</span>`, as === "owner");
     else {
       setStatus($("freeze-status"), `${icon("check")}<span>${on ? "Pepe is frozen" : "Pepe can pay again"}${r.hash ? " in " + link("tx", r.hash) : ""}.</span>`);
       toast(on ? "Pepe is frozen." : "Pepe can pay again. The limits did not change.");
     }
   } catch (e) {
-    setStatus($("freeze-status"), `${icon("alert")}<span>${e.message}. Try again.</span>`, true);
+    setStatus($("freeze-status"), `${icon("alert")}<span>${escText(e.message)}. Try again.</span>`, true);
   } finally { await refresh(); btns.forEach((b) => (b.disabled = false)); }
 }
 $("freeze").addEventListener("click", () => setFrozen(!frozen, "owner"));
@@ -1424,7 +1426,7 @@ async function renderStatic() {
   let p;
   try { p = await fetch("/proof.json").then((r) => { if (!r.ok) throw new Error(`answered ${r.status}`); return r.json(); }); }
   catch (e) {
-    $("attacks").innerHTML = `<li class="status err" role="alert">${icon("alert")}<span>Could not load the recorded run (${e.message}).</span> <button class="btn" type="button" onclick="renderStatic()">Retry</button></li>`;
+    $("attacks").innerHTML = `<li class="status err" role="alert">${icon("alert")}<span>Could not load the recorded run (${escText(e.message)}).</span> <button class="btn" type="button" onclick="renderStatic()">Retry</button></li>`;
     return;
   }
   const d = p.dep, r = p.run;

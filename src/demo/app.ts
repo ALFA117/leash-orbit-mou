@@ -14,7 +14,7 @@ import type { Actors } from "../lib/actors.ts";
 import { readChannel } from "../lib/channel.ts";
 import type { Provider } from "../provider/provider.ts";
 import type { Pepe } from "../agent/pepe.ts";
-import { ATTACK_MAX_TOKENS, ATTACK_PROMPT, ATTACKS, answerNeeds, CONTROLS, type AttackDef, type ControlDef } from "./attacks.ts";
+import { ATTACK_MAX_TOKENS, ATTACK_PROMPT, ATTACKS, answerNeeds, CONTROLS, type AttackDef, type ControlDef, withLiveRules } from "./attacks.ts";
 import { explain } from "../lib/explain.ts";
 import { freeze, isFrozen, unfreeze } from "../owner/freeze.ts";
 import { sameSite as isSameSite } from "../lib/same-site.ts";
@@ -225,7 +225,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         // Simulation only: it sends nothing and does not use Pepe's channel, so it needs no busy flag.
         const ctl = controls.find((x) => x.id === url.pathname.split("/").pop());
         if (!ctl) return json(res, 404, { error: "unknown control" });
-        json(res, 200, await ctl.run(a));
+        json(res, 200, await ctl.run({ ...a, dep: await withLiveRules(a) }));
       } else if (req.method !== "POST" && SPENDING.has(url.pathname)) {
         res.setHeader("allow", "POST");
         json(res, 405, { error: `${url.pathname} moves money, so it answers only POST` });
@@ -275,7 +275,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         busy = true;
         try {
           const c = await readyChannel(provider, ATTACK_PROMPT, ATTACK_MAX_TOKENS);
-          const r = await atk.run(a, { channel: c.channel, providerUrl: `ws://localhost:${port}` });
+          const r = await atk.run({ ...a, dep: await withLiveRules(a) }, { channel: c.channel, providerUrl: `ws://localhost:${port}` });
           // The attack leaves tokens unpaid on Pepe's real channel: its next question settles them.
           if (r.unpaid) pepe.acknowledge(c.provider, BigInt(r.unpaid));
           json(res, 200, r);

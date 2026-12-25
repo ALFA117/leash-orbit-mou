@@ -318,7 +318,7 @@ export function verifyClose(ev: RawEvidence, opts: VerifyOptions = {}): Report {
     const deployed = opts.channelGuard !== undefined && g.address === opts.channelGuard;
     if (opts.channelGuard !== undefined && g.addressFrom !== "deployments/testnet.json") {
       if (deployed) ok(true, `the open's channel_approved came from the deployed channel-guard ${short(opts.channelGuard)} (deployments/testnet.json)`);
-      else notes.push(`channel_approved came from channel-guard ${short(g.address)}, not the deployed one ${short(opts.channelGuard)}: an older channel-guard`);
+      else notes.push(`channel_approved came from channel-guard ${short(g.address)}, not the deployed one ${short(opts.channelGuard)}: another deployment of channel-guard`);
     }
     if (g.instanceXdr) {
       const wasm = entryValue(g.instanceXdr).wasm;

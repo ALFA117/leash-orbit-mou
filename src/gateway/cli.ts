@@ -13,7 +13,7 @@
  */
 import { Pepe } from "../agent/pepe.ts";
 import { loadAgent } from "../lib/actors.ts";
-import { providerUrl, runCli } from "../lib/cli.ts";
+import { checkProvider, ProviderDownError, providerUrl, runCli } from "../lib/cli.ts";
 import { loadDeployment } from "../lib/config.ts";
 import { explain } from "../lib/explain.ts";
 import { depositFromEnv, describePrice, inputPriceFromEnv, priceFromEnv } from "../lib/price.ts";
@@ -33,11 +33,11 @@ await runCli(
 
     createGateway({
       apiKey: process.env.LEASH_GATEWAY_KEY || undefined,
-      pay: payWithPepe(pepe, url, deposit, (s) => console.log(`· ${s}`)),
+      pay: payWithPepe(pepe, url, deposit, (s) => console.log(`· ${s}`), checkProvider),
       describe(e) {
         const { by } = explain(e, a.dep.channelGuard);
         if (by.startsWith("channel-guard")) return { status: 402, message: `Pepe's leash refused to pay: ${by}` };
-        if ((e as { code?: string }).code === "ECONNREFUSED") return { status: 502, message: `no provider at ${url}: run \`pnpm demo\` first` };
+        if (e instanceof ProviderDownError || (e as { code?: string }).code === "ECONNREFUSED") return { status: 502, message: `no provider at ${url}: run \`pnpm demo\` first` };
         return { status: 502, message: (e as Error).message.split("\n")[0]! };
       },
       onPaid: (r) => console.log(`paid ${Number(r.paid) / 1e7} USDC for ${r.tokens} tokens, ${r.vouchers} vouchers (${r.model})`),

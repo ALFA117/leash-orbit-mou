@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Address, Keypair, Networks, SorobanDataBuilder, StrKey, type Transaction, scValToNative, xdr } from "@stellar/stellar-sdk";
-import { ATTACKS, CONTROLS, hiddenOpen, judge, overMaxPayment, simulateOnly } from "../src/demo/attacks.ts";
+import { ATTACKS, allAsExpected, CONTROLS, hiddenOpen, judge, overMaxPayment, simulateOnly } from "../src/demo/attacks.ts";
 import type { Actors } from "../src/lib/actors.ts";
 import { CommitmentSigner } from "../src/lib/channel.ts";
 import { ROOT, type Deployment } from "../src/lib/config.ts";
@@ -339,4 +339,15 @@ test("on a dry run the signed authorization expires two ledgers ahead, not 60", 
   const creds = (signedEntry(rpc.simulated).credentials as unknown as { address: xdr.SorobanAddressCredentials }).address;
   assert.equal(DRY_RUN_VALID_LEDGERS, 2);
   assert.equal(creds.signatureExpirationLedger, 1_000 + DRY_RUN_VALID_LEDGERS);
+});
+
+test("pnpm attacks passes only when every attack is blocked and every control is allowed", () => {
+  const blocked = { blocked: true };
+  const noMerchant = { blocked: false, notApplicable: true as const };
+  const allowed = { allowed: true };
+  assert.equal(allAsExpected([blocked, blocked], [allowed]), true);
+  assert.equal(allAsExpected([blocked, noMerchant], [{ allowed: false, notApplicable: true }]), true, "no merchant approved");
+  assert.equal(allAsExpected([blocked, { blocked: false }], [allowed]), false, "one got through, or did not run");
+  assert.equal(allAsExpected([blocked], [{ allowed: false }]), false, "the control was refused");
+  assert.equal(allAsExpected([], []), false, "nothing ran");
 });

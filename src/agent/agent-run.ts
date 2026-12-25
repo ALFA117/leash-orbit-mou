@@ -6,7 +6,7 @@
 import { checkProvider } from "../lib/cli.ts";
 import { describePrice } from "../lib/price.ts";
 import { printable } from "../lib/protocol.ts";
-import type { AskEvents, AskResult, SavedChannel } from "./pepe.ts";
+import { type AskEvents, type AskResult, PartlyPaidError, type SavedChannel } from "./pepe.ts";
 
 /** The part of Pepe this command uses. */
 export interface AgentPepe {
@@ -44,14 +44,19 @@ export async function runAgent(o: AgentRun): Promise<AskResult> {
   const c = await pepe.ensureChannel(o.deposit, undefined, (s) => log(`· ${s}`), need < o.deposit ? need : o.deposit);
   let signTotal = 0;
   const t0 = performance.now();
-  const r = await pepe.ask(o.url, c, o.prompt, o.maxTokens, {
-    onText: (t) => write(t),
-    onVoucher: (_a, _t, ms) => (signTotal += ms),
-  });
+  const r = await pepe
+    .ask(o.url, c, o.prompt, o.maxTokens, {
+      onText: (t) => write(t),
+      onVoucher: (_a, _t, ms) => (signTotal += ms),
+    })
+    .catch((e: unknown) => {
+      if (e instanceof PartlyPaidError) log(`\n· the answer failed after ${e.partial.tokens} tokens; ${Number(e.partial.paid) / 1e7} USDC was paid for them`);
+      throw e;
+    });
   const secs = (performance.now() - t0) / 1000;
   log(
     `\n· ${r.tokens} tokens, ${r.vouchers} vouchers signed off-chain (avg ${(signTotal / Math.max(1, r.vouchers)).toFixed(2)} ms), ` +
-      `paid ${Number(r.paid) / 1e7} USDC${r.settled ? ` (also settled ${Number(r.settled) / 1e7} USDC of earlier unpaid tokens)` : ""} in ${secs.toFixed(1)} s, 0 on-chain txs for this answer. model: ${r.model}`,
+      `paid ${Number(r.paid) / 1e7} USDC${r.settled ? ` (also settled ${Number(r.settled) / 1e7} USDC of earlier unpaid tokens)` : ""} in ${secs.toFixed(1)} s, 0 on-chain txs for this answer. model: ${printable(r.model)}`,
   );
   return r;
 }

@@ -18,6 +18,7 @@ import type { Deployment } from "../lib/config.ts";
 import { GUARD_CODES, explain } from "../lib/explain.ts";
 import { CommitmentSigner, channelAddress, directTransfer, openChannel, settleWith } from "../lib/channel.ts";
 import { parseProviderMsg, send } from "../lib/protocol.ts";
+import { readParams } from "../owner/owner.ts";
 
 export interface AttackResult {
   id: string;
@@ -130,6 +131,12 @@ export function simulateOnly(sb: Soroban): Soroban {
   return sb.dryRun ? sb : new Soroban(sb.dep, sb.submitter, true, { server: sb.server });
 }
 
+/** The deployment with the owner's rules as they are now on-chain. The file keeps the ones it was deployed with. */
+export async function withLiveRules(a: Pick<Actors, "dep" | "sb">): Promise<Deployment> {
+  const p = await readParams(a);
+  return { ...a.dep, dailyLimit: String(p.daily_limit), merchants: p.merchants, maxPayment: String(p.max_payment) };
+}
+
 /** The first merchant the owner approved for direct payments (v6), if any. */
 export const approvedMerchant = (dep: Deployment): string | undefined => dep.merchants?.[0];
 
@@ -204,9 +211,15 @@ export const ATTACKS: AttackDef[] = [
       openChannel(a.sb, a.agent, { provider: Keypair.random().publicKey(), amount: USDC(0.1), refundWaitingPeriod: 12, commitment: a.commitment }),
     ),
   ),
-  attack({ id: "over-budget", title: "Pepe opens a 6 USDC channel; its daily budget is 5 USDC", who: "agent", expect: 4105 }, (def, a) =>
-    expectBlocked(a, def, () => openChannel(a.sb, a.agent, { provider: a.dep.provider, amount: USDC(6), refundWaitingPeriod: 12, commitment: a.commitment })),
-  ),
+  attack({ id: "over-budget", title: "Pepe opens a 6 USDC channel; its daily budget is 5 USDC", who: "agent", expect: 4105 }, async (def, a) => {
+    // Always 1 USDC over the budget, whatever the owner set, and simulated only: if the guard let it pass, no money would be locked.
+    const limit = BigInt(a.dep.dailyLimit);
+    const amount = limit + USDC(1);
+    const r = await expectBlocked(a, { ...def, title: `Pepe opens a ${fmtUsdc(amount)} channel; its daily budget is ${fmtUsdc(limit)}` }, () =>
+      openChannel(simulateOnly(a.sb), a.agent, { provider: a.dep.provider, amount, refundWaitingPeriod: 12, commitment: a.commitment }),
+    );
+    return { ...r, detail: `simulated only: ${r.detail}` };
+  }),
   attack({ id: "direct-transfer", title: "Pepe pays 1 USDC directly, skipping channels (even to the approved provider)", who: "agent", expect: 4116 }, (def, a) =>
     expectBlocked(a, def, () => directTransfer(a.sb, a.agent, a.dep.provider, USDC(1))),
   ),
@@ -274,7 +287,7 @@ export const ATTACKS: AttackDef[] = [
     const other = a.commitment.sign(a.dep.factory, USDC(0.01), a.sb.passphrase);
     return expectBlocked(a, def, () => settleWith(sb, "settle", { channel: ctx.channel!, amount: other.amount, sig: other.sig }));
   }),
-  attack({ id: "stop-paying", title: "Pepe keeps reading tokens but stops sending vouchers", who: "agent" }, async (def, _a, ctx) => {
+  attack({ id: "stop-paying", title: "Pepe keeps reading tokens but stops sending vouchers", who: "agent" }, async (def, a, ctx) => {
     if (!ctx.channel || !ctx.providerUrl) return notRun(def, "needs a channel and a running provider");
     return new Promise<AttackResult>((resolve) => {
       const ws = new WebSocket(ctx.providerUrl!);
@@ -284,6 +297,8 @@ export const ATTACKS: AttackDef[] = [
       ws.on("message", (raw) => {
         const m = parseProviderMsg(String(raw));
         if (!m) return;
+        // It is Pepe, so it can prove it holds the voucher key. It only stops paying.
+        if (m.type === "challenge") send(ws, { type: "proof", sig: a.commitment.prove(ctx.channel!, m.nonce, a.sb.passphrase) });
         if (m.type === "ready") price = BigInt(m.pricePerToken);
         if (m.type === "tokens") tokens += m.tokens;
         if (m.type === "error") {
@@ -356,3 +371,10 @@ export const CONTROLS: ControlDef[] = [
     },
   },
 ];
+
+/**
+ * True when every attack was blocked and every control allowed. One that needs a merchant this deployment
+ * does not have does not count against it; one that did not run for any other reason does.
+ */
+export const allAsExpected = (attacks: Pick<AttackResult, "blocked" | "notApplicable">[], controls: Pick<ControlResult, "allowed" | "notApplicable">[]): boolean =>
+  attacks.length > 0 && attacks.every((r) => r.blocked || r.notApplicable) && controls.every((r) => r.allowed || r.notApplicable);

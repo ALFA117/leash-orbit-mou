@@ -209,9 +209,13 @@ test("the waiting line has an end", async () => {
   const pay: Pay = async () => (await held, answer);
   await serve({ pay }, async (base) => {
     const post = () => fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: hi }) });
-    const all = Array.from({ length: MAX_WAITING + 3 }, post);
-    await new Promise((r) => setTimeout(r, 200));
-    release();
+    // The held payment is released only once the 3 requests over the limit have been refused.
+    let refused = 0;
+    const all = Array.from({ length: MAX_WAITING + 3 }, async () => {
+      const r = await post();
+      if (r.status === 429 && ++refused === 3) release();
+      return r;
+    });
     const codes = (await Promise.all(all)).map((r) => r.status);
     assert.equal(codes.filter((c) => c === 200).length, MAX_WAITING);
     assert.equal(codes.filter((c) => c === 429).length, 3);

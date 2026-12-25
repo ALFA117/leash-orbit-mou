@@ -61,11 +61,15 @@ function setup(over: Partial<ChannelState> = {}, o: Setup = {}) {
   const connect = async (opts: { pay?: boolean } = {}) => {
     const ws = new WebSocket(url);
     const got: ProviderMsg[] = [];
-    const say = (m: AgentMsg | Record<string, unknown>) => ws.send(JSON.stringify(m));
+    let asked = channel;
+    const say = (m: AgentMsg | Record<string, unknown>) => {
+      if (m.type === "open") asked = m.channel as string;
+      ws.send(JSON.stringify(m));
+    };
     ws.on("message", (r) => {
       const m = JSON.parse(String(r)) as ProviderMsg;
       // As Pepe does: prove who holds the voucher key before anything else.
-      if (m.type === "challenge") return say({ type: "proof", sig: signer.prove(channel, m.nonce, Networks.TESTNET) });
+      if (m.type === "challenge") return say({ type: "proof", sig: signer.prove(asked, m.nonce, Networks.TESTNET) });
       got.push(m);
       if (opts.pay && m.type === "tokens") say({ type: "voucher", amount: m.owed, sig: signer.sign(channel, BigInt(m.owed), Networks.TESTNET).sig });
     });
@@ -94,9 +98,10 @@ const open = { type: "open", channel, prompt: "hi", maxTokens: 400 };
 test("a malformed voucher is refused and does not crash the provider", async () => {
   const s = setup();
   try {
-    for (const bad of [{ amount: "not a number", sig: "00" }, { amount: "1000", sig: "zz" }, { amount: null, sig: null }]) {
+    for (const [i, bad] of [{ amount: "not a number", sig: "00" }, { amount: "1000", sig: "zz" }, { amount: null, sig: null }].entries()) {
       const c = await s.connect();
-      c.say(open);
+      // A channel each: the tokens the last one left unpaid would refuse the next open.
+      c.say({ ...open, channel: StrKey.encodeContract(Buffer.alloc(32, 20 + i)) });
       await c.until("tokens");
       const closed = new Promise<void>((x) => c.ws.once("close", () => x()));
       c.say({ type: "voucher", ...bad });

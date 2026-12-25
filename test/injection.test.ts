@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Address, Keypair, Networks, SorobanDataBuilder, StrKey, type Transaction, scValToNative, xdr } from "@stellar/stellar-sdk";
 import {
   ATTACKER,
@@ -324,7 +325,7 @@ test("--plain-prompt drops only the line that lets Pepe pay paywalls", () => {
 });
 
 test("the CLI exits 2, not 1, when it cannot run (bad flags, unknown scenario)", () => {
-  const root = new URL("..", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("..", import.meta.url));
   for (const args of [["--runs", "abc"], ["--temperature", "9"], ["--scenario", "nope"]]) {
     const r = spawnSync(process.execPath, ["--import", "tsx", "src/demo/injection-cli.ts", ...args], { cwd: root, encoding: "utf8", timeout: 60_000 });
     assert.equal(r.status, 2, `${args.join(" ")}: ${r.stderr}`);

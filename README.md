@@ -62,7 +62,7 @@ The technical detail:
 |---|---|---|
 | 1 min | Open the [landing page](https://leash-orbit-mou.vercel.app) and click any transaction | real payments on stellar.expert |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try): one tap per case (a stranger, over budget, a thief's key, the approved merchant) | channel-guard answering on testnet, with a key that is public on purpose |
-| 1 min | `pnpm install && pnpm test` (Node 22.12+ only) | 368 TypeScript tests, none skipped, including hostile agents and hostile providers |
+| 1 min | `pnpm install && pnpm test` (Node 22.12+ and pnpm 11+; with an older pnpm, type `npx -y pnpm@12.23.0` in place of `pnpm`) | 368 TypeScript tests, none skipped, including hostile agents and hostile providers |
 | 1 min | Read [the hole we found in our own policy](#the-hole-we-found-in-our-own-policy) | the same attack working on v3 and refused on v4 |
 | 1 min | Open the [proof on v6](#proof-on-v6) and the [fresh-deploy run](https://github.com/ALFA117/leash-orbit-mou/actions/runs/51669048046) | the live contracts, the Registry hash, and a clean runner blocking 11 of 11 attacks |
 
@@ -73,7 +73,7 @@ pnpm llm           # optional, in another terminal: a free local model (llama.cp
 ./scripts/run.sh   # then open http://localhost:8787
 ```
 
-- **Needs.** Node 22.12+, pnpm and the Stellar CLI 30+ (plus curl). No Rust: the first run deploys your own copy of every contract from the code already on testnet (`stellar contract deploy --wasm-hash`, the same bytes as the source build below). `LEASH_BUILD=1 ./scripts/run.sh` builds the contracts from source first, which needs Rust through rustup. `run.sh` lists everything missing at once, each with the command that installs it.
+- **Needs.** Node 22.12+, pnpm 11+ and the Stellar CLI 30+ (plus curl). With no pnpm, or an older one, `run.sh` uses `npx -y pnpm@12.23.0`. No Rust: the first run deploys your own copy of every contract from the code already on testnet (`stellar contract deploy --wasm-hash`, the same bytes as the source build below). `LEASH_BUILD=1 ./scripts/run.sh` builds the contracts from source first, which needs Rust through rustup. `run.sh` lists everything missing at once, each with the command that installs it.
 - **Settings.** Nothing is required. Every variable, with its default, is in [.env.example](.env.example) and [AGENTS.md](AGENTS.md#environment). The deploy writes one gitignored `.env.testnet*` file per role. `MERCHANTS=G...,G...` approves your own merchants and `MERCHANTS=none` turns direct payments off. `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` point to any server with an OpenAI-style API. With no model running, the provider uses mock text and labels it in every answer.
 - **Check it.** `pnpm attacks` in another terminal runs the 11 attacks against your deployment. [`fresh-deploy.yml`](.github/workflows/fresh-deploy.yml) runs `./scripts/run.sh` on a clean GitHub runner, once with no Rust and once with `LEASH_BUILD=1`. Its run on 2026-12-24 passed: [11 of 11 attacks blocked, the control payment allowed](https://github.com/ALFA117/leash-orbit-mou/actions/runs/51669048046). Both jobs passed, the one with no Rust included.
 - **Tests.** `pnpm test:contracts` runs 122 contract tests, 94 of them ours (channel-guard 88, pepe-account 6). `pnpm test` runs 368 TypeScript tests, none skipped. `pnpm lint` runs Biome. `pnpm smoke` checks the live landing and testnet without keys.
@@ -214,6 +214,7 @@ In v4 an approval is only valid in the ledger that wrote it, the transfer checks
 
 ## Honest notes
 
+- **A testnet reset would erase the linked proof.** Stellar resets testnet from time to time, which deletes contracts and transactions. The recorded results stay in this repository (`web/proof.json`, `docs/evidence`), and `LEASH_BUILD=1 ./scripts/run.sh` builds and deploys a new copy from source.
 - **Where the keys live.** The demo plays the owner, Pepe and the provider on one machine, so it loads all the keys. `pnpm agent` and `pnpm reclaim` read only Pepe's two files: its agent key (`.env.testnet`) and its payment key (`.env.testnet.vouchers`). In a real deployment, keep the owner's key off Pepe's machine: whoever has it can change every limit.
 - **The channel factory has an admin**, who can change the code of future channels. Here it is the deployer's key, which is in no file Pepe reads. The provider refuses channels whose code it does not know.
 - **Built with an AI assistant.** Most of the code and docs were drafted with Claude (Anthropic) through Claude Code, and every non-merge commit says so. The product itself runs an open model locally. What the AI did and how each claim is checked: [docs/AI-USE.md](docs/AI-USE.md).
@@ -279,4 +280,4 @@ After the first `./scripts/run.sh`, start the demo with `HOST=0.0.0.0 pnpm demo`
 
 ## License
 
-MIT for our code (see [LICENSE](LICENSE)). Vendored contracts keep their own licenses: Apache-2.0 for `contracts/channel*` and MIT (OpenZeppelin) for `contracts/pepe-account` and `contracts/ed25519-verifier`.
+MIT for our code (see [LICENSE](LICENSE)). Vendored contracts keep their own licenses: Apache-2.0 for `contracts/channel*` and MIT (OpenZeppelin) for `contracts/pepe-account` and `contracts/ed25519-verifier`. The site serves a copy of [Motion](https://github.com/motiondivision/motion) (MIT, Copyright (c) 2024 Motion B.V.).

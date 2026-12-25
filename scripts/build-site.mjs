@@ -4,10 +4,11 @@
 // so no key ever leaves this machine.
 import { build } from "esbuild";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { vercelConfig } from "./site-config.mjs";
 
 const SITE = (process.env.SITE_URL ?? "https://leash-orbit-mou.vercel.app").replace(/\/$/, "");
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const out = root + "site/";
 // Clear the old build but keep the Vercel link (.vercel/), so `vercel deploy` reuses the project.
 if (existsSync(out)) for (const f of readdirSync(out)) if (f !== ".vercel") rmSync(out + f, { recursive: true, force: true });
@@ -22,6 +23,7 @@ writeFileSync(out + "index.html", html);
 
 for (const f of ["proof.json", "icon.svg", "favicon.ico", "apple-icon.png", "og.png", "manifest.webmanifest"]) cpSync(root + "web/" + f, out + f);
 cpSync(root + "node_modules/motion/dist/motion.js", out + "vendor/motion.js");
+cpSync(root + "node_modules/motion/LICENSE.md", out + "vendor/motion.LICENSE.md"); // MIT: the notice travels with the copy
 for (const f of ["demo.mp4", "demo-poster.jpg", "demo.vtt"]) if (existsSync(root + "docs/" + f)) cpSync(root + "docs/" + f, out + f);
 // The "Try to break it" box: one function, bundled, that signs with public Pepe's published key. It simulates, and sends one capped case for real on POST ...&send=real.
 if (existsSync(root + "deployments/public-pepe.json")) {
