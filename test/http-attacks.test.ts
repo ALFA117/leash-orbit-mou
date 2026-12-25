@@ -236,8 +236,14 @@ test("a WebSocket to // reaches the first provider, like any unknown path, and t
   const open = (path: string, origin?: string) =>
     new Promise<string>((resolve) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`, { origin, handshakeTimeout: 5_000 });
-      const late = setTimeout(() => (resolve("silent"), ws.terminate()), 5_000);
-      ws.on("close", () => (clearTimeout(late), resolve("closed")));
+      const late = setTimeout(() => {
+        resolve("silent");
+        ws.terminate();
+      }, 5_000);
+      ws.on("close", () => {
+        clearTimeout(late);
+        resolve("closed");
+      });
       ws.on("error", (e) => resolve(e.message));
     });
   try {
@@ -293,7 +299,10 @@ test("a line separator in the model's text reaches the page like any other lette
   const text = "one\u2028two\u2029three";
   const pepe = {
     current: () => undefined, expectedPrice: () => 1n, expectedInputCost: () => 0n, ensureChannel: async () => ({ channel: "C" }),
-    ask: async (_u: string, _c: unknown, _p: unknown, _m: number, ev: { onText(t: string): void }) => (ev.onText(text), { ...answer, text }),
+    ask: async (_u: string, _c: unknown, _p: unknown, _m: number, ev: { onText(t: string): void }) => {
+      ev.onText(text);
+      return { ...answer, text };
+    },
   } as unknown as Pepe;
   const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: contract } }] as unknown as DemoProvider[];
   const d = createDemo({ a: { dep: {} } as unknown as Actors, pepe, providers, port: 0, host: "127.0.0.1", attacks: [], controls: [] });
