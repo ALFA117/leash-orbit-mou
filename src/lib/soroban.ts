@@ -56,7 +56,7 @@ export interface SorobanOptions {
    * (simulation does not check the source account), so reads and dry runs need no funded account.
    */
   simulateUnfunded?: boolean;
-  /** Longest one RPC request may take, in ms, when no `server` is given. Default: no limit of our own. */
+  /** Longest one RPC request may take, in ms, when no `server` is given. Default: RPC_TIMEOUT_MS. */
   rpcTimeoutMs?: number;
   /** Seconds a transaction stays valid after it is built. Default: 120. */
   txTimeoutS?: number;
@@ -68,6 +68,11 @@ export interface SorobanOptions {
 
 /** Seconds a transaction stays valid after it is built, unless `txTimeoutS` says otherwise. */
 const TX_TIMEOUT_S = 120;
+/**
+ * How long one RPC request may take. An RPC that accepts a request and never answers would otherwise
+ * hold Pepe, or the provider's watcher, for good. Well below a refund wait (12 ledgers, about 60 s).
+ */
+export const RPC_TIMEOUT_MS = 10_000;
 /** How long past its time bound a transaction is still looked for: the RPC may report the last ledgers late. */
 export const CONFIRM_MARGIN_MS = 10_000;
 
@@ -116,7 +121,7 @@ export class Soroban {
   ) {
     // Plain http only on this machine (a local quickstart node, or a test's fake RPC).
     const loopback = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(dep.rpcUrl);
-    this.server = options.server ?? new rpc.Server(dep.rpcUrl, { allowHttp: loopback, timeout: options.rpcTimeoutMs });
+    this.server = options.server ?? new rpc.Server(dep.rpcUrl, { allowHttp: loopback, timeout: options.rpcTimeoutMs ?? RPC_TIMEOUT_MS });
     this.passphrase = dep.networkPassphrase;
     this.pollMs = options.pollMs ?? 1_000;
     this.simulateUnfunded = dryRun && Boolean(options.simulateUnfunded);
@@ -388,6 +393,15 @@ export class SorobanError extends Error {
     if (this.errors[0]) return this.errors[0].code;
     const m = this.message.match(/Error\(Contract, #(\d+)\)/);
     return m?.[1] ? Number(m[1]) : undefined;
+  }
+  /**
+   * True when the call certainly changed nothing: the simulation refused it, it was never sent, it ran
+   * and failed, or its time ran out. False when the RPC lost track of it: then it may still have landed.
+   */
+  get didNothing(): boolean {
+    const refusedInSimulation = !this.txHash && !this.resultCode;
+    const ranAndFailed = !!this.txHash && !!this.resultCode;
+    return this.notSent || this.expired || refusedInSimulation || ranAndFailed;
   }
   /** Contract that raised `contractCode`, when known. */
   get contractId(): string | undefined {

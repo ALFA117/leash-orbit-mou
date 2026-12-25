@@ -8,7 +8,8 @@
  *   lock file, so one process never overwrites what another one just wrote.
  *
  * Holding the lock takes milliseconds. A lock left behind by a process that died
- * while holding it is taken over once that process is gone, or after STALE_LOCK_MS.
+ * while holding it is taken over once that process is gone, or after STALE_LOCK_MS
+ * (EMPTY_LOCK_MS when it died, or the disk filled up, before it wrote its name in it).
  */
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -18,6 +19,8 @@ import { dirname } from "node:path";
 const LOCK_WAIT_MS = 10_000;
 /** A lock this old was left by a process that died while holding it. */
 const STALE_LOCK_MS = 30_000;
+/** A lock with nothing in it: its text is written right after the file is created, so this is long enough. */
+const EMPTY_LOCK_MS = 1_000;
 
 export function readJson<T>(file: string): T | undefined {
   let text: string;
@@ -94,6 +97,10 @@ function acquire(lock: string): string {
       const fd = openSync(lock, "wx", 0o600);
       try {
         writeSync(fd, token);
+      } catch (e) {
+        // The disk is full: an empty lock left here would block every writer.
+        rmSync(lock, { force: true });
+        throw e;
       } finally {
         closeSync(fd);
       }
@@ -124,7 +131,7 @@ function stale(lock: string): string | undefined {
   const [pid, at] = text.split(" ").map(Number);
   // Created but not written yet, or written by something else: judge by the file's age.
   const since = pid && at ? at : mtime(lock);
-  if (Date.now() - since > STALE_LOCK_MS) return text;
+  if (Date.now() - since > (text === "" ? EMPTY_LOCK_MS : STALE_LOCK_MS)) return text;
   // This process holds no lock while it waits for one (locks are taken synchronously), so its own pid means a dead holder.
   return pid && (pid === process.pid || !alive(pid)) ? text : undefined;
 }
