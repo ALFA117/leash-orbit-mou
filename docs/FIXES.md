@@ -48,7 +48,7 @@ What we attacked and how: [TESTING.md](TESTING.md). The full lists are in [evide
 - **One failed disk write ended the provider.** Now it ends that answer only, and nothing new is served until a write works.
 - **An RPC that never answers held Pepe and the watcher.** Each request now ends after 10 seconds.
 - **The watcher stopped cashing when the refund wait ended.** It now goes on until the channel is empty.
-- **`GET //` ended the demo and the provider.** It is now a 400. A web page of another site could also take all 8 of the provider's connections; now it gets none.
+- **`GET //` ended the demo and the provider.** It is now a 400. A web page on another local port could also take all 8 of the provider's connections; now it gets none.
 - **A misspelt request turned the freeze off or removed a limit** on the demo server, with the owner's key. Now only exact values are accepted.
 - **Text from an RPC error could run as a script on the demo page.** The page now escapes it.
 - **Money paid for an answer that then failed was missing from the gateway's total.** It is counted now, and the error says how much.
