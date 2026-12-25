@@ -26,7 +26,9 @@
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<!-- media="print" until it loads: if Google Fonts never answers, the page still shows, with the system fonts. -->
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+<noscript><link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" /></noscript>
 <script>
   // Theme before first paint: saved choice, else the system setting.
   (function () {
@@ -97,7 +99,7 @@
   .btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
   .btn.big { min-height: 56px; padding: 0 24px; font-size: 18px; }
   .btn.danger { border-color: var(--error); color: var(--error); }
-  .btn:disabled { opacity: .6; cursor: progress; }
+  .btn:disabled, .btn[aria-disabled="true"] { opacity: .6; cursor: progress; }
   .btn[aria-busy="true"] > svg.i:first-child, .running .res svg, .spin { animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 20px; }
@@ -238,16 +240,19 @@
   .chips { display: flex; flex-wrap: wrap; gap: 8px; } .field { margin-top: 22px; } label.f, .f { display: block; font: 600 16px/1.3 var(--sans); margin-bottom: 8px; }
   .chip { min-height: 44px; padding: 8px 16px; border: 1.5px solid var(--line); border-radius: var(--r); background: transparent; color: var(--ink); font: 500 16px/1.2 var(--sans); cursor: pointer; } .chip:hover { border-color: var(--field); }
   .chip[aria-pressed="true"] { border-color: var(--ink); background: var(--tint); font-weight: 600; }
+  @media (forced-colors: active) { .chip[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; } }
   input[type="text"] { width: 100%; min-height: 52px; padding: 12px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: var(--bg); color: var(--ink); font: 400 16px/1.4 var(--mono); }
   .try-n { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .try-lim { margin-top: 18px; } .err { color: var(--ink); font-weight: 600; margin-top: 8px; min-height: 0; } .err:empty { display: none; }
   .try .row { margin-top: 20px; } .try-out { display: grid; gap: 12px; margin-top: 24px; }
   .try-r { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; padding: 16px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); }
   .try-r .stamp { display: inline-block; padding: 6px 12px; border-radius: var(--r); font: 800 16px/1 var(--sans); border: 2px solid var(--ink); }
   .try-r.no .stamp { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); } .try-r.ok .stamp { background: transparent; color: var(--ink); }
-  .try-r.old { opacity: .5; } .presets .chip { font-weight: 600; } .try-pre { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+  .presets .chip { font-weight: 600; } .try-pre { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
   .try-r p + p { margin-top: 4px; } .try-q { font-weight: 600; } .try-r .mono { overflow-wrap: anywhere; }
   #video video::cue { background: rgba(17,17,19,.88); color: #fff; } @media (min-width: 760px) { #video video::cue { font-size: .7em; } }
   .try-r.sent .stamp { background: var(--ink); color: var(--bg); border-color: var(--ink); } .try-r .tx-link { overflow-wrap: anywhere; } .try-real { margin-top: 12px; } .try-real + .small { margin-top: 8px; }
+  /* older answers: muted, never faded, so the text keeps its contrast */
+  .try-r.old { background: transparent; border-style: dashed; color: var(--muted); } .try-r.old .stamp { background: transparent; color: var(--muted); border-color: var(--field); }
   textarea, input[type="number"] { width: 100%; padding: 14px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: var(--bg); color: var(--ink); font: 400 18px/1.45 var(--sans); } textarea { min-height: 84px; resize: vertical; } input[type="number"] { min-height: 52px; }
   [aria-invalid="true"] { border-color: var(--error) !important; } .field-err { margin-top: 8px; color: var(--error); font-size: var(--fs-small); font-weight: 500; } .field-err:empty { display: none; }
   .stats { display: flex; gap: 40px; flex-wrap: wrap; margin-top: 24px; } .stats b { display: block; font: 700 32px/1.1 var(--sans); letter-spacing: -0.02em; } .stats span { font-size: var(--fs-small); color: var(--muted); }
@@ -364,7 +369,7 @@
 
 <div class="wrap">
   <header class="top">
-    <a class="brand" href="/" aria-label="Leash Orbit Mou, home"><svg aria-hidden="true"><use href="#logo"/></svg>Leash Orbit Mou</a>
+    <a class="brand" translate="no" href="/" aria-label="Leash Orbit Mou, home"><svg aria-hidden="true"><use href="#logo"/></svg>Leash Orbit Mou</a>
     <nav class="nav" aria-label="Main">
       <a class="sec" data-static href="#how">How it works</a>
       <a class="sec" data-static href="#attacks-s">Attacks</a>
@@ -382,7 +387,7 @@
     <div class="hero" data-static>
       <h1><span class="l">Your agent pays.</span> <span class="l"><span class="hl">You set the limit.</span></span></h1>
       <p class="sub">Pepe, an AI agent, pays for each word (token) of an answer as it arrives, on Stellar, from an account it cannot overspend.</p>
-      <p class="hard"><b>Why it is hard:</b> wallet rules pay only addresses listed in advance, and each payment channel is a new address. <span class="nw">channel-guard</span> approves it first.</p>
+      <p class="hard"><b>Why it is hard:</b> wallet rules pay only addresses listed in advance, and each payment channel is a new address. <span class="nw">channel-guard</span>, our on-chain rulebook, checks it first.</p>
       <div class="row">
         <a class="btn primary" href="#try"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Try to break it, live</a>
         <a class="btn big" href="#video"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Watch the demo</a>
@@ -474,7 +479,7 @@
     </section>
 
     <section id="why" data-static aria-labelledby="t-why">
-      <h2 id="t-why">Why nobody had done this</h2>
+      <h2 id="t-why">What was missing</h2>
       <p class="sub">Spending limits for agent wallets exist. Payment channels exist. Making the two work together took three new pieces.</p>
       <ol class="cards3">
         <li><span class="num" aria-hidden="true">1</span><h3>The channel does not exist yet</h3>
@@ -611,7 +616,8 @@
     <section id="attacks-s" aria-labelledby="t-atk">
       <h2 id="t-atk"><span data-static><span id="total-s">11</span> attacks. <span id="score-s">11</span> blocked.</span><span data-live>Try to break it</span></h2>
       <p class="sub">Each one is signed with real keys.<span data-static> Grouped below by what stops it: not all of them are channel-guard.</span> <a data-static href="#try">Try your own below.</a></p>
-      <p class="note" data-static>Recorded on <b id="atk-date">23 Dec 2026</b> (UTC) against v6 (<a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">web/proof.json</a>). Blocked attacks leave no transaction: they fail in simulation, before reaching the ledger. Reproduce: <code>./scripts/run.sh &amp;&amp; pnpm attacks</code></p>
+      <p class="note" data-static>Recorded on <b id="atk-date">24 Dec 2026</b> (UTC) against v6 (<a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">web/proof.json</a>). Blocked attacks leave no transaction: they fail in simulation, before reaching the ledger. Reproduce: run <code>./scripts/run.sh</code>, then <code>pnpm attacks</code> in another terminal.</p>
+      <noscript><p class="note" data-static>The list below needs JavaScript. Every attack and its result is in <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">web/proof.json</a>.</p></noscript>
       <div class="row" data-live><button class="btn big" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all <span id="n-atk">11</span> attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
       <ul class="attacks" id="attacks"></ul>
       <details class="fold" data-fold open id="atk-more" data-static hidden><summary><span><span class="fold-t" id="atk-more-t">More attacks</span><span class="fold-d" id="atk-more-d">Stopped outside channel-guard</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><ul class="attacks" id="attacks-more"></ul></details>
@@ -624,6 +630,7 @@
     <section class="panel" id="try" data-static aria-labelledby="t-try">
       <h2 id="t-try">Try to make Pepe overspend</h2>
       <p class="sub">This Pepe's agent key is <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/deployments/public-pepe.json" target="_blank" rel="noopener">public on purpose</a>. Ask it to pay anything. Your request is signed with that key and checked by channel-guard on testnet, in simulation. One case can also be sent for real, live from this page: up to 0.01 USDC to the approved merchant, after a second tap.</p>
+      <noscript><p class="note">This box needs JavaScript. The recorded attacks are in <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">web/proof.json</a>.</p></noscript>
       <form class="try" id="try-f" novalidate>
         <div class="field try-pre"><span class="f" id="l-pre">One tap: each case runs on testnet now</span>
           <div class="chips presets" role="group" aria-labelledby="l-pre">
@@ -656,15 +663,17 @@
             <button class="chip" type="button" data-key="thief" aria-pressed="false">A key the thief made</button>
           </div></div>
         <div class="try-n">
-          <div class="field"><label class="f" for="try-usdc">Amount (USDC)</label><input id="try-usdc" type="number" min="0.0000001" step="0.1" value="0.1" /></div>
-          <div class="field" id="f-wait"><label class="f" for="try-wait">Locked for (ledgers)</label><input id="try-wait" type="number" min="1" step="1" value="12" aria-describedby="h-wait" /><p class="hint" id="h-wait">A ledger is about 5 s. If the provider vanishes, Pepe waits this long to get its money back.</p></div>
+          <div class="field"><label class="f" for="try-usdc">Amount (USDC)</label><input id="try-usdc" type="number" required min="0.0000001" max="1000000" step="0.1" value="0.1" aria-describedby="try-err" /></div>
+          <div class="field" id="f-wait"><label class="f" for="try-wait">Locked for (ledgers)</label><input id="try-wait" type="number" required min="1" max="10000000" step="1" value="12" aria-describedby="h-wait try-err" /><p class="hint" id="h-wait">A ledger is about 5 s. If the provider vanishes, Pepe waits this long to get its money back.</p></div>
         </div>
         <p class="small try-lim">This public Pepe holds 1,000 testnet USDC. Its limits: 0.5 USDC a day in all, two approved providers for payment channels, money locked for at most 120 ledgers, channel payments only with the key the owner pinned, and direct payments only to one approved merchant, at most 0.1 USDC each. The main demo Pepe has its own limit of 5 USDC a day. This key is public, so anyone can spend today's 0.5 USDC. Once it is gone, every payment is refused until 00:00 UTC: that refusal is the leash working. For real sends, this box stops at about 0.25 USDC a day; the on-chain 0.5 USDC budget is the hard limit. That keeps the box working for the next visitor.</p>
         <p class="small" id="try-count" hidden></p>
-        <p class="err" id="try-err" role="alert"></p>
+        <p class="err" id="try-err" role="alert" tabindex="-1"></p>
         <div class="row"><button class="btn primary big" id="try-go" type="submit"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Try it on testnet</span></button></div>
       </form>
-      <div class="try-out" id="try-out" role="status" aria-live="polite"></div>
+      <p class="sr-only" id="try-say" role="status"></p>
+      <!-- aria-atomic="false": a screen reader hears the new answer only, not the older ones again. -->
+      <div class="try-out" id="try-out" role="status" aria-live="polite" aria-atomic="false"></div>
     </section>
 
     <section data-static aria-labelledby="t-cases">
@@ -676,17 +685,17 @@
         <details><summary><h3>Pepe closes early</h3><span>The provider still gets paid</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
           <p>The provider's watcher sees the close and cashes the last payment in time: <b id="s-fc-cash">0.012</b> USDC for <span id="s-fc-tok">120</span> tokens. Pepe got the other <b id="s-fc-back">0.488</b> USDC back.</p><ul class="list" id="s-fc-txs"></ul></div></details>
         <details><summary><h3>Pepe's key is stolen</h3><span>The owner freezes it</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
-          <p>With Pepe frozen, a new channel was blocked (<span id="s-fz-by" class="mono"></span>) and Pepe's key could not undo it. Pepe still got its money back. Money already in an open channel stays spendable until it closes. A channel whose payments the thief would sign with a key of their own is refused too (#4115).</p><ul class="list" id="s-fz-txs"></ul></div></details>
+          <p>With Pepe frozen, a new channel was blocked (<span id="s-fz-by" class="mono" translate="no">channel-guard #4114 Frozen</span>) and Pepe's key could not undo it. Pepe still got its money back. Money already in an open channel stays spendable until it closes. A channel whose payments the thief would sign with a key of their own is refused too (#4115).</p><ul class="list" id="s-fz-txs"></ul></div></details>
         <details><summary><h3>Pepe tries to raise its own limit</h3><span>Blocked, only the owner can</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
-          <p>Pepe's key asked for <span id="s-ol-try">50</span> USDC a day and was refused (<span id="s-ol-by" class="mono"></span>). The owner's key changed the limit and put it back.</p><ul class="list" id="s-ol-txs"></ul></div></details>
+          <p>Pepe's key asked for <span id="s-ol-try">50</span> USDC a day and was refused (<span id="s-ol-by" class="mono" translate="no">Soroban host: contract re-entry refused</span>). The owner's key changed the limit and put it back.</p><ul class="list" id="s-ol-txs"></ul></div></details>
         <details><summary><h3>The owner removes a provider</h3><span>No more money reaches it</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
-          <p>Pepe still had an open channel with Provider B. Adding money to it was blocked (<span id="s-rv-by" class="mono"></span>), and Pepe could take its own money back.</p><ul class="list" id="s-rv-txs"></ul></div></details>
+          <p>Pepe still had an open channel with Provider B. Adding money to it was blocked (<span id="s-rv-by" class="mono" translate="no">channel-guard #4104 ProviderNotApproved</span>), and Pepe could take its own money back.</p><ul class="list" id="s-rv-txs"></ul></div></details>
         <details><summary><h3>One provider needs a smaller limit</h3><span>The owner caps its share</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
-          <p>With Provider B capped at <span id="s-pl-cap">0.4</span> USDC a day, a <span id="s-pl-dep">0.5</span> USDC channel to it was blocked (<span id="s-pl-by" class="mono"></span>) while Provider A still got paid. Pepe's key tried to lift the cap to <span id="s-pl-try">100</span> USDC: blocked too.</p><ul class="list" id="s-pl-txs"></ul></div></details>
+          <p>With Provider B capped at <span id="s-pl-cap">0.4</span> USDC a day, a <span id="s-pl-dep">0.5</span> USDC channel to it was blocked (<span id="s-pl-by" class="mono" translate="no">channel-guard #4112 ProviderBudgetExceeded</span>) while Provider A still got paid. Pepe's key tried to lift the cap to <span id="s-pl-try">100</span> USDC: blocked too.</p><ul class="list" id="s-pl-txs"></ul></div></details>
         <details><summary><h3>The owner adds a provider</h3><span>Same daily budget for both</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
           <p>Pepe paid Provider B for <b id="s-pb-tokens">162</b> tokens from the same budget: the day's spending went from <span id="s-pb-before">2</span> to <span id="s-pb-after">2.5</span> of 5 USDC.</p><ul class="list" id="s-pb-txs"></ul></div></details>
         <details><summary><h3>A payment hides inside another call</h3><span>We broke version 3, then fixed it</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
-          <p>A smart account also sees calls that were signed but never made. On version 3 we hid a deposit that way and moved <span id="s-hc-usdc">0.3</span> USDC while Pepe was frozen. Version 4 refuses the same attack (<span id="s-hc-by" class="mono"></span>).</p><ul class="list" id="s-hc-txs"></ul></div></details>
+          <p>A smart account also sees calls that were signed but never made. On version 3 we hid a deposit that way and moved <span id="s-hc-usdc">0.3</span> USDC while Pepe was frozen. Version 4 refuses the same attack (<span id="s-hc-by" class="mono" translate="no">channel-guard #4110 UnexpectedTransfer</span>).</p><ul class="list" id="s-hc-txs"></ul></div></details>
       </div>
     </section>
 
@@ -754,7 +763,7 @@
           <p class="small" data-static>Pepe can also pay over x402: the owner approves a merchant and a largest payment, and the public x402.org facilitator settles a payment from Pepe's leashed account. Any other recipient is refused (#4116), and so is a larger amount (#4117).</p>
           </details>
         </div>
-        <pre class="code" tabindex="0" aria-label="Code example">const ai = new OpenAI({
+        <pre class="code" translate="no" tabindex="0" aria-label="Code example">const ai = new OpenAI({
   <mark>baseURL: "http://127.0.0.1:8788/v1"</mark>,
   apiKey: "not-needed",
 });</pre>
@@ -765,7 +774,7 @@
       <h2 id="t-run">Run it on your machine</h2>
       <p class="sub">Node 22.12+, pnpm, the Stellar CLI and curl. Rust only with LEASH_BUILD=1, to build from source.</p>
       <p class="sub" style="margin-top:8px">One script deploys your own copy of every contract on testnet, with its own testnet accounts.</p>
-      <pre class="code" tabindex="0" aria-label="Commands to run the demo">git clone https://github.com/ALFA117/leash-orbit-mou
+      <pre class="code" translate="no" tabindex="0" aria-label="Commands to run the demo">git clone https://github.com/ALFA117/leash-orbit-mou
 cd leash-orbit-mou
 ./scripts/run.sh</pre>
     </section>
@@ -775,10 +784,10 @@ cd leash-orbit-mou
       <div data-static>
         <p class="sub">The contracts live now on Stellar testnet, deployed on 22 Dec 2026 UTC. Copy an ID, or open it on stellar.expert.</p>
         <dl class="ids">
-          <div><dt>channel-guard v6<span>our rulebook contract</span></dt><dd class="id">CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X</dd><dd class="act"><button class="btn copy" type="button" data-copy="CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X" aria-label="Copy the channel-guard v6 ID">Copy</button><a href="https://stellar.expert/explorer/testnet/contract/CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X" target="_blank" rel="noopener">Open</a></dd></div>
-          <div><dt>Pepe's account<span>pepe-account v6, the main demo</span></dt><dd class="id">CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU</dd><dd class="act"><button class="btn copy" type="button" data-copy="CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU" aria-label="Copy the ID of Pepe's account">Copy</button><a href="https://stellar.expert/explorer/testnet/contract/CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU" target="_blank" rel="noopener">Open</a></dd></div>
-          <div><dt>Public Pepe<span>the try box above, key public on purpose</span></dt><dd class="id">CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP</dd><dd class="act"><button class="btn copy" type="button" data-copy="CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP" aria-label="Copy the ID of public Pepe">Copy</button><a href="https://stellar.expert/explorer/testnet/contract/CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP" target="_blank" rel="noopener">Open</a></dd></div>
-          <div><dt>Stellar Registry<span>unverified/channel-guard 0.6.0, wasm SHA-256</span></dt><dd class="id">34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f</dd><dd class="act"><button class="btn copy" type="button" data-copy="34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f" aria-label="Copy the channel-guard wasm hash">Copy</button><a href="https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392" target="_blank" rel="noopener">Publish tx</a></dd></div>
+          <div><dt>channel-guard v6<span>our rulebook contract</span></dt><dd class="id" translate="no">CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X</dd><dd class="act"><button class="btn copy" type="button" data-copy="CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X" aria-label="Copy the channel-guard v6 ID">Copy</button><a href="https://stellar.expert/explorer/testnet/contract/CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X" target="_blank" rel="noopener">Open</a></dd></div>
+          <div><dt>Pepe's account<span>pepe-account v6, the main demo</span></dt><dd class="id" translate="no">CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU</dd><dd class="act"><button class="btn copy" type="button" data-copy="CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU" aria-label="Copy the ID of Pepe's account">Copy</button><a href="https://stellar.expert/explorer/testnet/contract/CCPRJCZO64T7F3NMDBLZ4GNTCF7TS3PS4BZFFOD2KHIGEKF5RXOOITYU" target="_blank" rel="noopener">Open</a></dd></div>
+          <div><dt>Public Pepe<span>the try box above, key public on purpose</span></dt><dd class="id" translate="no">CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP</dd><dd class="act"><button class="btn copy" type="button" data-copy="CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP" aria-label="Copy the ID of public Pepe">Copy</button><a href="https://stellar.expert/explorer/testnet/contract/CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP" target="_blank" rel="noopener">Open</a></dd></div>
+          <div><dt>Stellar Registry<span>unverified/channel-guard 0.6.0, wasm SHA-256</span></dt><dd class="id" translate="no">34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f</dd><dd class="act"><button class="btn copy" type="button" data-copy="34140a6b7b5c9a6eb9dfb4c707e05a309b476776497ab9fc26a3a82ea963fc5f" aria-label="Copy the channel-guard wasm hash">Copy</button><a href="https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392" target="_blank" rel="noopener">Publish tx</a></dd></div>
         </dl>
         <p class="sr-only" id="copy-say" role="status" aria-live="polite"></p>
         <p class="note"><b>Honest limits:</b> testnet only, with Circle's testnet USDC. Not audited, so no real money yet. One known gap in v6 uses up budget but moves no money. <a href="https://github.com/ALFA117/leash-orbit-mou#honest-notes" target="_blank" rel="noopener">Honest notes</a> · <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/deployments/testnet.json" target="_blank" rel="noopener">v6 deployment file</a> · <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">recorded runs</a></p>
@@ -826,7 +835,7 @@ cd leash-orbit-mou
     </script>
   </main>
   <footer>
-    <span class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Leash Orbit Mou</span><span class="small">Built for Stellar Hacks: Full Orbit. Testnet only, no real money.</span>
+    <span class="brand" translate="no"><svg aria-hidden="true"><use href="#logo"/></svg>Leash Orbit Mou</span><span class="small">Built for Stellar Hacks: Full Orbit. Testnet only, no real money.</span>
     <nav class="foot-links" aria-label="Project links">
       <a href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">GitHub</a>
       <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/SUBMISSION.md" target="_blank" rel="noopener">Submission</a>
@@ -838,13 +847,14 @@ cd leash-orbit-mou
 </div>
 <div class="toasts" id="toasts"></div>
 
-<script src="/vendor/motion.js"></script>
+<!-- Only animation, so nothing waits for it: the page works before it arrives, or without it. -->
+<script async src="/vendor/motion.js"></script>
 <script>
 (() => {
   if (document.documentElement.dataset.mode !== "static") return;
   const f = document.getElementById("try-f"), out = document.getElementById("try-out"), err = document.getElementById("try-err");
   const go = document.getElementById("try-go"), toIn = document.getElementById("try-to"), wait = document.getElementById("f-wait"), keyF = document.getElementById("f-key");
-  const usdcIn = document.getElementById("try-usdc"), waitIn = document.getElementById("try-wait"), preNote = document.getElementById("try-pre-note");
+  const usdcIn = document.getElementById("try-usdc"), waitIn = document.getElementById("try-wait"), preNote = document.getElementById("try-pre-note"), say = document.getElementById("try-say");
   const NOTE = preNote.textContent, SMOOTH = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   // On a phone the answer lands far below the one-tap cases: bring it into view.
   const reveal = (el) => { const b = el.getBoundingClientRect(); if (b.top < 0 || b.bottom > innerHeight) el.scrollIntoView({ block: "center", behavior: SMOOTH }); };
@@ -875,6 +885,12 @@ cd leash-orbit-mou
     if (b.dataset.to) setTo(b.dataset.to);
   });
   toIn.addEventListener("input", () => { if (toIn.value.trim()) press("[data-to]", null); });
+  // A wrong input: say it in the page's own words, mark the field and go to it.
+  const fields = [toIn, usdcIn, waitIn], unmark = () => fields.forEach((i) => i.removeAttribute("aria-invalid"));
+  fields.forEach((i) => i.addEventListener("change", () => i.removeAttribute("aria-invalid")));
+  const wrong = (field, text) => { err.textContent = text; field.setAttribute("aria-invalid", "true"); field.focus(); };
+  // The limits are the min and max of the fields in the HTML, the same ones the function checks.
+  const outOfRange = ({ validity: v }) => Boolean(v?.valueMissing || v?.badInput || v?.rangeUnderflow || v?.rangeOverflow);
   const short = (a) => a.length > 14 ? a.slice(0, 5) + "…" + a.slice(-4) : a;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const sentence = (r, sent) => {
@@ -884,16 +900,19 @@ cd leash-orbit-mou
     if (q.action === "transfer") return (sent ? "Pepe paid " : "Pepe tried to pay ") + who + " " + q.usdc + " USDC directly.";
     return "Pepe tried to approve " + who + " as a provider by itself.";
   };
-  const idle = () => { go.removeAttribute("aria-busy"); go.disabled = false; go.querySelector("span").textContent = "Try it on testnet"; preNote.textContent = NOTE; };
+  const idle = () => { go.removeAttribute("aria-busy"); go.removeAttribute("aria-disabled"); go.disabled = false; go.querySelector("span").textContent = "Try it on testnet"; preNote.textContent = NOTE; };
   // After a 429: wait out the server's Retry-After, with the seconds left on screen.
   const cooldown = (secs) => {
+    // The button is about to be disabled, which drops the keyboard focus: hand it to the message, and back at the end.
+    const held = document.activeElement === go;
     coolUntil = Date.now() + secs * 1000; clearInterval(tick); go.disabled = true;
     // The alert is written once. The seconds left go to the note and the button, which are not live regions,
     // so a screen reader does not announce the countdown every second.
     err.textContent = "Many tries from your network: the testnet RPC is shared. Wait " + secs + " s, then try again.";
+    if (held) err.focus({ preventScroll: true });
     const show = () => {
       const left = Math.ceil((coolUntil - Date.now()) / 1000);
-      if (left <= 0) { clearInterval(tick); err.textContent = ""; idle(); return; }
+      if (left <= 0) { const back = document.activeElement === err; clearInterval(tick); err.textContent = ""; idle(); if (back) go.focus({ preventScroll: true }); return; }
       preNote.textContent = "Try again in " + left + " s."; go.querySelector("span").textContent = "Wait " + left + " s";
     };
     show(); tick = setInterval(show, 1000);
@@ -904,9 +923,11 @@ cd leash-orbit-mou
   // Asks the function. `real` is set only by the "Send it for real" button: a POST with send=real, the one call that can spend.
   // `btn` is the "Send it for real" button that asked: after a refusal that is certain (429, 4xx) it works again.
   const ask = async (q, real, btn) => {
-    busy = true; go.setAttribute("aria-busy", "true"); go.disabled = true; go.querySelector("span").textContent = real ? "Sending on testnet…" : "Asking testnet…";
-    // A real send can take up to a minute: say it is still going, so nobody reloads and loses the hash.
-    const slow = real ? setTimeout(() => { go.querySelector("span").textContent = "Still waiting for testnet…"; preNote.textContent = "Testnet is slow. Keep this page open: the answer comes within a minute."; }, 15000) : 0;
+    busy = true; go.setAttribute("aria-busy", "true");
+    // aria-disabled, not disabled: the button keeps the keyboard focus, and `busy` stops a second request.
+    go.setAttribute("aria-disabled", "true"); say.textContent = go.querySelector("span").textContent = real ? "Sending on testnet…" : "Asking testnet…";
+    // An answer can take up to a minute: say it is still going, so nobody reloads and loses the hash of a real send.
+    const slow = setTimeout(() => { go.querySelector("span").textContent = "Still waiting for testnet…"; say.textContent = preNote.textContent = "Testnet is slow. Keep this page open: the answer comes within a minute."; }, 15000);
     let cooling = false, retry = false;
     try {
       // The header makes the request one that another website cannot send without asking first: the function never says yes.
@@ -920,39 +941,51 @@ cd leash-orbit-mou
         if (real && okLink(r)) { const a = document.createElement("a"); a.className = "tx-link"; a.href = r.link; a.target = "_blank"; a.rel = "noopener"; a.textContent = "tx " + r.hash.slice(0, 8) + "… on stellar.expert"; err.append(" ", a); }
         return;
       }
+      // The right shape but a wrong last part: only the function checks an address's checksum.
+      if (res.status === 400 && /^to must be/.test(r.error || "")) { wrong(toIn, "That address has a typo: its characters do not add up. Copy it again."); return; }
       if (!res.ok) { retry = true; err.textContent = r.error || "Something went wrong. Try again."; return; }
       const sent = Boolean(r.real && r.real.sent);
       // A real send that reached a ledger and failed there: it has a hash, so it is not "before anything could be sent".
       const failed = Boolean(r.real && !sent && r.real.hash && !r.real.expired);
       // Refused even for 0.0000001 USDC: other visitors spent today's shared budget. Say so instead of a plain "Blocked".
-      const why = r.allowed || r.budgetUsedUp || failed ? r.detail : "Refused on testnet in " + r.ms + " ms, before anything could be sent.";
-      const li = document.createElement("div"); li.className = "try-r " + (sent ? "ok sent" : r.allowed ? "ok" : "no");
+      // The USDC contract refused before channel-guard was asked: that is not the leash, so it is not stamped "Blocked".
+      const token = !r.allowed && !r.real && /^USDC contract /.test(r.by);
+      const why = r.allowed || r.budgetUsedUp || failed ? r.detail : token ? "The USDC contract refused before channel-guard was asked, in " + r.ms + " ms. Nothing was sent." : "Refused on testnet in " + r.ms + " ms, before anything could be sent.";
+      const li = document.createElement("div"); li.className = "try-r " + (sent ? "ok sent" : r.allowed || token ? "ok" : "no"); li.tabIndex = -1;
       let more = "";
       if (r.real) more += txLink(r.real) + (sent ? "" : '<p class="small">' + esc(r.real.note) + "</p>");
       // Allowed in simulation and small enough: offer the one real send. It needs this second, explicit tap.
       if ((!r.real || r.real.expired) && r.realOk) more += '<div class="try-offer"><button class="btn try-real" type="button" data-real="' + esc(String(q)) + '">Send it for real</button><p class="small">Sends this payment on testnet, from the public key, usually in about 10 s, up to a minute when testnet is slow. You get its transaction hash.</p></div>';
-      li.innerHTML = '<b class="stamp">' + (sent ? "Sent for real" : r.real && r.real.expired ? "Not included in time" : failed ? "Failed in its ledger" : r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r, sent)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p>" + more + "</div>";
-      // Older answers fade, so the new verdict is never read next to the last one.
+      li.innerHTML = '<b class="stamp">' + (sent ? "Sent for real" : r.real && r.real.expired ? "Not included in time" : failed ? "Failed in its ledger" : r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : token ? "Refused by USDC" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r, sent)) + '</p><p class="mono" translate="no">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p>" + more + '<p class="try-next"><a class="tx-link" href="#l-pre">Try another case</a></p></div>';
+      // Older answers are muted, so the new verdict is never read next to the last one.
       // An older offer to send for real goes too: only the newest answer can spend.
-      out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old")); out.querySelectorAll(".try-offer").forEach((o) => o.remove());
+      out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old")); out.querySelectorAll(".try-offer, .try-next").forEach((o) => o.remove());
       out.prepend(li); while (out.children.length > 4) out.lastChild.remove();
       reveal(li);
       if (sent && document.dispatchEvent) document.dispatchEvent(new Event("try-sent"));
     } catch { err.textContent = real ? "Could not reach the try box, so it is not known whether the real send happened. Check public Pepe on stellar.expert." : "Could not reach the try box. Check your connection and try again."; }
-    finally { clearTimeout(slow); busy = false; if (btn && retry && btn.isConnected) btn.disabled = false; if (!cooling) idle(); else go.removeAttribute("aria-busy"); if (err.textContent) reveal(err); }
+    finally { clearTimeout(slow); say.textContent = ""; busy = false; if (btn && retry && btn.isConnected) btn.disabled = false; if (!cooling) idle(); else { go.removeAttribute("aria-busy"); go.removeAttribute("aria-disabled"); } if (err.textContent) reveal(err); }
   };
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (busy || Date.now() < coolUntil) return;
-    err.textContent = ""; toIn.removeAttribute("aria-invalid");
+    err.textContent = ""; unmark();
     const dest = toIn.value.trim() || to;
-    if (dest !== "random" && !/^G[A-Z2-7]{55}$/.test(dest)) { err.textContent = "That is not a Stellar address: it starts with G and has 56 characters."; toIn.setAttribute("aria-invalid", "true"); toIn.focus(); return; }
-    await ask(new URLSearchParams({ action: act, to: dest, usdc: usdcIn.value, wait: waitIn.value, key }), false);
+    if (dest !== "random" && !/^G[A-Z2-7]{55}$/.test(dest)) return wrong(toIn, /^C[A-Z2-7]{55}$/.test(dest) ? "That is a contract address. This box pays accounts: their addresses start with G." : "That is not a Stellar address: it starts with G and has 56 characters.");
+    if (outOfRange(usdcIn)) return wrong(usdcIn, "Amount: enter a number from 0.0000001 to 1,000,000 USDC.");
+    // The lock time only counts for a channel. For the other cases the field is hidden, so what it holds is not sent.
+    const opens = act === "open";
+    if (opens && outOfRange(waitIn)) return wrong(waitIn, "Locked for: enter a number of ledgers from 1 to 10,000,000.");
+    await ask(new URLSearchParams({ action: act, to: dest, usdc: usdcIn.value, wait: opens ? waitIn.value : "12", key }), false);
   });
   out.addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-real]"); if (!b || busy || Date.now() < coolUntil) return;
+    // Disabling the button drops the keyboard focus: keep it on this answer, then move it to what came back.
+    const held = document.activeElement === b;
+    if (held) b.closest(".try-r").focus({ preventScroll: true });
     b.disabled = true; err.textContent = "";
     await ask(new URLSearchParams(b.dataset.real), true, b);
+    if (held) (!err.textContent ? out.children[0] : b.disabled ? err : b).focus({ preventScroll: true });
   });
 })();
 </script>
@@ -982,10 +1015,10 @@ cd leash-orbit-mou
 </script>
 <script>
 const STATIC = document.documentElement.dataset.mode === "static";
-const M = window.Motion || null;
 const REDUCE = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SPRING = { type: "spring", stiffness: 520, damping: 28 };
-const go = (el, kf, opt) => (M && !REDUCE && el ? M.animate(el, kf, opt) : null);
+// Read each time: motion.js loads on its own and may arrive late or never.
+const go = (el, kf, opt) => (window.Motion && !REDUCE && el ? window.Motion.animate(el, kf, opt) : null);
 
 const X = "https://stellar.expert/explorer/testnet";
 const $ = (id) => document.getElementById(id);
@@ -1071,11 +1104,13 @@ async function refresh() {
   let s;
   try {
     const r = await fetch("/api/state?p=" + prov);
-    if (!r.ok) throw new Error(`server answered ${r.status}`);
-    s = await r.json();
-  } catch (e) {
-    setStatus($("close-status"), `${icon("alert")}<span>Could not read the chain (${e.message}). Check that the demo server is running.</span> <button class="btn" type="button" onclick="refresh()">Retry</button>`, true);
-
+    s = await r.json().catch(() => ({}));
+    if (!r.ok) s = { error: s.error || `the demo server answered ${r.status}` };
+  } catch { s = { error: "" }; }
+  if (s.error !== undefined) {
+    setStatus($("close-status"), `${icon("alert")}<span></span> <button class="btn" type="button" onclick="refresh()">Retry</button>`, true);
+    // The server's own reason when it gave one. Only a request that failed says the server may be down.
+    $("close-status").querySelector("span").textContent = s.error ? `Could not read the chain: ${s.error}` : "Could not reach the demo server. Check that it is running.";
     return;
   }
   renderProviders(s.providers);

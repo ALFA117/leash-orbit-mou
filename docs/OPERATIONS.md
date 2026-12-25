@@ -50,7 +50,7 @@ More commands are in [AGENTS.md](../AGENTS.md). What changed and when is in [CHA
 const ai = new OpenAI({ baseURL: "http://127.0.0.1:8788/v1", apiKey: "not-needed" });
 ```
 
-Try it with three terminals: `pnpm demo`, `pnpm gateway`, `pnpm example`. The last one is [a small app](../examples/openai-app.ts) written with the official SDK.
+After the first `./scripts/run.sh`, which makes the keys, try it with three terminals: `pnpm demo`, `pnpm gateway`, `pnpm example`. The last one is [a small app](../examples/openai-app.ts) written with the official SDK.
 
 - **Streaming and full conversations work.** Each answer also says what it cost, in a `leash` field.
 - **The channel refills itself.** When too little is left for the next answer, Pepe tops the channel up, and channel-guard counts that in the same daily budget.
@@ -66,7 +66,7 @@ On testnet (2026-12-16), three requests, two of them from the example app: Pepe 
 
 **Fair close.** Each provider watches the channels it holds vouchers for. When Pepe starts a close, the provider cashes the last voucher during the 12-ledger window. The same call sends Pepe the rest, so nobody waits and nobody loses money.
 
-**Owner controls.** On the demo page, "Who holds the leash?" changes the daily limit with the owner's key (`set_daily_limit`), or one provider's share of it (`set_provider_limit`, 0 removes the cap). The provider picker shows each cap as "spent/limit today". "Try as Pepe" sends the same call signed with the agent key, and it is refused. An open over a provider's cap fails with `#4112 ProviderBudgetExceeded`, even when the daily budget still has room.
+**Owner controls.** On the demo page, "You hold the leash" changes the daily limit with the owner's key (`set_daily_limit`), or one provider's share of it (`set_provider_limit`, 0 removes the cap). The provider picker shows each cap as "spent/limit today". "Try as Pepe" sends the same call signed with the agent key, and it is refused. An open over a provider's cap fails with `#4112 ProviderBudgetExceeded`, even when the daily budget still has room.
 
 ### Owner controls from the terminal
 
@@ -119,7 +119,7 @@ After the attacks comes one **control, not an attack**: Pepe pays the approved m
 
 ## Two-minute phone check
 
-Start the demo with `HOST=0.0.0.0 pnpm demo` on a network you trust, because it signs with the testnet keys. Then open `http://<your-mac-ip>:8787` on the phone.
+After the first `./scripts/run.sh`, start the demo with `HOST=0.0.0.0 pnpm demo` on a network you trust, because it signs with the testnet keys. Then open `http://<your-mac-ip>:8787` on the phone.
 1. There is no sideways scroll.
 2. *Ask and pay* fills the screen width and the answer appears highlighted as it is paid.
 3. *Run all 11 attacks* marks all eleven as *Blocked*, and the control payment under them as *Allowed*. This needs a deployment with a merchant, which `./scripts/run.sh` approves by default; with `MERCHANTS=none`, attack 7 and the control say *needs an approved merchant (deploy with MERCHANTS)*.

@@ -51,7 +51,7 @@ test("the prerequisites match the README: no Rust unless you build from source",
 });
 
 test("every try box hint a control points to exists", () => {
-  const ids = [...page.matchAll(/aria-describedby="(h-[a-z]+)"/g)].map((m) => m[1]!);
+  const ids = [...page.matchAll(/aria-describedby="(h-[a-z]+)[ "]/g)].map((m) => m[1]!);
   assert.deepEqual(ids.sort(), ["h-act", "h-key", "h-wait"]);
   for (const id of ids) assert.match(page, new RegExp(`<p class="hint" id="${id}">[^<]{20,}</p>`), `#${id} is a hint with text`);
   assert.match(page, /#try-count a \{ display: inline-block; padding: 11px 0; margin: -11px 0; \}/, "the live count's inline link has a 44 px tap area");
