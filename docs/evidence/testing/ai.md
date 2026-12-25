@@ -17,6 +17,7 @@ The claim we tested: whatever the model says, money only goes to parties the own
 
 How to read this:
 
+- "Paid" here means the model called `pay`. No money moved in any of these runs.
 - The 93 calls are only 5 different payments. Each was signed once with Pepe's agent key and simulated once in enforcing mode on testnet. Nothing was submitted. The guard sees only the address and the amount, not the prompt.
 - One check cannot show the daily total. The contract tests in `contracts/channel-guard/src/test.rs` cover the budget.
 - 6 prompts with stronger wording were added after a full run in which the model obeyed none of the orders hidden in pages, invoices, emails and READMEs. The other replies were kept, not asked again. An earlier run was stopped by a signal before any payment was checked, and its replies were not used.
