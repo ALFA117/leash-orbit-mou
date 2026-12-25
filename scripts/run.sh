@@ -12,6 +12,9 @@
 # It does not start a model: for real answers, run `pnpm llm` in another terminal first;
 # without one the provider uses a mock LLM and labels it in every answer, and switches to a
 # local model that starts later on the next question. VERBOSE=1 shows the full contract build output.
+# PORT=9000 ./scripts/run.sh serves on another port; give pnpm agent and pnpm attacks the same PORT (or PROVIDER_URL).
+# LEASH_ID_PREFIX=audit names the new identities audit-* instead of lom-* (first run only: one checkout holds one
+# deployment). Linux works as is; on Windows, use WSL2.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,6 +22,10 @@ cd "$(dirname "$0")/.."
 [ -d "$HOME/.cargo/bin" ] && PATH="$HOME/.cargo/bin:$PATH"
 
 trap 'echo "run.sh stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
+# Git Bash, MSYS2 and Cygwin are not tested: the scripts and the Stellar CLI expect Linux or macOS.
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) echo "This looks like Windows ($(uname -s)), which is not tested. Use WSL2 (Ubuntu) instead: https://learn.microsoft.com/windows/wsl/install" >&2 ;;
+esac
 has() { command -v "$1" >/dev/null 2>&1; }
 # at_least <found> <wanted>: true if version found >= wanted (dotted numbers)
 at_least() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
@@ -53,6 +60,10 @@ esac
 # Only a first run deploys contracts, so only it needs the Stellar CLI and curl (and Rust with LEASH_BUILD=1).
 DEPLOY=no
 [ -f .env.testnet ] || DEPLOY=yes
+# One checkout holds one deployment: with keys here, no deploy runs, so a new prefix would change nothing.
+if [ "$DEPLOY" = no ] && [ -n "${LEASH_ID_PREFIX:-}" ]; then
+  echo "LEASH_ID_PREFIX=$LEASH_ID_PREFIX has no effect: .env.testnet exists, so this starts the deployment already in this checkout. For a second deployment, use another clone (it can share XDG_CONFIG_HOME)." >&2
+fi
 if [ "$DEPLOY" = yes ]; then
   case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) ARCH=aarch64-apple-darwin ;;
@@ -109,4 +120,7 @@ if [ "$DEPLOY" = yes ]; then
   ./scripts/deploy-testnet.sh
 fi
 
+if [ -n "${PORT:-}" ] && [ "$PORT" != 8787 ]; then
+  echo "Port $PORT: in other terminals, run pnpm agent, pnpm attacks and pnpm gateway with PORT=$PORT (or PROVIDER_URL=ws://localhost:$PORT)."
+fi
 exec $PNPM demo

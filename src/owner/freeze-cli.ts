@@ -3,6 +3,7 @@
  * `pnpm run owner freeze|unfreeze`). `--dry-run` signs and simulates, and sends nothing. Without it,
  * the fee payer must exist: if not, it says how to fund it before any chain call.
  */
+import { verboseStack } from "../lib/cli.ts";
 import { explain } from "../lib/explain.ts";
 import { feePayerProblem, loadOwner, type OwnerActors, setFrozen } from "./owner.ts";
 
@@ -25,5 +26,6 @@ try {
 } catch (e) {
   const { by, detail } = explain(e, o?.dep.channelGuard ?? "");
   console.error(`${name}: ${by}: ${detail}`);
+  verboseStack(e);
   process.exit(1);
 }

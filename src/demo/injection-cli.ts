@@ -15,6 +15,7 @@
  */
 import { Keypair } from "@stellar/stellar-sdk";
 import { loadDeployment, loadSecrets, need } from "../lib/config.ts";
+import { describeError, verboseStack } from "../lib/cli.ts";
 import { chatWithTools, findModelServer } from "../lib/llm.ts";
 import { Soroban } from "../lib/soroban.ts";
 import { type Guard, modelLocation, PLAIN_SYSTEM_PROMPT, type RunResult, render, runScenario, SYSTEM_PROMPT, scenarios, summarize } from "./injection.ts";
@@ -86,7 +87,14 @@ main().then(
   (code) => process.exit(code),
   (e: unknown) => {
     // Bad flags, a model server error or timeout: the leash was not tested, so this is no exit 1.
-    console.error(`injection: ${e instanceof Error ? e.message : String(e)}`);
+    let guard = "";
+    try {
+      guard = loadDeployment().channelGuard;
+    } catch {
+      // No deployment file: codes stay numbers.
+    }
+    console.error(`injection: ${describeError(e, guard)}`);
+    verboseStack(e);
     console.error("The demo did not run to the end; it proves nothing about the leash (exit 2).");
     process.exit(2);
   },
