@@ -18,6 +18,7 @@ We attacked our own project on seven fronts and fixed what broke. The summary, w
 - **`pnpm rescue`, for a stolen agent key.** With the owner's key only: freezes Pepe, removes the agent's rule, and closes and refunds every channel, the thief's too. Run twice on testnet against a thief ([rescue.md](docs/evidence/testing/rescue.md)).
 - **A second review of the merged fixes** found seven more problems in the payment code and seven on the demo page and the scripts, all fixed. The worst: a big close that started while small ones were being cashed was seen too late, and the demo page said *Blocked* when the RPC did not answer ([protocol.md](docs/evidence/testing/protocol.md)).
 - **The 20 journeys again, with the merged fixes,** on another fresh deployment ([live.md](docs/evidence/testing/live.md#with-the-merged-fixes)). They found that `pnpm reclaim` stopped when the public RPC was busy or down for a moment, and ended with an error if one provider had closed first. Both fixed: every read from the RPC is asked again up to three times.
+- **One more RPC refusal is asked again.** While recording a reclaim, the public RPC answered *the node holds its most response bytes already; retry later* and the wait stopped with that error (no money was lost; a second click finished it). Reads that get it are now repeated, like the other busy answers. The landing names both known v6 gaps, as SECURITY.md does.
 - **Tests:** 149 contract tests, 121 ours (channel-guard 112, pepe-account 9), and 572 TypeScript tests.
 
 ### 2026-12-25 (final review fixes)

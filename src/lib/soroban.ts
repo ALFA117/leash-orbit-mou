@@ -96,7 +96,7 @@ function inTurn<T>(account: string, job: () => Promise<T>): Promise<T> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** What an RPC says when it had no room to simulate. It is not an answer about the call. */
-const RPC_BUSY = /queue (is )?full/i;
+const RPC_BUSY = /queue (is )?full|retry later/i;
 /** The requests that only read. Asking them twice changes nothing, so they may be asked again. */
 const READS = new Set<PropertyKey>(["getAccount", "getContractData", "getEvents", "getLatestLedger", "getLedgerEntries", "simulateTransaction"]);
 
@@ -108,8 +108,8 @@ function rpcBusy(e: unknown): boolean {
 }
 
 /**
- * The same RPC, but a read that it refuses because it is full or down for a moment (HTTP 503, or
- * "preflight queue full; retry later") is asked again, up to `retries` times: after `waitMs`, then twice
+ * The same RPC, but a read that it refuses because it is full or down for a moment (HTTP 503,
+ * "preflight queue full; retry later", or "the node holds its most response bytes already; retry later") is asked again, up to `retries` times: after `waitMs`, then twice
  * that, and so on. A refusal by a contract, a missing entry and a time-out are answers, and pass as they are.
  */
 function patient(server: rpc.Server, retries: number, waitMs: number): rpc.Server {
