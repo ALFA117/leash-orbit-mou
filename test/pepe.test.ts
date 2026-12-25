@@ -1,5 +1,5 @@
 /** Pepe against a dishonest provider, on a local WebSocket (no network needed). */
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { Networks, StrKey } from "@stellar/stellar-sdk";
 import { WebSocketServer } from "ws";
@@ -18,8 +18,18 @@ const fakeActors = { sb: { passphrase: Networks.TESTNET }, dep: { provider: "GTE
 /** Pepe whose voucher key is `s`. */
 const pepeWith = (s: CommitmentSigner, maxPrice?: bigint) => new Pepe({ ...fakeActors, commitment: s } as Actors, maxPrice);
 
+const servers: WebSocketServer[] = [];
+// A failed test does not reach its own close(): without this, its server would keep the run from ending.
+after(() => {
+  for (const wss of servers) {
+    for (const c of wss.clients) c.terminate();
+    wss.close();
+  }
+});
+
 function provider(script: (send: (m: ProviderMsg) => void, got: AgentMsg[]) => void) {
   const wss = new WebSocketServer({ port: 0 });
+  servers.push(wss);
   const got: AgentMsg[] = [];
   wss.on("connection", (ws) => {
     ws.on("message", (raw) => {
