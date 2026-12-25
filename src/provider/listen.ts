@@ -66,8 +66,9 @@ export function createProviderServer(provider: Provider, o: ProviderServerOption
   const http = createServer(async (req, res) => {
     const port = (http.address() as AddressInfo).port;
     if (!isLocal(req.socket.remoteAddress) || !sameSite(req.headers, port, o.bindHost)) return void res.writeHead(403).end();
-    const url = new URL(req.url ?? "/", "http://x");
     try {
+      // Inside the try: an address such as "//" is not a URL, and an error here would end the process.
+      const url = new URL(req.url ?? "/", "http://x");
       if (req.method === "GET" && url.pathname === "/channels") {
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(provider.channels()));
       } else if (req.method === "POST" && url.pathname === "/close") {

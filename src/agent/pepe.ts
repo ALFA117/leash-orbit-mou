@@ -615,7 +615,8 @@ export class Pepe {
               this.book.raiseSigned(c.channel, amount, vouchers === 0 ? carried : 0n);
             } catch (e) {
               // A local storage failure (lock held, disk full), not the provider's fault. Nothing unsaved is sent.
-              return stop(`could not save the voucher locally: ${(e as Error).message}`);
+              // The code only: the gateway passes this on to its apps, and the full text holds a local path.
+              return stop(`could not save the voucher locally: ${(e as NodeJS.ErrnoException).code ?? (/^another process/.test((e as Error).message) ? "another process holds Pepe's channel book" : "Pepe's channel book is damaged")}`);
             }
             signed = amount;
             send(ws, { type: "voucher", amount: v.amount.toString(), sig: v.sig });
