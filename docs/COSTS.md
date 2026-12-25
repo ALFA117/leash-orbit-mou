@@ -92,7 +92,7 @@ Ranges per step, over all 41 recorded transactions (v1 to v6):
 
 ### v6 fees, 25 December runs
 
-The headline figure (375,469 stroops) is one open and one close. The runs of 2026-12-25 in [evidence/testing/live.md](evidence/testing/live.md) repeat each step on two fresh v6 deployments. We read the 124 transactions linked there from Horizon (`fee_charged`) and grouped them by the contract function each one called. The table has the 67 channel steps; the other 57 are the deploys, the owner's calls, transfers and setup, and the 2 repeat closes noted below:
+The headline figure (375,469 stroops) is one open and one close. The runs of 2026-12-25 in [evidence/testing/live.md](evidence/testing/live.md) repeat each step on two fresh v6 deployments. We read the 124 transactions of those two deployments linked there from Horizon (`fee_charged`) and grouped them by the contract function each one called. The table has the 67 channel steps; the other 57 are the deploys, the owner's calls, transfers and setup, and the 2 repeat closes noted below:
 
 | Step | Count | Min (stroops) | Median (stroops) | Max (stroops) |
 |---|---:|---:|---:|---:|
