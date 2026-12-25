@@ -290,6 +290,16 @@ test("src/agent/cli.ts: a bad MAX_TOKENS or DEPOSIT_USDC exits 1 with one named 
   }
 });
 
+test("src/gateway/cli.ts: a bad DEPOSIT_USDC exits 1 with one named line, not a stack", async () => {
+  const r = await runEntry("src/gateway/cli.ts", { DEPOSIT_USDC: "abc", GATEWAY_PORT: "0" });
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.stdout, "");
+  assert.deepEqual(r.stderr.split("\n").filter(Boolean), [
+    'gateway: DEPOSIT_USDC "abc" must be an amount of USDC above zero, with at most 7 decimals (0.5)',
+    "(VERBOSE=1 shows the full error)",
+  ]);
+});
+
 test("src/agent/cli.ts: PORT alone moves the default PROVIDER_URL", async () => {
   const port = await closedPort();
   const r = await runEntry("src/agent/cli.ts", { PORT: String(port) });
