@@ -307,8 +307,8 @@ test("the hero's main button and a nav link shown on phones go to the try box", 
   const nav = page.match(/<a class="([^"]*)" data-static href="#try">/);
   assert.ok(nav, "nav links to #try");
   assert.doesNotMatch(nav[1] ?? "", /\bsec\b/, "the try link is not hidden on phones");
-  // The nav links do not fit on a phone next to the brand and the switch. They hide, and the sections menu holds every one of them.
-  assert.match(page, /@media \(max-width: 480px\) \{ \.nav > a \{ display: none; \} \}/);
+  // The nav links do not fit on a phone next to the brand and the switch. They hide, and the sections menu holds every one of them. Without micro.js there is no menu, and "Try it" stays.
+  assert.match(page, /@media \(max-width: 560px\) \{ \.menu-on \.nav > a \{ display: none; \}/);
   const menu = page.match(/<div class="omenu-panel"[\s\S]*?<\/div>/)?.[0] ?? "";
   const links = [...page.matchAll(/<a class="[^"]*" data-static href="([^"]+)"/g)].map((m) => m[1]!);
   assert.ok(links.length >= 5, "the nav has its links");

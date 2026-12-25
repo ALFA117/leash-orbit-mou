@@ -9,7 +9,7 @@
   const root = document.documentElement, planet = document.querySelector(".hero h1");
   const hero = root.dataset.mode === "static" && planet ? document.querySelector(".hero") : null;
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  const TAU = Math.PI * 2, TURN = -0.1; // the ring leans to the right, like the one in the logo
+  const TAU = Math.PI * 2, TURN = -0.055; // the ring leans to the right, like the one in the logo
   let W = 0, H = 0, dpr = 1, narrow = false, ink = "", brand = "", bg = "", dark = false;
   let raf = 0, last = 0, t = 0, scroll = 0, end = 1, box = null;
   const eye = { x: 0, y: 0, tx: 0, ty: 0 }; // where the pointer looks from, -1 to 1
@@ -30,17 +30,23 @@
   }
 
   // Mixed with the page colour instead of transparent: the pieces of a ring overlap, and transparent ones would show as beads.
-  const mix = (hex, part) => `rgb(${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * part + parseInt(bg.slice(i, i + 2), 16) * (1 - part))).join()})`;
+  const mixed = new Map(); // emptied when the theme changes
+  const blend = (hex, part) => `rgb(${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * part + parseInt(bg.slice(i, i + 2), 16) * (1 - part))).join()})`;
+  function mix(hex, part) {
+    const step = Math.round(part * 40) / 40, key = hex + step;
+    let color = mixed.get(key); if (!color) mixed.set(key, color = blend(hex, step));
+    return color;
+  }
 
   function ring(c, radius, tip, turn, color, alpha, width) {
-    const n = 96;
+    const n = 96, run = 4; // four pieces share one shade and one stroke
     let a = project(c, radius, 0, tip, turn);
     ctx.lineCap = "round"; ctx.globalAlpha = 1;
-    for (let i = 1; i <= n; i++) {
-      const b = project(c, radius, (i / n) * TAU, tip, turn), near = (a.z + b.z) / 4 + 0.5; // 0 far, 1 near
-      ctx.strokeStyle = mix(color, alpha * (0.28 + 0.72 * near)); ctx.lineWidth = width * (0.55 + 0.65 * near);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-      a = b;
+    for (let i = 0; i < n; i += run) {
+      let near = 0;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y);
+      for (let j = 1; j <= run; j++) { a = project(c, radius, ((i + j) / n) * TAU, tip, turn); near += (a.z / 2 + 0.5) / run; ctx.lineTo(a.x, a.y); } // near: 0 far, 1 close
+      ctx.strokeStyle = mix(color, alpha * (0.28 + 0.72 * near)); ctx.lineWidth = width * (0.55 + 0.65 * near); ctx.stroke();
     }
   }
 
@@ -54,17 +60,17 @@
 
   // The hero: stars at two depths, two thin rings, the leash and the moon.
   function drawHero() {
-    const shift = reduce.matches ? 1 : 0.82; // the rings leave slower than the page, so they sit behind it
-    const c = { x: box.x - eye.x * 10, y: box.y - scroll * shift - eye.y * 6, r: box.r };
-    const count = narrow ? 22 : STARS.length, top = -scroll, height = box.bottom;
+    const c = { x: box.x - eye.x * 10, y: box.y - eye.y * 6, r: box.r };
+    const count = narrow ? 22 : STARS.length, height = box.bottom;
     for (let i = 0; i < count; i++) {
       const s = STARS[i], depth = s.far ? 0.25 : 1, x = s.x * W - eye.x * depth * 16, y0 = s.y * height;
-      if (y0 < 84 || y0 > box.text) continue; // never behind the header, the paragraph or the buttons
-      dot(x, top + y0 + (reduce.matches ? 0 : scroll * (s.far ? 0.35 : 0.12)) - eye.y * depth * 10, s.r * (s.far ? 0.9 : 1.4), ink, s.far ? 0.2 : 0.34);
+      const y = y0 + (reduce.matches ? 0 : scroll * (s.far ? 0.35 : 0.12)) - eye.y * depth * 10; // the far ones leave slower
+      if (y < 84 || y > box.text) continue; // never behind the header, the paragraph or the buttons
+      dot(x, y, s.r * (s.far ? 0.9 : 1.4), ink, s.far ? 0.2 : 0.34);
     }
     const tip = box.tip + eye.y * 0.012, turn = TURN + eye.x * 0.008, slow = t * 0.12;
-    ring(c, c.r * 1.05, tip * 0.8 + Math.sin(slow) * 0.03, turn - 0.05, ink, 0.2, 1);
-    ring(c, c.r * 1.1, tip * 0.62 + Math.cos(slow * 1.3) * 0.03, turn + 0.05, ink, 0.16, 1);
+    ring(c, c.r * 1.05, tip * 0.8 + Math.sin(slow) * 0.02, turn - 0.035, ink, 0.2, 1);
+    ring(c, c.r * 1.1, tip * 0.62 + Math.cos(slow * 1.3) * 0.02, turn + 0.035, ink, 0.16, 1);
     ring(c, c.r, tip, turn, brand, 1, narrow ? 2.4 : 3.4);
 
     const angle = t * 0.22 + 0.9, step = 0.075, first = Math.floor(angle / step);
@@ -78,28 +84,33 @@
     moon(m, (narrow ? 5 : 9) * (0.82 + 0.18 * m.z), m.k);
   }
 
-  // The rest of the page stays quiet: one arc in the right margin, and the moon travels it as the reader goes down.
+  // The rest of the page stays quiet: one arc in the right margin (only where the margin has room for it), and the moon travels it as the reader goes down.
   function drawMargin(alpha) {
-    const poke = narrow ? 11 : Math.min(120, Math.max(26, (W - 1136) / 2 - 24)), r = H * 0.85, cx = W + r - poke, cy = H / 2;
-    const open = Math.asin(Math.min(1, (H / 2 + 40) / r)), at = Math.PI + open - 2 * open * Math.min(1, scroll / end);
+    const poke = Math.min(120, (W - 1136) / 2 - 24), r = H * 0.85, cx = W + r - poke, cy = H / 2;
+    const open = Math.asin(Math.min(1, (H / 2 + 40) / r)), seen = Math.min(open, Math.asin(Math.min(1, (H / 2 - 24) / r)), Math.acos(1 - (poke - 12) / r)); // the moon travels only where it can be seen
+    const at = Math.PI + seen - 2 * seen * Math.min(1, scroll / end);
     ctx.lineCap = "round"; ctx.strokeStyle = ink; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.18 * alpha; ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI - open, Math.PI + open); ctx.stroke();
-    ctx.strokeStyle = brand; ctx.lineWidth = narrow ? 2 : 2.6; ctx.globalAlpha = alpha; ctx.beginPath(); ctx.arc(cx, cy, r, at, Math.PI + open); ctx.stroke();
+    ctx.strokeStyle = brand; ctx.lineWidth = 2.6; ctx.globalAlpha = alpha; ctx.beginPath(); ctx.arc(cx, cy, r, at, Math.PI + open); ctx.stroke();
     ctx.globalAlpha = 1;
-    if (alpha > 0.5) moon({ x: cx + Math.cos(at) * r, y: cy + Math.sin(at) * r }, narrow ? 3.6 : 6, 1);
+    if (alpha > 0.5) moon({ x: cx + Math.cos(at) * r, y: cy + Math.sin(at) * r }, 6, 1);
   }
 
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    if (box && box.bottom - scroll > 0) drawHero();
-    const past = box ? (scroll - box.bottom * 0.7) / 240 : 1; // fades in once the hero is leaving
-    if (past > 0 && end > 1) drawMargin(Math.min(1, past));
+    // Over the hero the canvas belongs to the page and scrolls with it, so the leash cannot shake against the headline.
+    // Once the leash is gone it stays fixed to the window, for the margin.
+    const stage = onStage(), place = stage ? "absolute" : "fixed";
+    if (canvas.style.position !== place) canvas.style.position = place;
+    if (stage) drawHero();
+    else if (end > 1 && W >= 1240) drawMargin(box ? Math.min(1, (scroll - box.text) / 240) : 1);
     ctx.globalAlpha = 1;
   }
 
-  const onStage = () => !!hero && !!box && box.bottom - scroll > 0;
+  const onStage = () => !!hero && !!box && scroll < box.text;
   // The loop runs only while the hero is on screen. Further down, the stars move with the scroll and nothing else does.
   function tick(now) {
     raf = 0;
+    if (narrow && last && now - last < 30) { raf = requestAnimationFrame(tick); return; } // 30 frames a second are enough on a phone, and cost half
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016); last = now; t += dt;
     if (t > pull.next) { strain(); pull.next = t + 9; }
     pull.to = t < pull.until ? (narrow ? 12 : 30) : 0;
@@ -107,7 +118,7 @@
     eye.x += (eye.tx - eye.x) * Math.min(1, dt * 4); eye.y += (eye.ty - eye.y) * Math.min(1, dt * 4);
     draw(); wake();
   }
-  const moving = () => !reduce.matches && !document.hidden && (onStage() || Math.abs(eye.tx - eye.x) + Math.abs(eye.ty - eye.y) > 0.01);
+  const moving = () => !reduce.matches && !document.hidden && onStage();
   function wake() { if (!raf && moving()) raf = requestAnimationFrame(tick); else if (!raf) last = 0; }
   function strain() { pull.until = t + 0.55; }
 
@@ -118,7 +129,7 @@
     const words = Math.max(...[...planet.children].map((l) => l.firstElementChild ? l.firstElementChild.offsetWidth : 0), p.height * 3.4) / 2;
     box = { x: p.left + p.width / 2, y: p.top + scroll + p.height / 2, r: Math.min(W * (narrow ? 0.46 : 0.4), 540), bottom: h.bottom + scroll, text: text.top + scroll - 16, tip: 0.1 };
     // Tip the ring until its near side passes under the headline instead of across it.
-    const c = { x: 0, y: 0, r: box.r }, clear = p.height / 2 + (narrow ? 5 : 10);
+    const c = { x: 0, y: 0, r: box.r }, mark = planet.querySelector(".hl").getBoundingClientRect(), clear = Math.max(p.bottom, mark.bottom) - p.top - p.height / 2 + (narrow ? 10 : 16); // the moon passes there too, with its rim
     for (; box.tip < 0.6; box.tip += 0.004) {
       let ok = true;
       for (let a = 0.2; a < 2.9 && ok; a += 0.04) { const q = project(c, c.r, a, box.tip, TURN); if (Math.abs(q.x) < words && q.y < clear) ok = false; }
@@ -134,7 +145,7 @@
   }
   function paint() {
     const s = getComputedStyle(root); dark = root.dataset.theme === "dark";
-    ink = s.getPropertyValue("--ink").trim(); brand = s.getPropertyValue("--brand").trim(); bg = s.getPropertyValue("--bg").trim(); draw();
+    ink = s.getPropertyValue("--ink").trim(); brand = s.getPropertyValue("--brand").trim(); bg = s.getPropertyValue("--bg").trim(); mixed.clear(); draw();
   }
 
   addEventListener("resize", resize);

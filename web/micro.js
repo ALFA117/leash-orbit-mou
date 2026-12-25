@@ -110,16 +110,17 @@
   // It follows aria-pressed, whoever changes it: a tap, a one-tap case, or a pasted address that clears the choice.
   function slidingPill(root) {
     const LEAD = { k: 900, c: 66 }, TRAIL = { k: 260, c: 32 }, DELAY = 0.08;
-    const opts = [...root.querySelectorAll("button")], pill = document.createElement("span"), shade = document.createElement("span");
-    shade.className = "seg-shade"; pill.className = "seg-pill"; shade.setAttribute("aria-hidden", "true"); shade.append(pill); root.prepend(shade); root.classList.add("seg-on"); for (const b of opts) b.dataset.label = b.textContent.trim();
+    const opts = [...root.querySelectorAll("button")], pill = document.createElement("span"), edge = document.createElement("span"), shade = document.createElement("span");
+    shade.className = "seg-shade"; pill.className = "seg-pill"; edge.className = "seg-pill seg-edge"; shade.setAttribute("aria-hidden", "true"); shade.append(edge, pill); // the outline is the same pill, 1.5 px larger root.prepend(shade); root.classList.add("seg-on"); for (const b of opts) b.dataset.label = b.textContent.trim();
     const A = { x: 0, v: 0, to: 0, p: LEAD, wait: 0 }, B = { x: 0, v: 0, to: 0, p: LEAD, wait: 0 };
     let at = -1, tall = false, size = 0, raf = 0, last = 0, shape = "";
     const edges = (i) => { const b = opts[i], pad = tall ? shade.offsetTop : shade.offsetLeft, s = (tall ? b.offsetTop : b.offsetLeft) - pad; return [s, s + (tall ? b.offsetHeight : b.offsetWidth)]; };
-    const render = () => { const a = A.x.toFixed(2), b = Math.max(0, size - B.x).toFixed(2); pill.style.clipPath = tall ? `inset(${a}px 0 ${b}px 0 round var(--r-in))` : `inset(0 ${b}px 0 ${a}px round var(--r-in))`; };
+    const cut = (el, p, round) => { const a = (A.x + p).toFixed(2), b = Math.max(0, size - B.x + p).toFixed(2); el.style.clipPath = tall ? `inset(${a}px ${p}px ${b}px ${p}px round ${round})` : `inset(${p}px ${b}px ${p}px ${a}px round ${round})`; };
+    const render = () => { cut(edge, 0, "var(--r-in)"); cut(pill, 1.5, "calc(var(--r-in) - 1.5px)"); };
     const chosen = () => opts.findIndex((b) => b.getAttribute("aria-pressed") === "true");
     const snap = () => {
       cancelAnimationFrame(raf); raf = 0; tall = opts.length > 1 && opts[0].offsetTop !== opts[1].offsetTop; size = tall ? shade.offsetHeight : shade.offsetWidth;
-      at = chosen(); pill.style.opacity = at < 0 ? 0 : 1; if (at < 0 || !size) return;
+      at = chosen(); shade.style.opacity = at < 0 ? 0 : 1; if (at < 0 || !size) return;
       [A.x, B.x] = edges(at); A.to = A.x; B.to = B.x; A.v = B.v = A.wait = B.wait = 0; render();
     };
     const step = (now) => {
@@ -148,6 +149,7 @@
   /* ---------- 4. An answer on its way: its outline, then one pass of light that uncovers it ---------- */
   const SKEW = 14;
   function wait(out) {
+    for (const old of out.querySelectorAll(".try-r")) old.style.minHeight = ""; // they held the height of their outline
     const box = document.createElement("div"), began = performance.now();
     box.className = "try-wait"; box.setAttribute("aria-hidden", "true"); // the button and the status line already say "Asking testnet…"
     box.innerHTML = '<div class="sk-cover"><i class="sk-b" style="width:87px;height:32px"></i><div><i class="sk-b" style="width:82%"></i><i class="sk-b" style="width:46%"></i><i class="sk-b" style="width:64%"></i><i class="sk-b" style="width:34%"></i></div><span class="sk-shine"></span></div>';
@@ -196,9 +198,9 @@
       raf = requestAnimationFrame(tick);
     };
     const run = (m) => { mode = m; t0 = performance.now(); s0 = s; o0 = o; if (m === "close") v = 0; if (!raf) { last = t0; raf = requestAnimationFrame(tick); } };
-    const focus = (i) => items[(i + items.length) % items.length].focus({ preventScroll: true });
+    const focus = (i) => items[(i + items.length) % items.length].focus(); // may scroll the panel on a short screen
     const outside = (e) => { if (!root.contains(e.target)) close(false); };
-    const away = () => close(false);
+    const away = () => close(panel.contains(document.activeElement)); // a turned phone must not lose the focus
     function show(i) {
       if (open) return; open = true; const fresh = panel.hidden; panel.hidden = false; btn.setAttribute("aria-expanded", "true");
       if (fresh) { s = calm.matches ? 1 : FROM; v = o = 0; apply(); }
@@ -221,7 +223,7 @@
       else if (k === "Home") { e.preventDefault(); focus(0); } else if (k === "End") { e.preventDefault(); focus(-1); }
       else if (k === "Escape") { e.preventDefault(); close(true); } else if (k === "Tab") close(false);
       else if (k === " " && i >= 0) { e.preventDefault(); items[i].click(); }
-      else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { const n = [...items.slice(i + 1), ...items.slice(0, i + 1)].find((el) => el.textContent.trim().toLowerCase().startsWith(k.toLowerCase())); n?.focus({ preventScroll: true }); }
+      else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { const n = [...items.slice(i + 1), ...items.slice(0, i + 1)].find((el) => el.textContent.trim().toLowerCase().startsWith(k.toLowerCase())); n?.focus(); }
     });
     panel.addEventListener("click", (e) => {
       const a = e.target.closest("a"); if (!a) return;
@@ -232,7 +234,7 @@
   }
 
   /* ---------- 6. "Run all attacks": the button becomes the progress of the run, then a button again ---------- */
-  // The page sends "run-start", "run-step" (0 to 1) and "run-end" on the button. The numbers are real: one step per attack answered.
+  // The page sends "run-start", "run-step" (0 to 1) and "run-end" on the button. One step per attack tried; the page's own text says how each one ended.
   function progressButton(btn) {
     const wrap = document.createElement("span"), part = (c) => { const n = document.createElement("span"); n.className = c; n.setAttribute("aria-hidden", "true"); return n; };
     const shape = part("pb-shape"), track = part("pb-track"), fill = part("pb-fill"), bar = document.createElement("span"), pct = part("pb-pct");
@@ -277,16 +279,20 @@
 
   /* ---------- 7. The arrows of "one answer, start to end" are drawn as the reader reaches them, once ---------- */
   function drawLanes(list) {
-    const seen = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { e.target.classList.add("draw"); seen.unobserve(e.target); } }, { rootMargin: "0px 0px -12% 0px" });
-    for (const li of list) if (li.getBoundingClientRect().top > innerHeight) seen.observe(li);
+    const seen = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { e.target.classList.replace("hold", "draw"); seen.unobserve(e.target); } }, { rootMargin: "0px 0px -12% 0px" });
+    for (const li of list) if (li.getBoundingClientRect().top > innerHeight) { li.classList.add("hold"); seen.observe(li); } // held at zero while still below the screen, so no arrow is seen to vanish
   }
 
-  const theme = document.getElementById("theme"), stat = document.documentElement.dataset.mode === "static";
-  if (theme && globalThis.setTheme) { elasticSwitch(theme, (dark) => globalThis.setTheme(dark)); theme.dataset.elastic = ""; }
-  document.querySelectorAll(".mag").forEach(magnetic);
-  document.querySelectorAll(".seg").forEach(slidingPill);
-  drawLanes(document.querySelectorAll(".lanes > li"));
-  document.querySelectorAll(".omenu").forEach(originMenu);
-  if (!stat && document.getElementById("run-all")) progressButton(document.getElementById("run-all"));
-  globalThis.leashUi = { wait };
+  // The file may arrive before the page's own script has run. It waits for the page, never the other way round.
+  const start = () => {
+    const theme = document.getElementById("theme"), stat = document.documentElement.dataset.mode === "static";
+    if (theme && globalThis.setTheme) { elasticSwitch(theme, (dark) => globalThis.setTheme(dark)); theme.dataset.elastic = ""; }
+    document.querySelectorAll(".mag").forEach(magnetic);
+    document.querySelectorAll(".seg").forEach(slidingPill);
+    drawLanes(document.querySelectorAll(".lanes > li"));
+    document.querySelectorAll(".omenu").forEach(originMenu);
+    if (!stat && document.getElementById("run-all")) progressButton(document.getElementById("run-all"));
+    globalThis.leashUi = { wait };
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
