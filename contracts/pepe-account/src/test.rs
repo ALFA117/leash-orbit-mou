@@ -4,7 +4,7 @@
 extern crate std;
 
 use soroban_sdk::{
-    auth::Context,
+    auth::{Context, ContractContext},
     contract, contractimpl, map, symbol_short,
     testutils::Address as _,
     vec,
@@ -245,5 +245,78 @@ fn every_rule_with_the_guard_asks_it_to_confirm_settlement() {
     s.ping_as(&account, &agent2, rule2);
     assert_eq!(s.settled_calls(), 1);
     s.ping_as(&account, &owner, 0);
+    assert_eq!(s.settled_calls(), 1);
+}
+
+/// The owner and a second guarded agent sign one tree together, each under its own rule. The
+/// settlement check does not depend on which rule comes first or how often one repeats.
+#[test]
+fn a_guarded_rule_is_found_anywhere_in_a_mixed_tree() {
+    let s = setup();
+    let e = &s.e;
+    let owner = s.key(&[1; 32]);
+    let account = s.account(vec![e, owner.clone()], s.key(&[2; 32]));
+    let agent2 = s.key(&[3; 32]);
+    let rule2 = s.add_rule(&account, &agent2, &s.guard);
+    let sig = Bytes::from_array(e, &[9; 64]);
+    for (n, ids) in [
+        vec![e, 0, rule2],
+        vec![e, 0, 0, rule2],
+        vec![e, rule2, 0, 0],
+        vec![e, 0, rule2, 0, rule2],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ping = Context::Contract(ContractContext {
+            contract: Address::generate(e),
+            fn_name: symbol_short!("ping"),
+            args: vec![e],
+        });
+        let payload = AuthPayload {
+            signers: map![
+                e,
+                (owner.clone(), sig.clone()),
+                (agent2.clone(), sig.clone())
+            ],
+            context_rule_ids: ids.clone(),
+        };
+        let contexts = Vec::from_iter(e, ids.iter().map(|_| ping.clone()));
+        let r = e.try_invoke_contract_check_auth::<soroban_sdk::Error>(
+            &account,
+            &BytesN::from_array(e, &[0; 32]),
+            payload.into_val(e),
+            &contexts,
+        );
+        assert_eq!(r, Ok(()));
+        assert_eq!(s.settled_calls(), n as u32 + 1, "{ids:?}");
+    }
+}
+
+/// PINNED LIMIT (v6, deployed): `AgentIsOwner` compares keys of the same verifier only. One key
+/// given to the owner under one verifier contract and to the agent under another is accepted,
+/// although whoever holds it can sign as the owner. Use different keys for the owner and Pepe.
+#[test]
+fn one_key_under_two_verifiers_is_not_recognised_as_the_same_signer() {
+    let s = setup();
+    let other_verifier = s.e.register(MockVerifier, ());
+    let agent = Signer::External(other_verifier, Bytes::from_slice(&s.e, &[1; 32]));
+    let account = s.account(vec![&s.e, s.key(&[1; 32])], agent);
+    let client = MultisigContractClient::new(&s.e, &account);
+    assert_eq!(client.leash().unwrap().agent_rule_id, 1);
+}
+
+/// The agent's own rule is asked for settlement even after the owner took the guard off it (a
+/// mistake the docs warn about): the account goes by the rule's id, not by its policies.
+#[test]
+fn the_agent_rule_asks_for_settlement_even_without_its_guard() {
+    let s = setup();
+    let agent = s.key(&[2; 32]);
+    let account = s.account(vec![&s.e, s.key(&[1; 32])], agent.clone());
+    let client = MultisigContractClient::new(&s.e, &account);
+    s.e.mock_all_auths();
+    client.remove_policy(&1, &client.get_policy_id(&s.guard));
+    assert!(client.get_context_rule(&1).policies.is_empty());
+    s.ping_as(&account, &agent, 1);
     assert_eq!(s.settled_calls(), 1);
 }
