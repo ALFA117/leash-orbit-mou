@@ -1,13 +1,13 @@
 # Sell an AI model per token
 
-A guide for providers: put our provider in front of any model server that speaks the OpenAI-style `/chat/completions` API, and get paid in USDC for every output token, while it streams. Testnet only, not audited.
+A guide for providers: put our provider in front of any model server that speaks the OpenAI-style `/chat/completions` API, and get paid in USDC for every output token while it streams, and for the prompt if you choose. Testnet only, not audited.
 
 ## Summary
 
 - **You gain:** payment per output token as you stream, no accounts or invoices, and you cash the channel when you want.
-- **Price:** 0.0001 USDC per output token (`LIST_PRICE`), fixed in code. Prompts are not paid.
+- **Price:** a setting. `PRICE_PER_TOKEN` per output token, default 0.0001 USDC (`LIST_PRICE`, a demo price). Pepe pays at most its own `MAX_PRICE_PER_TOKEN`. Prompts are free unless you set `INPUT_PRICE_PER_TOKEN`.
 - **Unpaid output:** at most about 32 tokens per channel (`CREDIT_TOKENS`).
-- **Main risk:** input tokens are free, so front a local or cheap model, not a paid API billed per input token.
+- **Main risk:** prompts are free by default. `MAX_INPUT_TOKENS` caps each prompt before the model runs, and `INPUT_PRICE_PER_TOKEN` makes the agent pay for it ([Input tokens](#input-tokens)).
 - **Cash out:** `POST /close` from your own machine at any time; the watcher also cashes for you when the agent starts a close.
 
 ## What you get
@@ -18,11 +18,21 @@ A guide for providers: put our provider in front of any model server that speaks
 
 ## What you risk
 
-- **Input tokens are not paid.** Any agent may send up to 20,000 characters of prompt on every request (`MAX_PROMPT_CHARS` in `src/lib/protocol.ts`, for every connection), about 4,000 tokens by the 5-characters rule, and ask for one paid output token (0.0001 USDC). The only limits are the rate limits: 120 new connections a minute and 8 open at once per address (`src/provider/listen.ts`). In front of a model that bills you per input token, your loss is not bounded. Use a local or cheap model, or lower the prompt limit in your copy.
+- **Input tokens are free by default.** With the defaults, any agent may send a prompt of up to 4,000 tokens (20,000 characters, `MAX_PROMPT_CHARS` in `src/lib/protocol.ts`) on every request and ask for one paid output token. The only limits are then the rate limits: 120 new connections a minute and 8 open at once per address (`src/provider/listen.ts`). In front of a model that bills you per input token, set `MAX_INPUT_TOKENS` and `INPUT_PRICE_PER_TOKEN` ([Input tokens](#input-tokens)). Then each prompt is paid in the first voucher of its answer, and what an agent can leave unpaid on one channel is the credit window plus one prompt.
 - **About 32 unpaid output tokens per channel.** The provider streams at most `CREDIT_TOKENS = 32` tokens ahead of payment (`src/provider/provider.ts`), then waits up to 5 seconds for a voucher and ends the answer if none arrives. The window belongs to the channel, so reconnecting does not refill it. That is 0.0032 USDC. Exception: one model batch bigger than the window is still sent, once everything before it is paid.
 - **Tokens are estimated.** Both sides count 5 characters of delivered text as one token, so they agree. Your upstream's count can differ.
-- **The price is fixed in code.** `PRICE_PER_TOKEN = LIST_PRICE`. Pepe refuses a provider that asks more than its maximum, which is also `LIST_PRICE` by default.
+- **The price is a setting, and the agent has a ceiling.** You set `PRICE_PER_TOKEN` (and `INPUT_PRICE_PER_TOKEN`). Pepe refuses, before it pays for a single token, a provider that asks more than its `MAX_PRICE_PER_TOKEN` (default `LIST_PRICE`) or more per input token than its `MAX_INPUT_PRICE_PER_TOKEN` (default 0). So a Pepe agent must raise its ceiling before you can charge it for prompts, and you cannot raise a price on it silently (`test/price.test.ts`, `test/input-tokens.test.ts`). The smallest price is 1 base unit per token, $0.10 per million ([COSTS.md](COSTS.md#our-list-price-against-open-model-apis)).
 - **Stay online during a close.** If the agent starts a close alone, you have its refund wait (Pepe uses 12 ledgers, about a minute) to cash your best voucher. After that the agent can take the whole balance back.
+
+## Input tokens
+
+Two settings on the provider, one on the agent. Read in `src/provider/server.ts`, `src/lib/price.ts` and `src/agent/pepe.ts`.
+
+- **`MAX_INPUT_TOKENS`** (default 4,000, the most an open can carry). A longer prompt gets `error: prompt too long: N input tokens, this provider takes at most M` before the provider reads the channel or starts the model. No voucher is asked and nothing is signed.
+- **`INPUT_PRICE_PER_TOKEN`** (default 0). The provider's `ready` message then also carries `inputTokens` and `inputPricePerToken`. The prompt's price is added to the first `tokens` message, so the agent's first voucher pays the prompt and the first batch of output. That batch is sent on credit, like any first batch; the next one waits for that voucher. A channel whose balance cannot pay the prompt plus one output token is refused.
+- **`MAX_INPUT_PRICE_PER_TOKEN`** (Pepe, default 0). Pepe refuses a provider that asks more per input token, before any voucher. Pepe also counts the prompt's tokens itself, with the same 5-characters rule, and refuses a provider that counts more.
+
+Both sides count input tokens as they count output: 5 characters of the prompt's text are one token. Your upstream's count can differ. An answer that streams no output at all bills no input. With the defaults, nothing changes on the wire, so recorded runs stay valid. These settings are tested offline (`test/input-tokens.test.ts`), not yet on testnet.
 
 ## How to cash, and when
 
@@ -42,8 +52,11 @@ You pay the close fee in XLM from the provider's account, which also needs a USD
 | `LEASH_LLM=mock` | off | always use the labeled mock |
 | `PROVIDER_SECRET` | from `.env.testnet.provider` | the provider's Stellar secret key. The file wins over the environment |
 | `PORT`, `HOST` | `8787`, `127.0.0.1` | where agents connect. `HOST=0.0.0.0` lets agents on other machines reach it |
+| `PRICE_PER_TOKEN` | `1000` base units (0.0001 USDC) | asked per output token. Base units (`2`) or USDC with a decimal point (`0.0000002`); above 0.01 USDC is refused at start |
+| `MAX_INPUT_TOKENS` | `4000` | longer prompts are refused before the model runs ([Input tokens](#input-tokens)) |
+| `INPUT_PRICE_PER_TOKEN` | `0` (free) | asked per input token, paid in the answer's first voucher |
 
-Read in `pickLlm` (`src/lib/llm.ts`) and `src/provider/server.ts`. The provider also reads `deployments/testnet.json` for the channel code it accepts, the USDC contract and the RPC.
+Read in `pickLlm` (`src/lib/llm.ts`) and `src/provider/server.ts`, which logs the price and the input policy it read at start. The provider also reads `deployments/testnet.json` for the channel code it accepts, the USDC contract and the RPC.
 
 ## Quick start (testnet, your own copy)
 

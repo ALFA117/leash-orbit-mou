@@ -15,7 +15,7 @@
 | 7 | A verified Stellar Registry name | unverified name published on testnet |
 | 8 | A proposal upstream to OpenZeppelin | not opened |
 | 9 | Pilots through the OpenAI-style gateway | gateway tested on testnet with the OpenAI SDK; no pilot partner |
-| 10 | More providers | [provider guide](SELL-PER-TOKEN.md) written; price fixed in code |
+| 10 | More providers | [provider guide](SELL-PER-TOKEN.md) written; price and input policy are settings; no MPP credentials |
 
 ## The steps
 
@@ -40,11 +40,11 @@
 
 **7. A verified Registry name.** channel-guard v6 is published on testnet as `unverified/channel-guard` 0.6.0 ([publish tx `9afbbf6f…`](https://stellar.expert/explorer/testnet/tx/9afbbf6ff4d630ce6460491cc45cedefdb30494246e0c33adb2210d1adb99392)); `stellar-registry fetch-hash unverified/channel-guard --network testnet` returns the deployed hash `34140a6b…`. A verified name needs approval from the registry's governance. We have not asked; we would ask for the audited version.
 
-**8. Upstream to OpenZeppelin.** OpenZeppelin's `spending_limit` caps the amount, and `recipient_guard` (#1008, pre-release v0.9.0-rc.1) allows known addresses. Neither covers a recipient that does not exist yet, such as a payment channel. We plan a discussion in OpenZeppelin/stellar-contracts on guarding a predicted contract address, and a settle check (`assert_settled`) run after the policies. Not opened yet.
+**8. Upstream to OpenZeppelin.** OpenZeppelin's `spending_limit` caps the amount, and `recipient_guard` (#1008, pre-release v0.9.0-rc.1) allows known addresses. Neither covers a recipient that does not exist yet, such as a payment channel. channel-guard attaches to any OpenZeppelin smart account, but full protection against hidden calls also needs the account to call `assert_settled` at the end of `__check_auth` (about 5 lines, [USE-CHANNEL-GUARD.md](USE-CHANNEL-GUARD.md#settle-approvals-in-the-same-signed-tree)). Only pepe-account does today; another wallet keeps the weaker guarantee described there. We plan a discussion in OpenZeppelin/stellar-contracts on guarding a predicted contract address, and a settle check (`assert_settled`) run after the policies. Not opened yet.
 
 **9. Pilots through the gateway.** `pnpm gateway` lets an app that uses the OpenAI SDK pay per token by changing its base URL. It was tested with the official OpenAI SDK on testnet on 2026-12-16 (README, "Use it in your own app"). First pilots: apps and agent frameworks that already accept an OpenAI-compatible base URL. No framework beyond the OpenAI SDK has been tested, and there is no pilot partner yet.
 
-**10. More providers.** [SELL-PER-TOKEN.md](SELL-PER-TOKEN.md) shows how to run the provider in front of any OpenAI-style model server. Open gaps: the price per token is a constant, not a setting, and our provider does not accept MPP credentials.
+**10. More providers.** [SELL-PER-TOKEN.md](SELL-PER-TOKEN.md) shows how to run the provider in front of any OpenAI-style model server. The price is a setting: `PRICE_PER_TOKEN` on the provider, `MAX_PRICE_PER_TOKEN` on Pepe, and the same for prompts with `INPUT_PRICE_PER_TOKEN`, `MAX_INPUT_PRICE_PER_TOKEN` and `MAX_INPUT_TOKENS`. Open gaps: the smallest price is 1 base unit per token ($0.10 per million), so pricing per 1,000 tokens would be needed below that, and our provider does not accept MPP credentials.
 
 ## Note for indexers: confirm `channel_approved`
 
