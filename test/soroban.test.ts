@@ -126,8 +126,10 @@ const sb = (server: rpc.Server) => new Soroban(dep, Keypair.random(), false, { s
 test("a read that the RPC refuses because it is full or down is asked again; a contract's refusal is not", async () => {
   const busy = { error: "preflight queue full; retry later", events: [], latestLedger: 1, id: "1", _parsed: true };
   const down = Object.assign(new Error("Request failed with status code 503"), { response: { status: 503 } });
+  // Seen on the public testnet RPC on 2026-12-25, in the middle of a reclaim's wait. A JSON-RPC error is thrown as it came.
+  const bytes = { code: -32603, message: "the node holds its most response bytes already; retry later" };
   for (const name of ["simulateTransaction", "getLedgerEntries", "getLatestLedger"] as const) {
-    for (const says of [() => (name === "simulateTransaction" ? busy : Promise.reject(down)), () => Promise.reject(down)]) {
+    for (const says of [() => (name === "simulateTransaction" ? busy : Promise.reject(down)), () => Promise.reject(down), () => Promise.reject(bytes)]) {
       const f = fakeRpc({});
       const server = f.server as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
       const real = server[name]!.bind(server);
@@ -143,7 +145,7 @@ test("a read that the RPC refuses because it is full or down is asked again; a c
 
       // It gives up in the end, with the RPC's own words.
       server[name] = async () => says();
-      await assert.rejects(sb(f.server).invoke(CONTRACT, "refund", []), /preflight queue full|status code 503/);
+      await assert.rejects(sb(f.server).invoke(CONTRACT, "refund", []), (e: { message: string }) => /preflight queue full|status code 503|most response bytes/.test(e.message));
       assert.equal(f.sent.length, 1);
     }
   }
