@@ -4,7 +4,7 @@ What the page (`web/index.html`) really uses. The first draft came from a local 
 
 ## Color
 
-One brand color. Every color in a component is one of these tokens.
+One brand color. The main tokens; the rest (lines, field borders, text on a filled button, code blocks) are at the top of the page's CSS. The knob of the theme switch is the one part with its own black and white.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
@@ -20,22 +20,24 @@ One brand color. Every color in a component is one of these tokens.
 
 ## Type and shape
 
-- Figtree for everything, JetBrains Mono for ids and code. Display 36 to 64 px, title 32 to 50, heading 21, body 18 (17 on phones). Nothing under 14 px.
-- Radius 8 px; 6 px inside a rail, 12 px on the menu, round only on the theme switch.
+- Figtree for everything, JetBrains Mono for ids and code. Hero headline 33 to 80 px, title 32 to 50, heading 21, body 18 (17 on phones). Nothing under 14 px.
+- Radius 8 px; 6 px inside a rail, 12 px on the menu, round for the theme switch and step numbers.
 - Touch targets of 44 px or more. No sideways scroll at 320 px.
 
 ## Motion
 
-Only `transform`, `opacity` and `clip-path`. Springs where a person can interrupt, 150 to 600 ms curves elsewhere. With *Reduce motion*, position never animates: color or a short fade says the same. It is followed live, not only on load. The page works without either file.
+`transform`, `opacity` and `clip-path`, plus color changes and one short blur on a button's label. Springs where a person can interrupt, 150 to 600 ms curves elsewhere. With *Reduce motion*, springs, stretching and entrances stop: color or a short fade says the same. It is followed live, not only on load. The page works without either file.
 
 | Where | What moves | File |
 |---|---|---|
-| Background | the logo's orbit around the headline; in the margin, Pepe advances with the reading | `web/orbit.js` |
+| Background | the logo's orbit around the headline; on wide screens Pepe advances with the reading in the margin | `web/orbit.js` |
+| Hero | the texts arrive in reading order, once; the headline is never invisible | CSS |
+| "One answer, start to end" | each arrow is drawn when its step comes into view, once | `web/micro.js` and CSS |
 | Theme switch | the knob stretches toward where it goes | `web/micro.js` |
 | Main button of the hero | leans toward a mouse that comes near; never on touch | `web/micro.js` |
 | "What Pepe does", "Who gets the money", "Who signs" | one pill slides to the choice | `web/micro.js` |
 | Answer of the try box | its outline, then one pass of light uncovers it | `web/micro.js` |
 | Sections menu, phones and tablets | grows out of its button | `web/micro.js` |
-| *Run all attacks* (demo) | the button becomes the real progress of the run | `web/micro.js` |
+| *Run all attacks* (demo) | the button becomes the progress of the run | `web/micro.js` |
 
 Never: motion on *Freeze Pepe* (an emergency has to be instant), press-and-hold to confirm, or a motion that is the only way to know something.
