@@ -352,6 +352,14 @@ cat > deployments/testnet.json <<EOF
   "maxPayment": "$MAX_PAYMENT"
 }
 EOF
+STAMP=$(date +%Y%m%d-%H%M%S)
+# Keys of an earlier deployment in this checkout live only in these files (the owner's key too): keep them.
+for f in .env.testnet .env.testnet.vouchers .env.testnet.owner .env.testnet.provider; do
+  if [ -f "$f" ]; then
+    mv "$f" "$f.prev-$STAMP"
+    echo "Kept the earlier $f as $f.prev-$STAMP (gitignored)."
+  fi
+done
 umask 077
 cat > .env.testnet <<EOF
 # Pepe's machine: its leashed key, and an account that pays its fees. Never commit.
@@ -373,7 +381,6 @@ cat > .env.testnet.provider <<EOF
 PROVIDER_SECRET=$(stellar keys show $ID-provider)
 EOF
 # Channels and vouchers saved for an earlier deployment belong to other accounts now: move them aside.
-STAMP=$(date +%Y%m%d-%H%M%S)
 if [ -n "${LEASH_DATA_DIR:-}" ]; then
   # A folder of your choosing: move only the files this project writes there.
   for f in "$LEASH_DATA_DIR"/pepe-channels.json "$LEASH_DATA_DIR"/provider-vouchers*.json; do
