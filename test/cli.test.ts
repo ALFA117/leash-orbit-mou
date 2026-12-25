@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { StrKey } from "@stellar/stellar-sdk";
 import { WebSocketServer } from "ws";
 import { runAgent } from "../src/agent/agent-run.ts";
-import { checkProvider, describeError, ProviderDownError, ProviderRefusedError, providerUrl, runCli } from "../src/lib/cli.ts";
+import { checkProvider, describeError, ProviderDownError, ProviderRefusedError, ProviderUrlError, providerUrl, runCli } from "../src/lib/cli.ts";
 import { ROOT } from "../src/lib/config.ts";
 import { SorobanError } from "../src/lib/soroban.ts";
 
@@ -51,6 +51,19 @@ test("checkProvider: a closed port fails fast with the one-line hint", async () 
     return true;
   });
   assert.ok(performance.now() - t0 < 2_000, "it does not wait for the timeout");
+});
+
+test("checkProvider: a PROVIDER_URL with no ws:// is named as a bad URL, not as a missing provider", async () => {
+  await assert.rejects(checkProvider("localhost:8903"), (e: unknown) => {
+    assert.ok(e instanceof ProviderUrlError);
+    assert.match(e.message, /^PROVIDER_URL is not a ws:\/\/ or wss:\/\/ URL: localhost:8903 \(/);
+    assert.doesNotMatch(e.message, /run\.sh/);
+    return true;
+  });
+  const lines: string[] = [];
+  await runCli("agent", () => checkProvider("localhost:8903"), { io: { error: (l) => lines.push(l), exit: () => {}, verbose: false } });
+  assert.equal(lines.length, 1, "no VERBOSE hint for a bad URL");
+  assert.match(lines[0] ?? "", /^agent: PROVIDER_URL is not a ws:\/\/ or wss:\/\/ URL: localhost:8903/);
 });
 
 test("checkProvider: a provider that answers passes, and is sent no message", async () => {
@@ -178,6 +191,16 @@ test("describeError: channel-guard's refusal is named as in the attack harness",
   assert.match(describeError(net, GUARD), /^refused: Stellar network: txBadSeq: /);
   const refused = Object.assign(new AggregateError([Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { code: "ECONNREFUSED" })], ""), { code: "ECONNREFUSED" });
   assert.equal(describeError(refused), "ECONNREFUSED");
+  // fetch (the Stellar RPC client) keeps the real reason in `cause`, sometimes inside an AggregateError.
+  const econn = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { code: "ECONNREFUSED" });
+  assert.equal(describeError(new TypeError("fetch failed", { cause: econn })), "fetch failed (ECONNREFUSED)");
+  assert.equal(describeError(new TypeError("fetch failed", { cause: new AggregateError([econn], "") })), "fetch failed (ECONNREFUSED)");
+  const notFound = Object.assign(new Error("getaddrinfo ENOTFOUND rpc.invalid"), { code: "ENOTFOUND" });
+  assert.equal(describeError(new TypeError("fetch failed", { cause: notFound })), "fetch failed (ENOTFOUND)");
+  // The Stellar SDK's client (feaxios) drops the cause: the line names the server instead, origin only.
+  const axios = Object.assign(new Error("fetch failed"), { isAxiosError: true, config: { url: "https://rpc.example.test/key-in-path?k=1" } });
+  assert.equal(describeError(axios), "fetch failed: could not reach https://rpc.example.test");
+  assert.equal(describeError(Object.assign(new Error("Request failed with status code 503"), { isAxiosError: true, response: {}, config: { url: "https://rpc.example.test" } })), "Request failed with status code 503");
   assert.equal(describeError(new Error("Missing AGENT_SECRET_HEX: run scripts/deploy-testnet.sh\nmore")), "Missing AGENT_SECRET_HEX: run scripts/deploy-testnet.sh");
 });
 

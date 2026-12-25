@@ -31,6 +31,19 @@ export class ProviderRefusedError extends Error {
   }
 }
 
+/** PROVIDER_URL is not a URL the WebSocket client can open (no ws:// or wss://, a typo). Raised before any channel is opened. */
+export class ProviderUrlError extends Error {
+  constructor(
+    readonly url: string,
+    reason: string,
+  ) {
+    super(`PROVIDER_URL is not a ws:// or wss:// URL: ${url} (${reason})`);
+  }
+}
+
+/** The errors the provider check raises: each one is a full sentence, with no stack worth showing. */
+const isProviderError = (e: unknown) => e instanceof ProviderDownError || e instanceof ProviderRefusedError || e instanceof ProviderUrlError;
+
 /** Codes that mean nobody listens at that address (or the name does not resolve). */
 const DOWN = new Set(["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH", "ENOTFOUND", "EAI_AGAIN", "EADDRNOTAVAIL"]);
 
@@ -46,7 +59,7 @@ export function checkProvider(url: string, timeoutMs = 3_000): Promise<void> {
     try {
       ws = new WebSocket(url, { handshakeTimeout: timeoutMs });
     } catch (e) {
-      reject(new ProviderDownError(url, (e as Error).message));
+      reject(new ProviderUrlError(url, (e as Error).message));
       return;
     }
     let done = false;
@@ -74,19 +87,46 @@ export function checkProvider(url: string, timeoutMs = 3_000): Promise<void> {
   });
 }
 
-/** The error's code, or the first code inside an AggregateError (Node's connect tries IPv4 and IPv6). */
-function errorCode(e: unknown): string | undefined {
-  const x = e as { code?: string; errors?: unknown[] };
-  if (x?.code) return x.code;
-  if (Array.isArray(x?.errors)) for (const inner of x.errors) if ((inner as { code?: string })?.code) return (inner as { code: string }).code;
-  return undefined;
+/**
+ * The error's code, else the first code inside an AggregateError (Node's connect tries IPv4 and
+ * IPv6), else the code of its cause: fetch, which the Stellar RPC client uses, fails with
+ * TypeError('fetch failed') and keeps ECONNREFUSED or ENOTFOUND in `cause`.
+ */
+export function errorCode(e: unknown, depth = 0): string | undefined {
+  if (!e || typeof e !== "object" || depth > 5) return undefined;
+  const x = e as { code?: unknown; errors?: unknown[]; cause?: unknown };
+  if (typeof x.code === "string" && x.code) return x.code;
+  if (Array.isArray(x.errors)) {
+    for (const inner of x.errors) {
+      const code = errorCode(inner, depth + 1);
+      if (code) return code;
+    }
+  }
+  return errorCode(x.cause, depth + 1);
+}
+
+/**
+ * The server a failed request went to, as an origin only (a path or query may carry an API key).
+ * The Stellar SDK's HTTP client (feaxios) turns a network failure into an AxiosError('fetch failed')
+ * and drops the cause, so the server is the one clue left.
+ */
+function unreachedOrigin(e: unknown): string | undefined {
+  const x = e as { isAxiosError?: boolean; response?: unknown; config?: { url?: string; baseURL?: string } };
+  if (!x?.isAxiosError || x.response || !x.config?.url) return undefined;
+  try {
+    return new URL(x.config.url, x.config.baseURL).origin;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A message that is safe to print on one line, also for an AggregateError, whose own message is often empty. */
 function oneLine(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
   const code = errorCode(e);
-  const first = (msg.split("\n").find((l) => l.trim()) ?? "").trim();
+  let first = (msg.split("\n").find((l) => l.trim()) ?? "").trim();
+  const origin = code ? undefined : unreachedOrigin(e);
+  if (first && origin) first = `${first}: could not reach ${origin}`;
   if (first) return code && !first.includes(code) ? `${first} (${code})` : first;
   return code ?? (e instanceof Error ? e.name : "unknown error");
 }
@@ -97,7 +137,7 @@ function oneLine(e: unknown): string {
  * when known, so its codes get their names.
  */
 export function describeError(e: unknown, guard = ""): string {
-  if (e instanceof ProviderDownError || e instanceof ProviderRefusedError) return e.message;
+  if (isProviderError(e)) return (e as Error).message;
   const x = explain(e, guard);
   if (x.by === "client") return oneLine(e);
   const named = /^(channel-guard|pepe-account) #/.test(x.by);
@@ -132,7 +172,7 @@ export async function runCli(name: string, main: () => Promise<unknown>, opts: {
     }
     io.error(`${name}: ${describeError(e, guard)}`);
     if (io.verbose) io.error(e instanceof Error && e.stack ? e.stack : String(e));
-    else if (!(e instanceof ProviderDownError || e instanceof ProviderRefusedError)) io.error("(VERBOSE=1 shows the full error)");
+    else if (!isProviderError(e)) io.error("(VERBOSE=1 shows the full error)");
     code = opts.failCode ?? 1;
   }
   if (typeof code === "number") io.exit(code);
