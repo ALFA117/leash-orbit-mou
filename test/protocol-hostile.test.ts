@@ -186,7 +186,8 @@ test("a small compressed message that unpacks to 40 MB is refused by its real si
   const w = world();
   const pepe = w.pepe();
   const c = await pepe.ensureChannel(DEPOSIT);
-  const wss = new WebSocketServer({ port: 0, perMessageDeflate: true });
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1", perMessageDeflate: true });
+  await new Promise((r) => wss.once("listening", r));
   wss.on("connection", (ws) => {
     ws.on("error", () => {});
     ws.on("message", () => ws.send(JSON.stringify({ type: "tokens", text: "z".repeat(40_000_000), tokens: 1, owed: "0" })));

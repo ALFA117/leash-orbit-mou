@@ -217,7 +217,7 @@ test("a read-only data directory: Pepe opens nothing and signs nothing", { skip:
   const c = await pepe.ensureChannel(DEPOSIT);
   chmodSync(w.dir, 0o500);
   try {
-    await assert.rejects(pepe.ask(srv.url, c, "hi", 10), /could not save the voucher locally: EACCES/);
+    await assert.rejects(pepe.ask(srv.url, c, "hi", 10), /could not save the voucher locally: EACCES$/);
     assert.equal(srv.p.bestVoucher(c.channel), undefined, "nothing unsaved was sent");
   } finally {
     chmodSync(w.dir, 0o700);

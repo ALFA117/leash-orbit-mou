@@ -42,7 +42,7 @@ if (role === "pepe") {
   const state = { ...s, deposited: BigInt(s.deposited!), withdrawn: 0n, balance: BigInt(s.deposited!), refundWaitingPeriod: 12, wasmHash: "code" } as unknown as ChannelState;
   const dep = { usdc: s.token, provider: key.publicKey(), rpcUrl: "https://rpc.invalid", networkPassphrase: Networks.TESTNET, channelWasmHash: "code" } as unknown as Deployment;
   const p = new Provider(dep, key, { onVoucher: (v) => console.log(`voucher ${v.amount}`) }, words(1, 1), async () => state);
-  const wss = new WebSocketServer({ port: 0 });
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   wss.on("connection", (ws) => p.handle(ws));
   wss.on("listening", () => console.log(`url ws://127.0.0.1:${(wss.address() as { port: number }).port}`));
 }

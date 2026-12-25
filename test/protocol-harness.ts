@@ -5,7 +5,7 @@
  * Both sides keep their files in `dir`, so "kill and restart" is a new Pepe or a new Provider on the same `dir`.
  */
 import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
 import WebSocket, { WebSocketServer } from "ws";
@@ -60,6 +60,11 @@ export function closeAll(): void {
     wss.close();
   }
 }
+/**
+ * Servers here listen on every address (that is what makes the port known at once), and another program that
+ * listens on 127.0.0.1 alone may hold the same port and answer instead. It happened. Few listen on ::1.
+ */
+const HERE = Object.values(networkInterfaces()).some((i) => i?.some((a) => a.address === "::1")) ? "[::1]" : "127.0.0.1";
 const listen = (maxPayload?: number) => {
   const wss = new WebSocketServer({ port: 0, ...(maxPayload ? { maxPayload } : {}) });
   running.push(wss);
@@ -98,7 +103,7 @@ export function world(o: WorldOptions = {}) {
     const wss = listen(64 * 1024);
     sockets.push(wss);
     wss.on("connection", (ws) => p.handle(ws));
-    const url = `ws://127.0.0.1:${(wss.address() as { port: number }).port}`;
+    const url = `ws://${HERE}:${(wss.address() as { port: number }).port}`;
     keyAt.set(url, signer);
     /** As if the process died: every socket is cut, nothing more is said. */
     const kill = () => {
@@ -193,7 +198,7 @@ export function fakeProvider(script: (send: (m: unknown) => void, open: Extract<
     });
   });
   return {
-    url: `ws://127.0.0.1:${(wss.address() as { port: number }).port}`,
+    url: `ws://${HERE}:${(wss.address() as { port: number }).port}`,
     got,
     vouchers: () => got.filter((m) => m.type === "voucher"),
     close: () => {
