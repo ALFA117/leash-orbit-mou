@@ -2,7 +2,7 @@
  * Live, read-only test against Stellar testnet (simulations only, nothing is sent).
  * Skipped with X402_OFFLINE=1.
  *
- * Proves that public Pepe's x402 payment is refused by channel-guard itself
+ * Proves that public Pepe's x402 payment on v5 is refused by channel-guard itself
  * (contract error #4110 raised by the guard's address) and not by a signature
  * or auth-format problem: the same transfer, signed by the right agent key, is
  * simulated in enforcing mode, and two controls with a wrong key and a wrong
@@ -13,17 +13,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { Keypair, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Keypair, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import type { PaymentRequirements } from "@x402/core/types";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { COMMITTED_RESULT_FILE, NETWORK, PASSPHRASE, RPC_URL, USDC_SAC } from "../src/config.ts";
 import { guardVerdict } from "../src/guard-codes.ts";
 import { entryAddress, leashedSigner, leashedTransfer, loadLeash, simulateEnforcing } from "../src/leashed.ts";
 import { recordSimulations } from "../src/rpc-recorder.ts";
-import { DEFAULT_LEASH } from "../src/pay-leashed.ts";
+import { V5_LEASH } from "../src/pay-leashed.ts";
 
 const offline = process.env.X402_OFFLINE === "1";
-const leash = loadLeash(DEFAULT_LEASH);
+const leash = loadLeash(V5_LEASH);
 // The recipient needs a USDC trustline, or the recording simulation stops in the token (#13).
 // This is the testnet merchant of gate A, recorded in result-testnet.json.
 const merchant = (JSON.parse(readFileSync(COMMITTED_RESULT_FILE, "utf8")) as { gateA: { merchant: string } }).gateA.merchant;

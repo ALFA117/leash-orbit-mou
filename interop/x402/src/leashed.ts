@@ -126,14 +126,22 @@ export function leashedAuthorizeEntry(leash: Leash): AuthorizeEntry {
   return fn as unknown as AuthorizeEntry;
 }
 
-/** x402 ClientStellarSigner for the smart account. signAuthEntry is never used: authorizeEntry does the work. */
-export function leashedSigner(leash: Leash): ClientStellarSigner {
+/**
+ * x402 ClientStellarSigner for the smart account. signAuthEntry is never used: authorizeEntry does the work.
+ * `onSigned` gets each signed entry (base64), to find the payment on chain later.
+ */
+export function leashedSigner(leash: Leash, onSigned?: (entryXdr: string) => void): ClientStellarSigner {
+  const authorize = leashedAuthorizeEntry(leash);
   return {
     address: leash.account,
     signAuthEntry: async () => {
       throw new Error("a smart account signs through authorizeEntry, not signAuthEntry");
     },
-    authorizeEntry: leashedAuthorizeEntry(leash),
+    authorizeEntry: async (...args) => {
+      const signed = await authorize(...args);
+      onSigned?.(signed.toXdr("base64"));
+      return signed;
+    },
   };
 }
 

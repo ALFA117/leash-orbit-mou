@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
 import WebSocket, { WebSocketServer } from "ws";
 import { Pepe } from "../src/agent/pepe.ts";
-import { payWithPepe } from "../src/gateway/gateway.ts";
+import { createGateway, payWithPepe } from "../src/gateway/gateway.ts";
 import { CommitmentSigner, readChannel } from "../src/lib/channel.ts";
 import type { Llm } from "../src/lib/llm.ts";
 import { DEFAULT_MAX_INPUT_TOKENS, inputPriceFromEnv, inputTokens, maxInputTokensFromEnv } from "../src/lib/price.ts";
@@ -325,5 +325,50 @@ test("the gateway sizes a top-up for the prompt too, at the input price last ask
     assert.deepEqual(needs, [10n * 1_000n + 20n * 300n], "10 output tokens at 1,000 plus the 20-token prompt at 300");
   } finally {
     p.close();
+  }
+});
+
+test("the gateway reports the prompt tokens Pepe paid for, and 0 when the prompt was free", async () => {
+  for (const [price, input] of [[300n, 20], [0n, 0]] as const) {
+    const p = await pair({ inputPricePerToken: price }, 500n);
+    const g = createGateway({ pay: payWithPepe(p.pepe, p.url, 5_000_000n) });
+    await new Promise<void>((r) => g.listen(0, "127.0.0.1", r));
+    try {
+      const res = await fetch(`http://127.0.0.1:${(g.address() as { port: number }).port}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: [{ role: "user", content: "x".repeat(100) }], max_tokens: 10 }),
+      });
+      const { usage, leash } = (await res.json()) as { usage: unknown; leash: { paid_usdc: number } };
+      assert.deepEqual(usage, { prompt_tokens: input, completion_tokens: 10, total_tokens: 10 + input });
+      assert.equal(leash.paid_usdc, Number(BigInt(input) * price + 10_000n) / 1e7, "the count matches what was paid");
+    } finally {
+      g.closeAllConnections();
+      g.close();
+      p.close();
+    }
+  }
+});
+
+test("a prompt that was charged but never paid is not reported as paid", async () => {
+  // It says the prompt is charged, then ends without asking for it.
+  const s = CommitmentSigner.random();
+  process.env.LEASH_DATA_DIR = mkdtempSync(join(tmpdir(), "leash-input-"));
+  const { actors } = fakeChain({ pinned: s });
+  const pepe = new Pepe(actors(s), undefined, 500n);
+  const wss = new WebSocketServer({ port: 0 });
+  wss.on("connection", (ws) =>
+    ws.once("message", () => {
+      ws.send(JSON.stringify({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "m", paid: "0", inputTokens: 1, inputPricePerToken: "300" }));
+      ws.send(JSON.stringify({ type: "done", outputTokens: 0, owed: "300" }));
+    }),
+  );
+  try {
+    const r = await pepe.ask(`ws://localhost:${(wss.address() as { port: number }).port}`, await pepe.ensureChannel(5_000_000n), "hi", 5);
+    assert.equal(r.paid, 0n);
+    assert.equal(r.inputTokens, undefined);
+  } finally {
+    for (const c of wss.clients) c.terminate();
+    wss.close();
   }
 });

@@ -201,17 +201,8 @@ const guardCode = (e: SorobanError, guard: string) => (e.contractId === guard ? 
  * Asks public Pepe to do what the request says, in simulation only. Resolves with the
  * leash's verdict; rejects when testnet gives none.
  */
-export function tryPay(pub: PublicPepe, req: TryRequest, attempt?: Attempt): Promise<TryResult>;
-/** @deprecated public-pepe.json is self-contained: pass it alone. Its own values win over `base`. */
-export function tryPay(base: Deployment, pub: PublicPepe, req: TryRequest): Promise<TryResult>;
-export function tryPay(...args: [PublicPepe, TryRequest, Attempt?] | [Deployment, PublicPepe, TryRequest]): Promise<TryResult> {
-  if (args.length === 3 && "pepeAccount" in args[1]) {
-    const [base, pub, req] = args as [Deployment, PublicPepe, TryRequest];
-    // An older public-pepe.json had no network fields and no simulation source of its own.
-    return run({ ...base, ...pub, simulationSource: pub.simulationSource ?? base.provider }, req, simulate);
-  }
-  const [pub, req, attempt] = args as [PublicPepe, TryRequest, Attempt?];
-  return run(pub, req, attempt ?? simulate);
+export function tryPay(pub: PublicPepe, req: TryRequest, attempt: Attempt = simulate): Promise<TryResult> {
+  return run(pub, req, attempt);
 }
 
 /** `probe` checks a budget refusal at 0.0000001 USDC: always a simulation, so a real send never sends a probe. */

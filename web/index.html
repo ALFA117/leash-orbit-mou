@@ -296,6 +296,7 @@
 
   .sub a { padding: 12px 0; } /* bigger tap area for links inside a line, no layout change */
   #video .small a { padding: 14px 0; }
+  .costs a { padding: 14px 0; }
   /* footer links */
   .foot-links { display: flex; flex-wrap: wrap; gap: 0 20px; width: 100%; }
   .foot-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 16px; font-weight: 500; color: var(--ink); text-underline-offset: 3px; }
@@ -445,7 +446,7 @@
 
     <section id="how" data-static aria-labelledby="t-how">
       <h2 id="t-how"><span id="r-vouchers">231</span> payments. Only <span id="r-txs">2</span> transactions.</h2>
-      <p class="sub">Two real answers from an open AI model (Qwen2.5-1.5B, run locally), recorded on Stellar testnet on <span id="r-date">24 Dec 2026</span> (UTC) with channel-guard v6. The first full cycle, on v4, is in the <a href="#proof">proof below</a>.</p>
+      <p class="sub">Two real answers from an open AI model (Qwen2.5-1.5B, run locally), recorded on Stellar testnet on <span id="r-date">24 Dec 2026</span> (UTC) with channel-guard v6. The first full cycle, on v4, is in the <a href="#proof">proof below</a>. You can check the cash-out yourself: <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/evidence/v6-run/README.md" target="_blank" rel="noopener">one command, no keys</a>. It runs 30 checks (25 after about 31 Dec 2026, when testnet's public RPC drops old events).</p>
       <p class="lanes-key" aria-hidden="true"><span><i></i>a Stellar transaction</span><span><i class="off"></i>off-chain, no transaction</span></p>
       <div class="actors" aria-hidden="true">
         <div>Owner<span>holds the rules</span></div>
@@ -708,6 +709,7 @@
       <ul class="cards3">
         <li><h3>People running agents</h3>
           <p>Example: an overnight research agent. The owner sets <b>1 USDC a day</b> and 0.5 USDC per provider. At the demo's list price, 0.0001 USDC a token (set for the demo, not a market price), that buys up to 10,000 tokens a day across two providers. The budget counts what goes into channels.</p>
+          <p>At $2 per million tokens, near the median output price on OpenRouter's list on 25 Dec 2026, <b>the same 1 USDC buys 500,000 tokens</b>.</p>
           <p>If the agent's key is stolen, <b>at most 1 USDC leaves that day</b> (up to 2 right around 00:00 UTC, when the day resets), only to providers and merchants the owner approved. The owner can freeze it at once.</p></li>
         <li><h3>Providers who sell per use</h3>
           <p>Get paid while you stream. You hold a signed voucher for every batch and cash the last one in one transaction.</p>
@@ -723,7 +725,8 @@
         <div><b>~$0.0044</b><span>to open and close a channel (375,469 stroops: the recorded v6 open and close of 24 Dec 2026, testnet). About $0.07 when the open also renews the account's records (6,201,742 stroops: a recorded v6 open plus a simulated close).</span></div>
         <div><b>$0</b><span>for each voucher in between: signed off-chain, no transaction.</span></div>
         <div><b>~$0.00014</b><span>for one x402 payment, which is one transaction per request (11,888 stroops, recorded).</span></div>
-        <div><b>32</b><span>paid requests and the channel costs less in fees than x402. About 520 when the open renews the records.</span></div>
+        <div><b>32</b><span>paid requests and the channel costs less in fees than x402. About 520 when the open renews the records. At the demo price a 0.5 USDC channel holds only 10 answers of 500 tokens, so x402 is cheaper there.</span></div>
+        <div style="grid-column:1/-1"><b>3.37%</b><span>is what the network fees added to the price of the answers in a testnet run at $2 per million tokens (25 Dec 2026): 60,017 tokens, 161 answers, 2 transactions. A first run that day, on a new account, came to 10.92%. One x402 payment per answer would add 18.70% (calculated). <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/evidence/market-run/README.md" target="_blank" rel="noopener">Both runs</a>.</span></div>
       </div>
       <p class="note">Testnet fees from <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/COSTS.md" target="_blank" rel="noopener">docs/COSTS.md</a> (<code>pnpm costs</code>, run of 23 Dec 2026 UTC), priced with <span style="white-space:nowrap">XLM at $0.1173 on 2026-12-24</span> (CoinGecko). Testnet XLM has no price and mainnet fees differ, so read these as scale, not a quote. The USDC paid for the answers is extra and the same either way.</p>
 
@@ -1194,6 +1197,16 @@ function feed(text) {
 }
 
 /* ---------- ask and pay ---------- */
+// What to do after a question failed. Asking again cannot help once the leash refused for the budget or a freeze.
+function askAdvice(message) {
+  const jump = (id, text) => `<br><a class="tx-link" href="#${id}">${text}</a>`;
+  if (/#4105\b/.test(message)) return "The leash worked: this deposit does not fit in what is left of today's budget. The owner can raise the daily limit below. Today's spend resets at 00:00 UTC." + jump("limit-form", "Go to the daily limit");
+  if (/#4112\b/.test(message)) return "The leash worked: this deposit does not fit in this provider's own daily limit. The owner can change that limit below: pick Provider A or Provider B first." + jump("limit-form", "Go to the daily limits");
+  if (/#4114\b/.test(message)) return "The leash worked: Pepe is frozen. The owner can unfreeze it below." + jump("freeze", "Go to the emergency stop");
+  return "Press the button to try again.";
+}
+// Pepe's own log lines that mean this answer put a transaction on chain.
+const madeTx = (line) => /^(opening a channel|topped the channel up)/.test(line);
 $("ask-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const prompt = $("prompt").value.trim();
@@ -1210,11 +1223,14 @@ $("ask-form").addEventListener("submit", async (e) => {
   $("out").textContent = "";
   ["l-tokens", "l-vouchers"].forEach((id) => ($(id).textContent = "0")); $("l-paid").textContent = "0";
   setStatus($("status"), "Connecting to the provider…");
-  let n = 0, tokens = 0, base = null;
+  let n = 0, tokens = 0, base = null, onchain = false;
   try {
     await postStream("/api/ask?p=" + prov + "&prompt=" + encodeURIComponent(prompt), {
       // Full ids do not fit a phone: the same short form as the rest of the page.
-      info: (t) => setStatus($("status"), `<span>${escText(t.replace(/\b(?:[CG][A-Z2-7]{55}|[0-9a-f]{64})\b/g, short))}</span>`),
+      info: (t) => {
+        if (madeTx(t)) onchain = true;
+        setStatus($("status"), `<span>${escText(t.replace(/\b(?:[CG][A-Z2-7]{55}|[0-9a-f]{64})\b/g, short))}</span>`);
+      },
       text: (t) => {
         const sp = document.createElement("span"); sp.className = "tk"; sp.textContent = t;
         $("out").appendChild(sp); $("out").scrollTop = $("out").scrollHeight;
@@ -1230,11 +1246,10 @@ $("ask-form").addEventListener("submit", async (e) => {
         // The open of a new channel is already on chain by the first voucher: show it now, not when the answer ends.
         if (n === 1) fetch("/api/state").then((r) => r.json()).then((s) => { $("c-txs").textContent = s.txs.length; }).catch(() => {});
       },
-      done: (r) => setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens paid with ${r.vouchers} vouchers. No transaction needed.</span>`),
+      done: (r) => setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens paid with ${r.vouchers} vouchers. ${onchain ? "Opening or topping up the channel took a transaction; the answer itself took none." : "No new transaction."}</span>`),
     });
   } catch (x) {
-    setStatus($("status"), `${icon("alert")}<span></span>`, true);
-    $("status").querySelector("span").textContent = `${x.message}. Press the button to try again.`;
+    setStatus($("status"), `${icon("alert")}<span>${escText(x.message)}. ${askAdvice(x.message)}</span>`, true);
   }
   btn.disabled = false; btn.removeAttribute("aria-busy");
   btn.querySelector("use").setAttribute("href", "#i-send"); btn.querySelector("span").textContent = "Ask again"; refresh();

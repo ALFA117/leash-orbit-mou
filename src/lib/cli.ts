@@ -3,13 +3,26 @@
  * the owner's commands): where the provider is, a quick check that it answers, and one named line
  * per known error instead of a raw stack trace. VERBOSE=1 also prints the stack.
  */
+import { StrKey } from "@stellar/stellar-sdk";
 import WebSocket from "ws";
+import { type Announcement, readAnnouncement } from "./announce.ts";
 import { explain } from "./explain.ts";
 import { printable } from "./protocol.ts";
 
 /** PROVIDER_URL, or the demo's own port: ws://localhost:${PORT:-8787}. */
 export function providerUrl(env: Record<string, string | undefined> = process.env): string {
   return env.PROVIDER_URL || `ws://localhost:${env.PORT || 8787}`;
+}
+
+/**
+ * PROVIDER_ADDRESS: who Pepe pays (G...). Unset or empty: undefined, which means the deployment's provider.
+ * The value is not repeated in the error: a secret key pasted here by mistake must not reach a log.
+ */
+export function providerAddress(env: Record<string, string | undefined> = process.env): string | undefined {
+  const v = env.PROVIDER_ADDRESS?.trim();
+  if (!v) return undefined;
+  if (!StrKey.isValidEd25519PublicKey(v)) throw new Error("PROVIDER_ADDRESS is not a valid Stellar address (G..., 56 characters)");
+  return v;
 }
 
 /** Nothing answers at the provider's address. Raised before any channel is opened. */
@@ -50,11 +63,12 @@ const DOWN = new Set(["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH
 
 /**
  * Opens a WebSocket to the provider and closes it as soon as the handshake succeeds. It sends no
- * message, so the provider serves nothing and nothing is signed. Rejects with ProviderDownError
+ * message, so the provider serves nothing and nothing is signed. Resolves with what the provider
+ * announced in the handshake's headers (see announce.ts: a hint, empty for older ones). Rejects with ProviderDownError
  * when nothing answers within `timeoutMs`, and with ProviderRefusedError when the server refuses
  * the upgrade.
  */
-export function checkProvider(url: string, timeoutMs = 3_000): Promise<void> {
+export function checkProvider(url: string, timeoutMs = 3_000): Promise<Announcement> {
   return new Promise((resolve, reject) => {
     let ws: WebSocket;
     try {
@@ -64,6 +78,7 @@ export function checkProvider(url: string, timeoutMs = 3_000): Promise<void> {
       return;
     }
     let done = false;
+    let said: Announcement = {};
     const end = (err?: Error) => {
       if (done) return;
       done = true;
@@ -73,10 +88,13 @@ export function checkProvider(url: string, timeoutMs = 3_000): Promise<void> {
       if (err) ws.terminate();
       else ws.close();
       if (err) reject(err);
-      else resolve();
+      else resolve(said);
     };
     const timer = setTimeout(() => end(new ProviderDownError(url, `no answer in ${timeoutMs} ms`)), timeoutMs);
     timer.unref();
+    ws.on("upgrade", (res) => {
+      said = readAnnouncement(res.headers);
+    });
     ws.on("open", () => end());
     ws.on("unexpected-response", (_req, res) => end(new ProviderRefusedError(url, `HTTP ${res.statusCode}${res.statusMessage ? ` ${res.statusMessage}` : ""}`)));
     ws.on("error", (e: Error & { code?: string }) => {

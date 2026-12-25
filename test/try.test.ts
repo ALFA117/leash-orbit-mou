@@ -154,11 +154,8 @@ test("the token refusing first is said in words", async () => {
   assert.equal(r.by, "USDC contract #13: the receiver has no USDC trustline");
 });
 
-test("the old three-argument call still works, and public-pepe.json's own values win", async () => {
+test("tryPay asks the contracts public-pepe.json names", async () => {
   let seen: PublicPepe | undefined;
-  const base = { ...pub, channelGuard: "COLD", rpcUrl: "https://127.0.0.1:2", provider: APPROVED } as unknown as Parameters<typeof tryPay>[0];
-  // With three arguments the real simulation runs; it gets no answer here, so the call rejects.
-  await assert.rejects(tryPay(base as never, pub, parseTry({ action: "open" })), NO_ANSWER);
   const attempt: Attempt = async (a) => {
     seen = a.pub;
   };

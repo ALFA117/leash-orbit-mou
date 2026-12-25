@@ -3,7 +3,7 @@
  * exactly the testnet USDC a run needs, bought on the testnet DEX with a
  * strict-receive path payment (and sold back by the recover script).
  */
-import { Asset, Horizon, Keypair, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
+import { Asset, Horizon, type Keypair, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { HORIZON_TESTNET, sleep } from "./chain.ts";
 
 /** Circle's testnet USDC issuer. Its SAC address is checked against the target before use. */

@@ -10,7 +10,7 @@
  * `kit.multiSigners.adminOperation` / `operation` with
  * `kit.externalSigners.addEd25519FromSecret`, and `signAuthEntryWithSigners`.
  */
-import { Keypair, contract, xdr } from "@stellar/stellar-sdk";
+import { Keypair, contract, type xdr } from "@stellar/stellar-sdk";
 import {
   Ed25519Signer,
   MemoryStorage,

@@ -1,0 +1,12 @@
+{
+  "label": "public Pepe on channel-guard v6: approved merchant, 0.01 USDC (Stellar testnet)",
+  "account": "CAH2QQDHBL7TDUMKMBTA5JRBJ53OOFGCTNCXRWUOCYBCA4FUTOKSY3TP",
+  "ruleId": 1,
+  "guard": "CAFFXWGE5JUWJRPD77VLOZ7NGDUDFIEKB4JNJ3Z7HIQNWLDNYWOSGY3X",
+  "verifier": "CCWFGT6W3HZIZFTW6NU3OD2VMZVAHH5JBN36RM7SMO7EFUGG2LADTPYP",
+  "agentKeyFile": "../../../deployments/public-pepe.json",
+  "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "merchant": "GBTO6E3JVAR3CW6ZAZJTHRILF66WTCNAM3ZUE34YYJIULRVQYZ2NBRRK",
+  "price": "100000",
+  "expect": { "outcome": "settled" }
+}
