@@ -56,12 +56,20 @@ export interface SorobanOptions {
    * (simulation does not check the source account), so reads and dry runs need no funded account.
    */
   simulateUnfunded?: boolean;
+  /** Longest one RPC request may take, in ms, when no `server` is given. Default: no limit of our own. */
+  rpcTimeoutMs?: number;
+  /** Seconds a transaction stays valid after it is built. Default: 120. */
+  txTimeoutS?: number;
+  /** Runs when a send's turn comes, before anything is read or built for it. Throwing sends nothing. */
+  onTurn?: () => Promise<void> | void;
+  /** Runs with the hash just before the transaction is first handed to the network. Throwing sends nothing. */
+  onSubmit?: (txHash: string) => void;
 }
 
-/** Seconds a transaction stays valid after it is built. */
+/** Seconds a transaction stays valid after it is built, unless `txTimeoutS` says otherwise. */
 const TX_TIMEOUT_S = 120;
 /** How long past its time bound a transaction is still looked for: the RPC may report the last ledgers late. */
-const CONFIRM_MARGIN_MS = 10_000;
+export const CONFIRM_MARGIN_MS = 10_000;
 
 /** Per fee account, the end of its queue in this process. */
 const turns = new Map<string, Promise<void>>();
@@ -95,6 +103,9 @@ export class Soroban {
   readonly passphrase: string;
   private readonly pollMs: number;
   private readonly simulateUnfunded: boolean;
+  private readonly txTimeoutS: number;
+  private readonly onTurn?: SorobanOptions["onTurn"];
+  private readonly onSubmit?: SorobanOptions["onSubmit"];
 
   constructor(
     readonly dep: Deployment,
@@ -105,10 +116,13 @@ export class Soroban {
   ) {
     // Plain http only on this machine (a local quickstart node, or a test's fake RPC).
     const loopback = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(dep.rpcUrl);
-    this.server = options.server ?? new rpc.Server(dep.rpcUrl, { allowHttp: loopback });
+    this.server = options.server ?? new rpc.Server(dep.rpcUrl, { allowHttp: loopback, timeout: options.rpcTimeoutMs });
     this.passphrase = dep.networkPassphrase;
     this.pollMs = options.pollMs ?? 1_000;
     this.simulateUnfunded = dryRun && Boolean(options.simulateUnfunded);
+    this.txTimeoutS = options.txTimeoutS ?? TX_TIMEOUT_S;
+    this.onTurn = options.onTurn;
+    this.onSubmit = options.onSubmit;
   }
 
   /**
@@ -131,7 +145,7 @@ export class Soroban {
     const source = await this.account();
     return new TransactionBuilder(source, { fee: "2000000", networkPassphrase: this.passphrase })
       .addOperation(op)
-      .setTimeout(TX_TIMEOUT_S)
+      .setTimeout(this.txTimeoutS)
       .build();
   }
 
@@ -168,7 +182,11 @@ export class Soroban {
   ): Promise<TxResult> {
     const run = () => this.invokeNow(contract, method, args, auth, extraSigners, tamper);
     // A dry run sends nothing, so it needs no turn.
-    return this.dryRun ? run() : inTurn(this.submitter.publicKey(), run);
+    if (this.dryRun) return run();
+    return inTurn(this.submitter.publicKey(), async () => {
+      await this.onTurn?.();
+      return run();
+    });
   }
 
   private async invokeNow(
@@ -215,7 +233,8 @@ export class Soroban {
   private async submit(tx: Transaction): Promise<TxResult> {
     const txHash = Buffer.from(tx.hash()).toString("hex");
     // After its time bound the network refuses the transaction, so nothing waits longer than that.
-    const validUntil = Number(tx.timeBounds?.maxTime ?? 0) * 1000 || Date.now() + TX_TIMEOUT_S * 1000;
+    const validUntil = Number(tx.timeBounds?.maxTime ?? 0) * 1000 || Date.now() + this.txTimeoutS * 1000;
+    this.onSubmit?.(txHash);
     await this.send(tx, txHash, validUntil);
     return this.confirm(txHash, validUntil);
   }
