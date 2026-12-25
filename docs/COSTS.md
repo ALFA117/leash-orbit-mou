@@ -234,6 +234,8 @@ Output prices from OpenRouter's public model list (`https://openrouter.ai/api/v1
 | `mistralai/ministral-8b-2512` | $0.15 | $0.15 | about 667 times higher |
 | Leash Orbit Mou default (`PRICE_PER_TOKEN` and `INPUT_PRICE_PER_TOKEN` unset) | not charged | $100 | |
 
+On 2026-12-25 the same list had 490 models, 460 with a paid output price: median $2.20 per million, 453 of them at or above our $0.10 minimum. These are list prices, not demand for this project.
+
 **1,000 base units per token is a demo price, not a market price.** It stays the default so the live demo shows amounts large enough to read. The model in our recorded run is Qwen2.5-1.5B-Instruct, run locally (`web/proof.json`), smaller than all three above. To ask a market-like price, set the same value on both sides, for example `PRICE_PER_TOKEN=2 MAX_PRICE_PER_TOKEN=2` ($0.20 per million output tokens). The unit tests pay a 10-token answer at 3 base units per token between a real Provider and Pepe over a local WebSocket, on a simulated chain, not on testnet (`test/price.test.ts`). We have not recorded a testnet run at a low price yet.
 
 Limits of the price today:
