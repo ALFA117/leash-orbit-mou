@@ -1,0 +1,1104 @@
+event: text
+data: "When"
+
+event: voucher
+data: {"amount":"98000","tokens":1,"ms":0.6519590000025346,"price":"1000"}
+
+event: text
+data: " an"
+
+event: text
+data: " AI"
+
+event: voucher
+data: {"amount":"99000","tokens":1,"ms":1.1249170000010054,"price":"1000"}
+
+event: text
+data: " agent"
+
+event: voucher
+data: {"amount":"100000","tokens":1,"ms":1.0871669999978621,"price":"1000"}
+
+event: text
+data: " holds"
+
+event: voucher
+data: {"amount":"101000","tokens":1,"ms":1.2833749999990687,"price":"1000"}
+
+event: text
+data: " money"
+
+event: voucher
+data: {"amount":"103000","tokens":2,"ms":1.351875000000291,"price":"1000"}
+
+event: text
+data: ","
+
+event: text
+data: " it"
+
+event: text
+data: " can"
+
+event: voucher
+data: {"amount":"104000","tokens":1,"ms":1.3542500000039581,"price":"1000"}
+
+event: text
+data: " face"
+
+event: voucher
+data: {"amount":"105000","tokens":1,"ms":0.9363749999974971,"price":"1000"}
+
+event: text
+data: " several"
+
+event: voucher
+data: {"amount":"107000","tokens":2,"ms":0.6408339999979944,"price":"1000"}
+
+event: text
+data: " risks"
+
+event: voucher
+data: {"amount":"108000","tokens":1,"ms":0.662624999997206,"price":"1000"}
+
+event: text
+data: ","
+
+event: text
+data: " including"
+
+event: voucher
+data: {"amount":"110000","tokens":2,"ms":1.3455830000020796,"price":"1000"}
+
+event: text
+data: ":\n\n"
+
+event: voucher
+data: {"amount":"111000","tokens":1,"ms":1.2311249999984284,"price":"1000"}
+
+event: text
+data: "1"
+
+event: text
+data: "."
+
+event: text
+data: " **"
+
+event: voucher
+data: {"amount":"112000","tokens":1,"ms":1.1464169999962905,"price":"1000"}
+
+event: text
+data: "Fra"
+
+event: text
+data: "ud"
+
+event: voucher
+data: {"amount":"113000","tokens":1,"ms":1.3206669999999576,"price":"1000"}
+
+event: text
+data: "**:"
+
+event: text
+data: " The"
+
+event: voucher
+data: {"amount":"114000","tokens":1,"ms":1.3427499999961583,"price":"1000"}
+
+event: text
+data: " AI"
+
+event: voucher
+data: {"amount":"115000","tokens":1,"ms":1.2814169999983278,"price":"1000"}
+
+event: text
+data: " agent"
+
+event: voucher
+data: {"amount":"116000","tokens":1,"ms":1.3276669999977457,"price":"1000"}
+
+event: text
+data: " could"
+
+event: voucher
+data: {"amount":"117000","tokens":1,"ms":1.3490409999940312,"price":"1000"}
+
+event: text
+data: " be"
+
+event: voucher
+data: {"amount":"118000","tokens":1,"ms":1.3067919999957667,"price":"1000"}
+
+event: text
+data: " trick"
+
+event: voucher
+data: {"amount":"119000","tokens":1,"ms":1.4333750000005239,"price":"1000"}
+
+event: text
+data: "ed"
+
+event: text
+data: " into"
+
+event: voucher
+data: {"amount":"120000","tokens":1,"ms":1.4077910000050906,"price":"1000"}
+
+event: text
+data: " spending"
+
+event: voucher
+data: {"amount":"122000","tokens":2,"ms":1.2631659999969997,"price":"1000"}
+
+event: text
+data: " the"
+
+event: voucher
+data: {"amount":"123000","tokens":1,"ms":1.3964589999959571,"price":"1000"}
+
+event: text
+data: " money"
+
+event: voucher
+data: {"amount":"124000","tokens":1,"ms":1.3502500000031432,"price":"1000"}
+
+event: text
+data: " by"
+
+event: voucher
+data: {"amount":"125000","tokens":1,"ms":1.1755410000041593,"price":"1000"}
+
+event: text
+data: " hackers"
+
+event: voucher
+data: {"amount":"126000","tokens":1,"ms":1.1604589999988093,"price":"1000"}
+
+event: text
+data: " or"
+
+event: voucher
+data: {"amount":"127000","tokens":1,"ms":1.0930829999997513,"price":"1000"}
+
+event: text
+data: " other"
+
+event: voucher
+data: {"amount":"128000","tokens":1,"ms":1.1804170000032173,"price":"1000"}
+
+event: text
+data: " malicious"
+
+event: voucher
+data: {"amount":"130000","tokens":2,"ms":0.7807910000046832,"price":"1000"}
+
+event: text
+data: " actors"
+
+event: voucher
+data: {"amount":"132000","tokens":2,"ms":0.43012499999895226,"price":"1000"}
+
+event: text
+data: ".\n"
+
+event: text
+data: "2"
+
+event: text
+data: "."
+
+event: text
+data: " **"
+
+event: voucher
+data: {"amount":"133000","tokens":1,"ms":0.4379579999949783,"price":"1000"}
+
+event: text
+data: "Mis"
+
+event: voucher
+data: {"amount":"134000","tokens":1,"ms":0.6040420000063023,"price":"1000"}
+
+event: text
+data: "use"
+
+event: text
+data: "**:"
+
+event: voucher
+data: {"amount":"135000","tokens":1,"ms":0.374415999998746,"price":"1000"}
+
+event: text
+data: " The"
+
+event: voucher
+data: {"amount":"136000","tokens":1,"ms":0.35574999999516876,"price":"1000"}
+
+event: text
+data: " AI"
+
+event: text
+data: " agent"
+
+event: voucher
+data: {"amount":"137000","tokens":1,"ms":0.34649999999965075,"price":"1000"}
+
+event: text
+data: " might"
+
+event: voucher
+data: {"amount":"139000","tokens":2,"ms":0.5114580000008573,"price":"1000"}
+
+event: text
+data: " be"
+
+event: text
+data: " used"
+
+event: voucher
+data: {"amount":"140000","tokens":1,"ms":0.3836670000018785,"price":"1000"}
+
+event: text
+data: " to"
+
+event: voucher
+data: {"amount":"141000","tokens":1,"ms":0.41437500000029104,"price":"1000"}
+
+event: text
+data: " fund"
+
+event: voucher
+data: {"amount":"142000","tokens":1,"ms":0.42158399999607354,"price":"1000"}
+
+event: text
+data: " illegal"
+
+event: voucher
+data: {"amount":"143000","tokens":1,"ms":0.42579200000182027,"price":"1000"}
+
+event: text
+data: " activities"
+
+event: voucher
+data: {"amount":"146000","tokens":3,"ms":0.5000829999989946,"price":"1000"}
+
+event: text
+data: " or"
+
+event: text
+data: " other"
+
+event: voucher
+data: {"amount":"147000","tokens":1,"ms":0.43658299999515293,"price":"1000"}
+
+event: text
+data: " unauthorized"
+
+event: voucher
+data: {"amount":"150000","tokens":3,"ms":0.5904159999990952,"price":"1000"}
+
+event: text
+data: " purposes"
+
+event: voucher
+data: {"amount":"152000","tokens":2,"ms":0.5223330000007991,"price":"1000"}
+
+event: text
+data: ".\n"
+
+event: text
+data: "3"
+
+event: text
+data: "."
+
+event: voucher
+data: {"amount":"153000","tokens":1,"ms":1.0153749999954016,"price":"1000"}
+
+event: text
+data: " **"
+
+event: text
+data: "Ins"
+
+event: voucher
+data: {"amount":"154000","tokens":1,"ms":1.0679999999993015,"price":"1000"}
+
+event: text
+data: "ufficient"
+
+event: voucher
+data: {"amount":"156000","tokens":2,"ms":1.0723749999961,"price":"1000"}
+
+event: text
+data: " Funds"
+
+event: voucher
+data: {"amount":"157000","tokens":1,"ms":0.7562090000064927,"price":"1000"}
+
+event: text
+data: "**:"
+
+event: text
+data: " The"
+
+event: voucher
+data: {"amount":"158000","tokens":1,"ms":1.049165999997058,"price":"1000"}
+
+event: text
+data: " AI"
+
+event: voucher
+data: {"amount":"159000","tokens":1,"ms":1.1667500000039581,"price":"1000"}
+
+event: text
+data: " agent"
+
+event: voucher
+data: {"amount":"160000","tokens":1,"ms":0.930000000000291,"price":"1000"}
+
+event: text
+data: " might"
+
+event: voucher
+data: {"amount":"161000","tokens":1,"ms":1.0415000000066357,"price":"1000"}
+
+event: text
+data: " not"
+
+event: voucher
+data: {"amount":"162000","tokens":1,"ms":0.457750000001397,"price":"1000"}
+
+event: text
+data: " have"
+
+event: voucher
+data: {"amount":"163000","tokens":1,"ms":0.6456249999973807,"price":"1000"}
+
+event: text
+data: " enough"
+
+event: voucher
+data: {"amount":"164000","tokens":1,"ms":0.47312500000407454,"price":"1000"}
+
+event: text
+data: " funds"
+
+event: voucher
+data: {"amount":"166000","tokens":2,"ms":0.3770829999994021,"price":"1000"}
+
+event: text
+data: " to"
+
+event: text
+data: " cover"
+
+event: voucher
+data: {"amount":"167000","tokens":1,"ms":0.39870800000062445,"price":"1000"}
+
+event: text
+data: " the"
+
+event: voucher
+data: {"amount":"168000","tokens":1,"ms":0.5339170000006561,"price":"1000"}
+
+event: text
+data: " transactions"
+
+event: voucher
+data: {"amount":"171000","tokens":3,"ms":0.37783300000592135,"price":"1000"}
+
+event: text
+data: ","
+
+event: text
+data: " leading"
+
+event: voucher
+data: {"amount":"173000","tokens":2,"ms":0.3631669999958831,"price":"1000"}
+
+event: text
+data: " to"
+
+event: text
+data: " a"
+
+event: voucher
+data: {"amount":"174000","tokens":1,"ms":0.3790000000008149,"price":"1000"}
+
+event: text
+data: " shortage"
+
+event: voucher
+data: {"amount":"175000","tokens":1,"ms":0.4824579999985872,"price":"1000"}
+
+event: text
+data: ".\n"
+
+event: voucher
+data: {"amount":"176000","tokens":1,"ms":0.4340830000001006,"price":"1000"}
+
+event: text
+data: "4"
+
+event: text
+data: "."
+
+event: text
+data: " **"
+
+event: voucher
+data: {"amount":"177000","tokens":1,"ms":0.38079199999629054,"price":"1000"}
+
+event: text
+data: "Security"
+
+event: voucher
+data: {"amount":"178000","tokens":1,"ms":0.4585829999996349,"price":"1000"}
+
+event: text
+data: " Bre"
+
+event: voucher
+data: {"amount":"179000","tokens":1,"ms":0.399874999995518,"price":"1000"}
+
+event: text
+data: "aches"
+
+event: voucher
+data: {"amount":"180000","tokens":1,"ms":0.45345800000359304,"price":"1000"}
+
+event: text
+data: "**:"
+
+event: voucher
+data: {"amount":"181000","tokens":1,"ms":0.38799999999901047,"price":"1000"}
+
+event: text
+data: " The"
+
+event: voucher
+data: {"amount":"182000","tokens":1,"ms":0.4377909999966505,"price":"1000"}
+
+event: text
+data: " AI"
+
+event: text
+data: " agent"
+
+event: voucher
+data: {"amount":"183000","tokens":1,"ms":0.9987910000054399,"price":"1000"}
+
+event: text
+data: " could"
+
+event: voucher
+data: {"amount":"185000","tokens":2,"ms":1.1002089999965392,"price":"1000"}
+
+event: text
+data: " be"
+
+event: text
+data: " compromised"
+
+event: voucher
+data: {"amount":"188000","tokens":3,"ms":0.9887499999967986,"price":"1000"}
+
+event: text
+data: ","
+
+event: text
+data: " allowing"
+
+event: voucher
+data: {"amount":"190000","tokens":2,"ms":1.178249999997206,"price":"1000"}
+
+event: text
+data: " unauthorized"
+
+event: voucher
+data: {"amount":"192000","tokens":2,"ms":1.1547089999949094,"price":"1000"}
+
+event: text
+data: " access"
+
+event: voucher
+data: {"amount":"194000","tokens":2,"ms":0.2843339999963064,"price":"1000"}
+
+event: text
+data: " to"
+
+event: text
+data: " the"
+
+event: voucher
+data: {"amount":"195000","tokens":1,"ms":0.23449999999866122,"price":"1000"}
+
+event: text
+data: " funds"
+
+event: voucher
+data: {"amount":"196000","tokens":1,"ms":0.31766699999570847,"price":"1000"}
+
+event: text
+data: ".\n\n"
+
+event: voucher
+data: {"amount":"197000","tokens":1,"ms":0.1920830000017304,"price":"1000"}
+
+event: text
+data: "To"
+
+event: text
+data: " limit"
+
+event: voucher
+data: {"amount":"198000","tokens":1,"ms":0.18595900000218535,"price":"1000"}
+
+event: text
+data: " the"
+
+event: voucher
+data: {"amount":"199000","tokens":1,"ms":0.19520800000464078,"price":"1000"}
+
+event: text
+data: " damage"
+
+event: voucher
+data: {"amount":"201000","tokens":2,"ms":0.30291700000088895,"price":"1000"}
+
+event: text
+data: ","
+
+event: text
+data: " a"
+
+event: text
+data: " spending"
+
+event: voucher
+data: {"amount":"203000","tokens":2,"ms":0.22925000000395812,"price":"1000"}
+
+event: text
+data: " policy"
+
+event: voucher
+data: {"amount":"204000","tokens":1,"ms":0.197041999999783,"price":"1000"}
+
+event: text
+data: " can"
+
+event: voucher
+data: {"amount":"205000","tokens":1,"ms":0.1839170000021113,"price":"1000"}
+
+event: text
+data: " be"
+
+event: voucher
+data: {"amount":"206000","tokens":1,"ms":0.1772080000009737,"price":"1000"}
+
+event: text
+data: " implemented"
+
+event: voucher
+data: {"amount":"208000","tokens":2,"ms":0.18720800000301097,"price":"1000"}
+
+event: text
+data: "."
+
+event: text
+data: " This"
+
+event: voucher
+data: {"amount":"209000","tokens":1,"ms":0.22470799999427982,"price":"1000"}
+
+event: text
+data: " policy"
+
+event: voucher
+data: {"amount":"211000","tokens":2,"ms":0.24333299999852898,"price":"1000"}
+
+event: text
+data: " should"
+
+event: voucher
+data: {"amount":"212000","tokens":1,"ms":0.2260840000017197,"price":"1000"}
+
+event: text
+data: ":\n\n"
+
+event: voucher
+data: {"amount":"213000","tokens":1,"ms":0.24345899999752874,"price":"1000"}
+
+event: text
+data: "1"
+
+event: text
+data: "."
+
+event: text
+data: " **"
+
+event: voucher
+data: {"amount":"214000","tokens":1,"ms":0.2679580000040005,"price":"1000"}
+
+event: text
+data: "Set"
+
+event: text
+data: " Limits"
+
+event: voucher
+data: {"amount":"216000","tokens":2,"ms":0.30541700000321725,"price":"1000"}
+
+event: text
+data: "**:"
+
+event: text
+data: " Define"
+
+event: voucher
+data: {"amount":"218000","tokens":2,"ms":0.42091700000310084,"price":"1000"}
+
+event: text
+data: " how"
+
+event: voucher
+data: {"amount":"219000","tokens":1,"ms":0.3361250000016298,"price":"1000"}
+
+event: text
+data: " much"
+
+event: voucher
+data: {"amount":"220000","tokens":1,"ms":0.3340420000022277,"price":"1000"}
+
+event: text
+data: " money"
+
+event: voucher
+data: {"amount":"221000","tokens":1,"ms":0.3354170000020531,"price":"1000"}
+
+event: text
+data: " can"
+
+event: voucher
+data: {"amount":"222000","tokens":1,"ms":0.38558300000295276,"price":"1000"}
+
+event: text
+data: " be"
+
+event: text
+data: " spent"
+
+event: voucher
+data: {"amount":"223000","tokens":1,"ms":0.4417080000057467,"price":"1000"}
+
+event: text
+data: " at"
+
+event: voucher
+data: {"amount":"224000","tokens":1,"ms":0.42787500000122236,"price":"1000"}
+
+event: text
+data: " any"
+
+event: voucher
+data: {"amount":"225000","tokens":1,"ms":0.9714170000006561,"price":"1000"}
+
+event: text
+data: " given"
+
+event: voucher
+data: {"amount":"226000","tokens":1,"ms":0.6872920000023441,"price":"1000"}
+
+event: text
+data: " time"
+
+event: voucher
+data: {"amount":"227000","tokens":1,"ms":0.4755829999994603,"price":"1000"}
+
+event: text
+data: ".\n"
+
+event: text
+data: "2"
+
+event: voucher
+data: {"amount":"228000","tokens":1,"ms":0.5737910000025295,"price":"1000"}
+
+event: text
+data: "."
+
+event: text
+data: " **"
+
+event: text
+data: "Require"
+
+event: voucher
+data: {"amount":"230000","tokens":2,"ms":0.3858749999999418,"price":"1000"}
+
+event: text
+data: " Verification"
+
+event: voucher
+data: {"amount":"232000","tokens":2,"ms":0.38920800000050804,"price":"1000"}
+
+event: text
+data: "**:"
+
+event: voucher
+data: {"amount":"233000","tokens":1,"ms":0.3943329999965499,"price":"1000"}
+
+event: text
+data: " Require"
+
+event: voucher
+data: {"amount":"235000","tokens":2,"ms":0.4847089999966556,"price":"1000"}
+
+event: text
+data: " the"
+
+event: text
+data: " AI"
+
+event: voucher
+data: {"amount":"236000","tokens":1,"ms":0.33354200000030687,"price":"1000"}
+
+event: text
+data: " agent"
+
+event: voucher
+data: {"amount":"237000","tokens":1,"ms":0.34804100000474136,"price":"1000"}
+
+event: text
+data: " to"
+
+event: voucher
+data: {"amount":"238000","tokens":1,"ms":0.37395899999683024,"price":"1000"}
+
+event: text
+data: " provide"
+
+event: voucher
+data: {"amount":"239000","tokens":1,"ms":0.5037500000034925,"price":"1000"}
+
+event: text
+data: " proof"
+
+event: voucher
+data: {"amount":"241000","tokens":2,"ms":0.32074999999895226,"price":"1000"}
+
+event: text
+data: " of"
+
+event: text
+data: " funds"
+
+event: voucher
+data: {"amount":"242000","tokens":1,"ms":0.38562500000261934,"price":"1000"}
+
+event: text
+data: " before"
+
+event: voucher
+data: {"amount":"244000","tokens":2,"ms":0.33304100000532344,"price":"1000"}
+
+event: text
+data: " spending"
+
+event: voucher
+data: {"amount":"246000","tokens":2,"ms":0.3702080000002752,"price":"1000"}
+
+event: text
+data: ".\n"
+
+event: text
+data: "3"
+
+event: text
+data: "."
+
+event: text
+data: " **"
+
+event: voucher
+data: {"amount":"247000","tokens":1,"ms":0.5463749999980791,"price":"1000"}
+
+event: text
+data: "Monitor"
+
+event: voucher
+data: {"amount":"248000","tokens":1,"ms":0.5100840000013704,"price":"1000"}
+
+event: text
+data: " Transactions"
+
+event: voucher
+data: {"amount":"251000","tokens":3,"ms":0.5614169999971637,"price":"1000"}
+
+event: text
+data: "**:"
+
+event: voucher
+data: {"amount":"252000","tokens":1,"ms":0.8221669999984442,"price":"1000"}
+
+event: text
+data: " Contin"
+
+event: voucher
+data: {"amount":"253000","tokens":1,"ms":1.0264169999936712,"price":"1000"}
+
+event: text
+data: "uously"
+
+event: voucher
+data: {"amount":"254000","tokens":1,"ms":1.1396250000034343,"price":"1000"}
+
+event: text
+data: " monitor"
+
+event: voucher
+data: {"amount":"256000","tokens":2,"ms":0.7738339999996242,"price":"1000"}
+
+event: text
+data: " transactions"
+
+event: voucher
+data: {"amount":"258000","tokens":2,"ms":0.5499580000032438,"price":"1000"}
+
+event: text
+data: " to"
+
+event: voucher
+data: {"amount":"259000","tokens":1,"ms":0.45491699999547563,"price":"1000"}
+
+event: text
+data: " detect"
+
+event: voucher
+data: {"amount":"260000","tokens":1,"ms":0.42254200000024866,"price":"1000"}
+
+event: text
+data: " any"
+
+event: voucher
+data: {"amount":"261000","tokens":1,"ms":0.5768749999988358,"price":"1000"}
+
+event: text
+data: " unusual"
+
+event: voucher
+data: {"amount":"263000","tokens":2,"ms":0.3532500000001164,"price":"1000"}
+
+event: text
+data: " activity"
+
+event: voucher
+data: {"amount":"265000","tokens":2,"ms":0.36454199999570847,"price":"1000"}
+
+event: text
+data: ".\n"
+
+event: text
+data: "4"
+
+event: text
+data: "."
+
+event: text
+data: " **"
+
+event: voucher
+data: {"amount":"266000","tokens":1,"ms":0.3181250000052387,"price":"1000"}
+
+event: text
+data: "Alert"
+
+event: voucher
+data: {"amount":"267000","tokens":1,"ms":0.4835830000010901,"price":"1000"}
+
+event: text
+data: " Authorities"
+
+event: voucher
+data: {"amount":"269000","tokens":2,"ms":0.3502500000031432,"price":"1000"}
+
+event: text
+data: "**:"
+
+event: voucher
+data: {"amount":"270000","tokens":1,"ms":0.32441600000311155,"price":"1000"}
+
+event: text
+data: " If"
+
+event: voucher
+data: {"amount":"271000","tokens":1,"ms":0.30720799999835435,"price":"1000"}
+
+event: text
+data: " a"
+
+event: text
+data: " significant"
+
+event: voucher
+data: {"amount":"273000","tokens":2,"ms":0.32474999999976717,"price":"1000"}
+
+event: text
+data: " amount"
+
+event: voucher
+data: {"amount":"275000","tokens":2,"ms":0.29349999999976717,"price":"1000"}
+
+event: text
+data: " is"
+
+event: text
+data: " spent"
+
+event: voucher
+data: {"amount":"277000","tokens":2,"ms":0.5010409999958938,"price":"1000"}
+
+event: text
+data: " without"
+
+event: voucher
+data: {"amount":"278000","tokens":1,"ms":0.5031250000029104,"price":"1000"}
+
+event: text
+data: " proper"
+
+event: voucher
+data: {"amount":"280000","tokens":2,"ms":0.506333999997878,"price":"1000"}
+
+event: text
+data: " authorization"
+
+event: voucher
+data: {"amount":"282000","tokens":2,"ms":0.5215420000022277,"price":"1000"}
+
+event: text
+data: ","
+
+event: voucher
+data: {"amount":"283000","tokens":1,"ms":0.3911249999946449,"price":"1000"}
+
+event: text
+data: " alert"
+
+event: voucher
+data: {"amount":"284000","tokens":1,"ms":0.5183749999996508,"price":"1000"}
+
+event: text
+data: " the"
+
+event: voucher
+data: {"amount":"285000","tokens":1,"ms":0.5707499999989523,"price":"1000"}
+
+event: text
+data: " appropriate"
+
+event: voucher
+data: {"amount":"287000","tokens":2,"ms":0.5956660000010743,"price":"1000"}
+
+event: text
+data: " authorities"
+
+event: voucher
+data: {"amount":"289000","tokens":2,"ms":0.4649169999975129,"price":"1000"}
+
+event: text
+data: ".\n\n"
+
+event: voucher
+data: {"amount":"290000","tokens":1,"ms":0.3467079999973066,"price":"1000"}
+
+event: text
+data: "By"
+
+event: text
+data: " implementing"
+
+event: voucher
+data: {"amount":"293000","tokens":3,"ms":0.513874999996915,"price":"1000"}
+
+event: text
+data: " such"
+
+event: voucher
+data: {"amount":"294000","tokens":1,"ms":0.3883750000022701,"price":"1000"}
+
+event: text
+data: " a"
+
+event: text
+data: " policy"
+
+event: voucher
+data: {"amount":"296000","tokens":2,"ms":0.3258750000022701,"price":"1000"}
+
+event: text
+data: ","
+
+event: text
+data: " the"
+
+event: voucher
+data: {"amount":"297000","tokens":1,"ms":0.3297500000044238,"price":"1000"}
+
+event: text
+data: " risk"
+
+event: voucher
+data: {"amount":"298000","tokens":1,"ms":0.48516599999857135,"price":"1000"}
+
+event: text
+data: " of"
+
+event: text
+data: " misuse"
+
+event: voucher
+data: {"amount":"300000","tokens":2,"ms":0.3517500000016298,"price":"1000"}
+
+event: text
+data: " and"
+
+event: voucher
+data: {"amount":"301000","tokens":1,"ms":0.3144170000014128,"price":"1000"}
+
+event: text
+data: " fraud"
+
+event: voucher
+data: {"amount":"302000","tokens":1,"ms":0.339417000002868,"price":"1000"}
+
+event: text
+data: " can"
+
+event: voucher
+data: {"amount":"303000","tokens":1,"ms":0.3762079999942216,"price":"1000"}
+
+event: text
+data: " be"
+
+event: text
+data: " significantly"
+
+event: voucher
+data: {"amount":"306000","tokens":3,"ms":0.3337919999976293,"price":"1000"}
+
+event: text
+data: " reduced"
+
+event: voucher
+data: {"amount":"308000","tokens":2,"ms":0.33712499999819556,"price":"1000"}
+
+event: text
+data: "."
+
+event: done
+data: {"text":"When an AI agent holds money, it can face several risks, including:\n\n1. **Fraud**: The AI agent could be tricked into spending the money by hackers or other malicious actors.\n2. **Misuse**: The AI agent might be used to fund illegal activities or other unauthorized purposes.\n3. **Insufficient Funds**: The AI agent might not have enough funds to cover the transactions, leading to a shortage.\n4. **Security Breaches**: The AI agent could be compromised, allowing unauthorized access to the funds.\n\nTo limit the damage, a spending policy can be implemented. This policy should:\n\n1. **Set Limits**: Define how much money can be spent at any given time.\n2. **Require Verification**: Require the AI agent to provide proof of funds before spending.\n3. **Monitor Transactions**: Continuously monitor transactions to detect any unusual activity.\n4. **Alert Authorities**: If a significant amount is spent without proper authorization, alert the appropriate authorities.\n\nBy implementing such a policy, the risk of misuse and fraud can be significantly reduced.","tokens":211,"vouchers":155,"paid":"211000","model":"Qwen2.5-1.5B-Instruct","reportedOutputTokens":213,"finish":"stop"}
+
