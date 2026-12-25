@@ -430,6 +430,26 @@ export class Provider {
     return closing || s.abort.signal.aborted;
   }
 
+  /**
+   * Serves one answer on one channel. The order matters: each step protects the provider before the next one
+   * costs it something.
+   *
+   * 1. The prompt's size, before anything is read or run.
+   * 2. `admit`: the channel on-chain is known code, pays this provider, in USDC, and is not closing.
+   * 3. Proof: the client signs a fresh challenge with the channel's voucher key. No credit before that.
+   * 4. Takes the channel: one connection at a time, with no `await` between the last check and `live.set`.
+   * 5. Old debt: `resume` settles what it can. The rest goes in "ready" as `unpaid`, for the first voucher.
+   * 6. The prompt, if it is charged (and a debt that fills the credit window), is paid before the model runs.
+   * 7. Streams. A batch is held back until the vouchers leave room for it.
+   *
+   * What the provider never goes past:
+   * - CREDIT_TOKENS (32) of unpaid text per channel, not per request. One batch larger than that is sent only
+   *   when everything before it is paid;
+   * - what the deposit can still pay: `maxTokens` is cut to it;
+   * - one credit window without a new look at the channel: before the next one it is read again, because a
+   *   voucher on a closing channel may pay nothing;
+   * - a voucher that is not on disk: if it cannot be saved, nothing more is served.
+   */
   private async serve(ws: WebSocket, s: Session, msg: Extract<AgentMsg, { type: "open" }>): Promise<void> {
     // Before anything costs the provider: no channel read, no model, no voucher asked.
     const promptTokens = inputTokens(msg.prompt);

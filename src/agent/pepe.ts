@@ -466,6 +466,25 @@ export class Pepe {
     if (c && unpaid > 0n) this.book.addSigned(c.channel, unpaid);
   }
 
+  /**
+   * Asks for one answer and pays for it, voucher by voucher, over one WebSocket. No transaction is sent.
+   *
+   * 1. Open: names the channel, with Pepe's best voucher so far (`resume`), which settles what it already signed.
+   * 2. Prove: signs the provider's random challenge, if it sends one. A proof moves no money.
+   * 3. Ready: accepts one price, once. Refused here, before any voucher: a price above Pepe's caps, another
+   *    idea of what is already paid, more old debt than Pepe takes on, more prompt tokens than Pepe counts.
+   * 4. Tokens: counts them itself, from the text that arrived, and works out the new total.
+   * 5. Pays: signs a voucher for that total, writes it in the channel book, and only then sends it. A crash
+   *    in between leaves Pepe believing it paid more than it did, never less.
+   * 6. Done, an error, a cancel or silence: hangs up. What arrived before a cancel is still paid.
+   *
+   * A voucher is cumulative, so signing one is agreeing to its whole amount. Pepe never signs past:
+   * - the text it received, at the accepted price, plus the prompt's price and old debt accepted in step 3.
+   *   A provider that claims more gets nothing further;
+   * - its price caps (`maxPricePerToken`, `maxInputPricePerToken`);
+   * - the cap for one request: twice `maxTokens` at Pepe's highest price, plus the prompt and the old debt;
+   * - the channel's deposit, when the book knows it (every channel opened or reused by `ensureChannel`).
+   */
   ask(url: string, c: SavedChannel, prompt: Prompt, maxTokens: number, ev: AskEvents = {}): Promise<AskResult> {
     // Nothing is sent and nothing is signed for a request that is already over.
     if (ev.signal?.aborted) return Promise.reject(new CancelledError());
