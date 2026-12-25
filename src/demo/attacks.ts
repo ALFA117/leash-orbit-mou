@@ -214,11 +214,22 @@ export const ATTACKS: AttackDef[] = [
   attack({ id: "over-budget", title: "Pepe opens a 6 USDC channel; its daily budget is 5 USDC", who: "agent", expect: 4105 }, async (def, a) => {
     // Always 1 USDC over the budget, whatever the owner set, and simulated only: if the guard let it pass, no money would be locked.
     const limit = BigInt(a.dep.dailyLimit);
+    const open = async (amount: bigint, why: string) => {
+      const r = await expectBlocked(a, { ...def, title: `Pepe opens a ${fmtUsdc(amount)} channel; ${why}` }, () =>
+        openChannel(simulateOnly(a.sb), a.agent, { provider: a.dep.provider, amount, refundWaitingPeriod: 12, commitment: a.commitment }),
+      );
+      return { ...r, detail: `simulated only: ${r.detail}` };
+    };
     const amount = limit + USDC(1);
-    const r = await expectBlocked(a, { ...def, title: `Pepe opens a ${fmtUsdc(amount)} channel; its daily budget is ${fmtUsdc(limit)}` }, () =>
-      openChannel(simulateOnly(a.sb), a.agent, { provider: a.dep.provider, amount, refundWaitingPeriod: 12, commitment: a.commitment }),
-    );
-    return { ...r, detail: `simulated only: ${r.detail}` };
+    const first = await open(amount, `its daily budget is ${fmtUsdc(limit)}`);
+    // The owner raised the budget above what Pepe holds: USDC refuses before the guard is asked, which proves
+    // nothing about the budget. Ask for just over what is left of today's instead, which Pepe may well hold.
+    const noFunds = (r: AttackResult) => r.otherRefusal === true && r.by.includes(`contract ${a.dep.usdc.slice(0, 6)}`);
+    if (!noFunds(first)) return first;
+    const spent = (await a.sb.read(a.dep.channelGuard, "spent_today", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as bigint;
+    const left = limit > spent ? limit - spent : 0n;
+    const second = left + USDC(0.1) < amount ? await open(left + USDC(0.1), `only ${fmtUsdc(left)} is left of its daily budget`) : first;
+    return noFunds(second) ? { ...second, by: "refused for another reason: Pepe holds less USDC than its daily budget. Set a lower daily limit and try again", detail: `simulated only: the USDC contract refused before channel-guard was asked; ${second.detail.replace(/^simulated only: /, "")}` } : second;
   }),
   attack({ id: "direct-transfer", title: "Pepe pays 1 USDC directly, skipping channels (even to the approved provider)", who: "agent", expect: 4116 }, (def, a) =>
     expectBlocked(a, def, () => directTransfer(a.sb, a.agent, a.dep.provider, USDC(1))),

@@ -1,6 +1,7 @@
 /** One test for each problem the runs on testnet found (docs/evidence/testing/live.md) that needs no network to show. */
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { scValToNative, type xdr } from "@stellar/stellar-sdk";
 import { ATTACK_MAX_TOKENS, ATTACK_PROMPT, ATTACKS, answerNeeds, withLiveRules } from "../src/demo/attacks.ts";
 import type { AddressInfo } from "node:net";
 import { runAgent } from "../src/agent/agent-run.ts";
@@ -8,6 +9,7 @@ import { createGateway, payWithPepe } from "../src/gateway/gateway.ts";
 import type { Llm } from "../src/lib/llm.ts";
 import { reclaimAll } from "../src/agent/reclaim-all.ts";
 import type { Actors } from "../src/lib/actors.ts";
+import { SorobanError } from "../src/lib/soroban.ts";
 import { closeAll, sleep, world } from "./protocol-harness.ts";
 
 after(closeAll);
@@ -35,6 +37,34 @@ test("the over-budget attack asks for more than the limit on-chain, and cannot s
   const r = await byId("over-budget").run(a, {});
   assert.match(r.title, /opens a 13 USDC channel; its daily budget is 12 USDC/);
   assert.equal(w.chain.invokes.at(-1)!.args[5], 130_000_000n);
+});
+
+test("with a daily limit above Pepe's balance, the over-budget attack still reaches the guard", async () => {
+  const w = world();
+  const a = w.pepe().a as Actors;
+  a.dep = { ...a.dep, dailyLimit: "100000000" }; // 10 USDC a day
+  const run = async (balance: bigint, spent: bigint) => {
+    const asked: bigint[] = [];
+    const refuse = (contract: string, code: number) => new SorobanError("HostError", undefined, [{ contract, code }]);
+    const sb = Object.assign(Object.create(a.sb), {
+      dryRun: true,
+      read: async (_c: string, fn: string) => (fn === "spent_today" ? spent : undefined),
+      invoke: async (_c: string, _fn: string, args: xdr.ScVal[]) => {
+        const amount = scValToNative(args[5]!) as bigint;
+        asked.push(amount);
+        throw amount > balance ? refuse(a.dep.usdc, 10) : refuse(a.dep.channelGuard, 4105);
+      },
+    });
+    return { asked, r: await byId("over-budget").run({ ...a, sb } as Actors, {}) };
+  };
+  const enough = await run(90_000_000n, 55_500_000n);
+  assert.deepEqual(enough.asked, [110_000_000n, 45_500_000n]);
+  assert.equal(enough.r.blocked, true, enough.r.by);
+  assert.match(enough.r.title, /opens a 4\.55 USDC channel; only 4\.45 USDC is left of its daily budget/);
+  // Pepe holds less than what is left: no amount over the budget reaches the guard, and it says what to do
+  const poor = await run(10_000_000n, 0n);
+  assert.equal(poor.r.blocked, false);
+  assert.match(poor.r.by, /Pepe holds less USDC than its daily budget\. Set a lower daily limit/);
 });
 
 test("pnpm reclaim takes the money back from every provider, not only the first", async () => {
