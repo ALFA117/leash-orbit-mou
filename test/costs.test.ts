@@ -8,7 +8,9 @@ import {
   cursorLedger,
   describeCall,
   entryChanges,
+  feeSharePercent,
   feeSplit,
+  feeUsd,
   hashesInJson,
   hashesInMarkdown,
   isPriced,
@@ -16,6 +18,7 @@ import {
   recordedBreakEven,
   scanFinished,
   table,
+  tokensForFeeShare,
   voucherAmount,
   xlm,
   type Call,
@@ -220,4 +223,21 @@ test("recordedBreakEven picks the close to add and the latest G-to-G payment", (
   assert.match(med.close?.basis ?? "", /median of 2/);
   // No payment recorded: no break-even.
   assert.equal(recordedBreakEven(rows.filter((r) => r.step !== "g_to_g_transfer"), { currentChannels: new Set() }).opens[0]?.n, undefined);
+});
+
+test("fixed cost per channel: tokens needed for a fee share, in exact integers", () => {
+  // The recorded v6 run of 2026-12-24: open 353,023 + close 22,446 stroops, XLM at $0.117294.
+  const fee = { feeStroops: 353_023n + 22_446n, xlmMicroUsd: 117_294n };
+  assert.equal(feeUsd(fee), "0.004404");
+  assert.equal(tokensForFeeShare({ ...fee, priceBaseUnits: 1_000n }, 1n), 4_405n);
+  assert.equal(tokensForFeeShare({ ...fee, priceBaseUnits: 1_000n }, 5n), 881n);
+  assert.equal(tokensForFeeShare({ ...fee, priceBaseUnits: 20n }, 1n), 220_202n);
+  assert.equal(tokensForFeeShare({ ...fee, priceBaseUnits: 2n }, 1n), 2_202_014n);
+  assert.equal(feeSharePercent({ ...fee, priceBaseUnits: 1_000n }, 308n), "14.30%");
+  // A fully spent 0.5 USDC channel carries the same value at any price, so the same share.
+  for (const price of [1_000n, 20n, 2n]) assert.equal(feeSharePercent({ ...fee, priceBaseUnits: price }, 5_000_000n / price), "0.88%");
+  // The boundary is strict: one token fewer is at or above the share.
+  const i = { feeStroops: 100_000n, xlmMicroUsd: 1_000_000n, priceBaseUnits: 10n }; // $0.01 fee, $0.000001 a token
+  assert.equal(tokensForFeeShare(i, 1n), 1_000_001n, "1,000,000 tokens is exactly 1%, not under it");
+  assert.throws(() => tokensForFeeShare({ ...i, priceBaseUnits: 0n }, 1n));
 });

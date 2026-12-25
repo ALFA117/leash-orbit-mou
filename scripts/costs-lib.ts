@@ -172,6 +172,51 @@ export function breakEven(channelFees: bigint, perPayment: bigint): number {
   return Number((channelFees + perPayment - 1n) / perPayment);
 }
 
+/**
+ * Fixed cost per channel against what it carries. The open and the close are paid once per
+ * channel, whatever the token price, so their share of the value is fees / (tokens x price).
+ * All amounts are integers: fees in stroops, the XLM price in millionths of a dollar, token
+ * prices in USDC base units (1e-7 USDC), and 1 USDC = $1.
+ */
+export interface FeeShareInput {
+  /** Fees paid once per channel (open + close), in stroops. */
+  feeStroops: bigint;
+  /** The XLM price in millionths of a dollar: $0.117294 is 117_294n. */
+  xlmMicroUsd: bigint;
+  /** The price per token in USDC base units. */
+  priceBaseUnits: bigint;
+}
+
+/** The fixed cost in dollars, with `digits` decimals (rounded down): stroops x price / 1e13. */
+export function feeUsd(i: Pick<FeeShareInput, "feeStroops" | "xlmMicroUsd">, digits = 6): string {
+  const scaled = (i.feeStroops * i.xlmMicroUsd * 10n ** BigInt(digits)) / 10n ** 13n;
+  const s = scaled.toString().padStart(digits + 1, "0");
+  return `${s.slice(0, -digits)}.${s.slice(-digits)}`;
+}
+
+/**
+ * The fewest tokens one channel must carry for the fixed cost to be under `sharePercent` %
+ * of their value: the smallest n with fee x 100 < share x n x price. Exact, in integers.
+ */
+export function tokensForFeeShare(i: FeeShareInput, sharePercent: bigint): bigint {
+  if (i.priceBaseUnits <= 0n || sharePercent <= 0n) throw new Error("price and share must be positive");
+  // fee in $ = feeStroops x xlmMicroUsd / 1e13; value in $ = n x price / 1e7.
+  // fee < share/100 x value  <=>  feeStroops x xlmMicroUsd x 100 < share x n x price x 1e6.
+  const lhs = i.feeStroops * i.xlmMicroUsd * 100n;
+  const per = sharePercent * i.priceBaseUnits * 1_000_000n;
+  return lhs / per + 1n;
+}
+
+/** The fixed cost as a percent of `tokens` tokens' value, with 2 decimals (rounded half up). */
+export function feeSharePercent(i: FeeShareInput, tokens: bigint): string {
+  if (tokens <= 0n) throw new Error("tokens must be positive");
+  // percent x 100 = fee x 100 x 100 / value, with fee and value in units of 1e-13 $.
+  const num = i.feeStroops * i.xlmMicroUsd * 10_000n;
+  const den = tokens * i.priceBaseUnits * 1_000_000n;
+  const hundredths = (num * 2n + den) / (den * 2n);
+  return `${hundredths / 100n}.${(hundredths % 100n).toString().padStart(2, "0")}%`;
+}
+
 const TX_HASH = /^[0-9a-f]{64}$/;
 const TX_KEYS = new Set(["hash", "transaction", "txHash"]);
 
