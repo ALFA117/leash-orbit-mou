@@ -27,7 +27,7 @@ Your AI agent pays per token. You set the limit, on-chain.
 
 ## Short description
 
-In May 2026 a prompt sent on X tricked two AI agents into transferring tokens worth about $150,000 to $200,000 (OECD AI Incidents Monitor). channel-guard is a Soroban policy that puts an AI agent's smart account on a leash it cannot break, even with a stolen key. One budget covers both ways the agent pays: per-token payment channels and direct x402 payments to approved merchants. In the period we found and closed a hole where hidden signed calls left approvals for later (`assert_settled`), added a real freeze with a pinned voucher key, and made merchant payments quiet enough for x402.org to settle. 11 of 11 attacks with real keys on testnet were stopped. Pepe, our demo agent, pays for each token of an AI answer through it.
+In May 2026 a prompt sent on X tricked two AI agents into transferring tokens worth about $150,000 to $200,000 (OECD AI Incidents Monitor). channel-guard is a Soroban policy that puts an AI agent's smart account on a leash it cannot break, even with a stolen key. One budget covers both ways the agent pays: per-token payment channels and direct x402 payments to approved merchants. In the period we found and closed a hole where hidden signed calls left approvals for later (`assert_settled`), added a real freeze with a pinned voucher key, and made merchant payments quiet enough for x402.org to settle. 11 of 11 attacks with real keys were stopped: ten simulated against the live testnet contracts, one refused off-chain by the provider. Pepe, our demo agent, pays for each token of an AI answer through it.
 
 ## Vision
 
