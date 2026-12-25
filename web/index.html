@@ -1203,6 +1203,16 @@ function feed(text) {
 }
 
 /* ---------- ask and pay ---------- */
+// What to do after a question failed. Asking again cannot help once the leash refused for the budget or a freeze.
+function askAdvice(message) {
+  const jump = (id, text) => `<br><a class="tx-link" href="#${id}">${text}</a>`;
+  if (/#4105\b/.test(message)) return "The leash worked: too little is left of today's budget. It resets at 00:00 UTC, or the owner can raise the daily limit below." + jump("limit-form", "Go to the daily limit");
+  if (/#4112\b/.test(message)) return "The leash worked: too little is left of this provider's own daily limit. It resets at 00:00 UTC, or the owner can change it below." + jump("limit-form", "Go to the daily limit");
+  if (/#4114\b/.test(message)) return "The leash worked: Pepe is frozen. The owner can unfreeze it below." + jump("freeze", "Go to the emergency stop");
+  return "Press the button to try again.";
+}
+// Pepe's own log lines that mean this answer put a transaction on chain.
+const madeTx = (line) => /^(opening a channel|topped the channel up)/.test(line);
 $("ask-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const prompt = $("prompt").value.trim();
@@ -1219,11 +1229,14 @@ $("ask-form").addEventListener("submit", async (e) => {
   $("out").textContent = "";
   ["l-tokens", "l-vouchers"].forEach((id) => ($(id).textContent = "0")); $("l-paid").textContent = "0";
   setStatus($("status"), "Connecting to the provider…");
-  let n = 0, tokens = 0, base = null;
+  let n = 0, tokens = 0, base = null, onchain = false;
   try {
     await postStream("/api/ask?p=" + prov + "&prompt=" + encodeURIComponent(prompt), {
       // Full ids do not fit a phone: the same short form as the rest of the page.
-      info: (t) => setStatus($("status"), `<span>${escText(t.replace(/\b(?:[CG][A-Z2-7]{55}|[0-9a-f]{64})\b/g, short))}</span>`),
+      info: (t) => {
+        if (madeTx(t)) onchain = true;
+        setStatus($("status"), `<span>${escText(t.replace(/\b(?:[CG][A-Z2-7]{55}|[0-9a-f]{64})\b/g, short))}</span>`);
+      },
       text: (t) => {
         const sp = document.createElement("span"); sp.className = "tk"; sp.textContent = t;
         $("out").appendChild(sp); $("out").scrollTop = $("out").scrollHeight;
@@ -1239,11 +1252,10 @@ $("ask-form").addEventListener("submit", async (e) => {
         // The open of a new channel is already on chain by the first voucher: show it now, not when the answer ends.
         if (n === 1) fetch("/api/state").then((r) => r.json()).then((s) => { $("c-txs").textContent = s.txs.length; }).catch(() => {});
       },
-      done: (r) => setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens paid with ${r.vouchers} vouchers. No transaction needed.</span>`),
+      done: (r) => setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens paid with ${r.vouchers} vouchers. ${onchain ? "Opening or topping up the channel took a transaction; the answer itself took none." : "No new transaction."}</span>`),
     });
   } catch (x) {
-    setStatus($("status"), `${icon("alert")}<span></span>`, true);
-    $("status").querySelector("span").textContent = `${x.message}. Press the button to try again.`;
+    setStatus($("status"), `${icon("alert")}<span>${escText(x.message)}. ${askAdvice(x.message)}</span>`, true);
   }
   btn.disabled = false; btn.removeAttribute("aria-busy");
   btn.querySelector("use").setAttribute("href", "#i-send"); btn.querySelector("span").textContent = "Ask again"; refresh();
