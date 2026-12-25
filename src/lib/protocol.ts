@@ -9,7 +9,8 @@
  *   either             {type:"error", reason}
  *
  * `inputTokens` and `inputPricePerToken` come together, only from a provider that charges for
- * the prompt. Their product is added to the first "tokens" message's `owed`.
+ * the prompt. Their product is then asked right after "ready", by a "tokens" message with no
+ * text and `tokens: 0`, and the model starts only once a voucher pays it.
  *
  * `resume` is the agent's best voucher so far. It settles anything an earlier
  * connection left unpaid, even if the provider lost its own copy.

@@ -13,10 +13,11 @@
  *
  * Input tokens. A prompt above `maxInputTokens` is refused before the channel is read or
  * the model runs, and no voucher is asked for it. With `inputPricePerToken` above zero, the
- * prompt's tokens are billed with the first batch of output: that batch is sent on credit
- * like any first batch, and the next one waits for a voucher that covers both. So the
- * provider's risk per channel is the credit window plus one prompt of at most
- * `maxInputTokens`. An answer with no output at all bills no input.
+ * prompt is paid before the model sees it: right after "ready" the provider sends a "tokens"
+ * message with no text whose `owed` adds the prompt's price, and starts the model only once a
+ * voucher pays it. No voucher within VOUCHER_TIMEOUT_MS ends the session with the model never
+ * started, and nothing is left owed. So the prompt is never on credit: the provider's risk per
+ * channel stays the credit window of output.
  */
 import { type Keypair, StrKey, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { join } from "node:path";
@@ -85,7 +86,7 @@ export interface ProviderOptions {
   pricePerToken?: bigint;
   /** The longest prompt served, in tokens (5 characters each). Default: DEFAULT_MAX_INPUT_TOKENS (4,000), the most an open can carry. The server passes MAX_INPUT_TOKENS. */
   maxInputTokens?: number;
-  /** USDC base units asked per input token, billed with the first batch of output. Default 0: the prompt is free. The server passes INPUT_PRICE_PER_TOKEN. */
+  /** USDC base units asked per input token, paid before the model runs. Default 0: the prompt is free. The server passes INPUT_PRICE_PER_TOKEN. */
   inputPricePerToken?: bigint;
 }
 
@@ -387,7 +388,6 @@ export class Provider {
     const ready: ProviderMsg = { type: "ready", pricePerToken: this.pricePerToken.toString(), creditTokens: CREDIT_TOKENS, model: this.llm.name, paid: s.paid.toString() };
     // Sent only when the prompt is charged, so a provider with free input speaks exactly as before.
     send(ws, this.inputPricePerToken > 0n ? { ...ready, inputTokens: promptTokens, inputPricePerToken: this.inputPricePerToken.toString() } : ready);
-    let inputDue = inputCost;
 
     const waitForPayment = () =>
       new Promise<boolean>((resolve) => {
@@ -414,6 +414,24 @@ export class Provider {
         if (ws.readyState === ws.OPEN) ws.close();
       }, this.afterDoneMs).unref();
     };
+    // The prompt is paid before the model sees it, so an agent cannot hang up after "ready" and
+    // get the prompt read for free. A "tokens" message with no text asks for it.
+    if (inputCost > 0n) {
+      s.owed += inputCost;
+      s.inputUnpaid = inputCost;
+      send(ws, { type: "tokens", text: "", tokens: 0, owed: s.owed.toString() });
+      while (s.paid < s.owed) {
+        if (!(await waitForPayment())) {
+          // The model never ran, so nothing is left owed for the prompt.
+          s.owed = s.paid;
+          s.inputUnpaid = 0n;
+          book.unpaid = s.carried;
+          this.save();
+          if (!s.abort.signal.aborted) s.end("payment stopped: the prompt was not paid within 5 s");
+          return;
+        }
+      }
+    }
     try {
       const result = await this.llm.stream(
         msg.prompt,
@@ -445,11 +463,7 @@ export class Provider {
           // Pepe is hanging up: this text would never arrive, so it must not count as debt.
           if (ws.readyState !== ws.OPEN) return s.abort.abort();
           streamed += tokens;
-          // The prompt is billed with the first batch. That batch never waits above (nothing is owed
-          // yet), and the next one waits for a voucher that covers both.
-          s.owed += cost + inputDue;
-          s.inputUnpaid += inputDue;
-          inputDue = 0n;
+          s.owed += cost;
           book.unpaid = s.carried + s.owed - s.paid;
           send(ws, { type: "tokens", text, tokens, owed: s.owed.toString() });
         },

@@ -26,10 +26,17 @@ export type Pay = (messages: ChatMessage[], maxTokens: number, onText: (text: st
  * then asks. An app that hung up while the channel was being opened or topped up
  * gets nothing sent and nothing signed.
  */
-export function payWithPepe(pepe: Pick<Pepe, "ensureChannel" | "ask" | "expectedPrice">, url: string, deposit: bigint, log: (s: string) => void = () => {}): Pay {
+export function payWithPepe(
+  pepe: Pick<Pepe, "ensureChannel" | "ask" | "expectedPrice"> & Partial<Pick<Pepe, "expectedInputCost">>,
+  url: string,
+  deposit: bigint,
+  log: (s: string) => void = () => {},
+): Pay {
   return async (messages, maxTokens, onText, signal) => {
-    // Enough for the whole answer at the price the provider last asked (Pepe's cap before the first answer).
-    const c = await pepe.ensureChannel(deposit, undefined, log, BigInt(maxTokens) * pepe.expectedPrice());
+    // Enough for the whole answer at the price the provider last asked (Pepe's cap before the first
+    // answer), plus the prompt if the provider charges for it.
+    const atLeast = BigInt(maxTokens) * pepe.expectedPrice() + (pepe.expectedInputCost?.(messages) ?? 0n);
+    const c = await pepe.ensureChannel(deposit, undefined, log, atLeast);
     if (signal.aborted) throw new CancelledError();
     return pepe.ask(url, c, messages, maxTokens, { onText, signal });
   };

@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { Keypair } from "@stellar/stellar-sdk";
 import WebSocket, { WebSocketServer } from "ws";
 import { Pepe } from "../src/agent/pepe.ts";
+import { payWithPepe } from "../src/gateway/gateway.ts";
 import { CommitmentSigner, readChannel } from "../src/lib/channel.ts";
 import type { Llm } from "../src/lib/llm.ts";
 import { DEFAULT_MAX_INPUT_TOKENS, inputPriceFromEnv, inputTokens, maxInputTokensFromEnv } from "../src/lib/price.ts";
@@ -150,16 +151,19 @@ test("a prompt at the limit is served; with no input price, Pepe pays output onl
   }
 });
 
-test("with INPUT_PRICE_PER_TOKEN, the prompt is billed in the first voucher, and both sides agree", async () => {
+test("with INPUT_PRICE_PER_TOKEN, the prompt is paid by its own voucher before any output, and both sides agree", async () => {
   // 1,000 per output token (the default), 300 per input token, a 40-token prompt.
   const p = await pair({ inputPricePerToken: 300n }, 300n);
   try {
     const c = await p.pepe.ensureChannel(5_000_000n);
     const amounts: bigint[] = [];
-    const r = await p.pepe.ask(p.url, c, "x".repeat(200), 5, { onVoucher: (a) => amounts.push(a) });
+    const texts: string[] = [];
+    const r = await p.pepe.ask(p.url, c, "x".repeat(200), 5, { onVoucher: (a) => amounts.push(a), onText: (t) => texts.push(t) });
     assert.equal(r.tokens, 5);
     assert.equal(r.paid, 40n * 300n + 5n * 1_000n, "40 input tokens at 300 + 5 output tokens at 1,000");
-    assert.equal(amounts[0], 40n * 300n + 1_000n, "the first voucher pays the prompt and the first output token");
+    assert.equal(amounts[0], 40n * 300n, "the first voucher pays the prompt alone");
+    assert.equal(amounts[1], 40n * 300n + 1_000n, "then the first output token");
+    assert.equal(texts.join(""), "abcde".repeat(5), "the prompt's request carries no text");
     await sleep(100);
     assert.equal(p.provider.bestVoucher(c.channel)?.amount, 17_000n);
     assert.equal(p.pepe.book.get(c.channel)?.signed, "17000");
@@ -236,25 +240,88 @@ test("the prompt's price counts against the channel: a deposit that cannot pay i
   }
 });
 
-test("a prompt worth more than the credit window: the first batch goes on credit, then nothing more until it is paid", async () => {
-  // 200 input tokens at 1,000 = 200,000, over the 32-token window (32,000). Pepe pays it in the first voucher.
+/** Opens a raw connection on `channel`, never pays, and returns every message until the provider hangs up. */
+async function neverPay(url: string, channel: string, prompt: string, maxTokens: number, hangUpOn?: ProviderMsg["type"]): Promise<ProviderMsg[]> {
+  const ws = new WebSocket(url);
+  const got: ProviderMsg[] = [];
+  ws.on("message", (raw) => {
+    const m = parseProviderMsg(String(raw));
+    if (!m) return;
+    got.push(m);
+    if (m.type === hangUpOn) ws.close();
+  });
+  await new Promise((x) => ws.once("open", x));
+  ws.send(JSON.stringify({ type: "open", channel, prompt, maxTokens }));
+  await new Promise((x) => ws.once("close", x));
+  return got;
+}
+
+test("an agent that hangs up after 'ready' never gets a charged prompt read, however often it tries", async () => {
+  // 4,000 input tokens at 1,000: 4,000,000 per prompt.
+  const p = await pair({ inputPricePerToken: 1_000n }, 1_000n);
+  try {
+    const c = await p.pepe.ensureChannel(5_000_000n);
+    for (let n = 0; n < 5; n++) {
+      const got = await neverPay(p.url, c.channel, "x".repeat(20_000), 5, "ready");
+      assert.equal(got[0]?.type, "ready");
+      await sleep(30);
+    }
+    assert.equal(p.streams(), 0, "the model never ran");
+    assert.equal(p.provider.bestVoucher(c.channel), undefined, "and nothing was paid");
+    // Nothing is left owed either: an honest request on the same channel is served.
+    const r = await p.pepe.ask(p.url, c, "x".repeat(50), 2);
+    assert.equal(r.paid, 10n * 1_000n + 2n * 1_000n);
+    assert.equal(p.streams(), 1);
+  } finally {
+    p.close();
+  }
+});
+
+test("a prompt worth more than the credit window is paid before the model runs; unpaid, nothing is sent", async () => {
+  // 200 input tokens at 1,000 = 200,000, over the 32-token window (32,000).
   const p = await pair({ inputPricePerToken: 1_000n }, 1_000n);
   try {
     const c = await p.pepe.ensureChannel(5_000_000n);
     const r = await p.pepe.ask(p.url, c, "x".repeat(1_000), 40);
     assert.equal(r.tokens, 40);
     assert.equal(r.paid, 200_000n + 40_000n);
-    // On the same channel, an agent that never pays gets one batch: the provider's risk is the prompt plus that batch.
-    const ws = new WebSocket(p.url);
-    const got: ProviderMsg[] = [];
-    ws.on("message", (raw) => got.push(JSON.parse(String(raw)) as ProviderMsg));
-    await new Promise((x) => ws.once("open", x));
-    ws.send(JSON.stringify({ type: "open", channel: c.channel, prompt: "x".repeat(1_000), maxTokens: 40 }));
-    await new Promise((x) => ws.once("close", x));
-    const tokens = got.filter((m) => m.type === "tokens");
-    assert.equal(tokens.length, 1, "one batch on credit");
-    assert.equal((tokens[0] as { owed: string }).owed, String(240_000n + 200_000n + 1_000n), "the earlier answer, then the prompt and one token");
-    assert.match((got.at(-1) as { reason: string }).reason, /no voucher within 5 s/);
+    assert.equal(p.streams(), 1);
+    // On the same channel, an agent that never pays gets no output at all: only the request for the prompt.
+    const got = await neverPay(p.url, c.channel, "x".repeat(1_000), 40);
+    assert.deepEqual(
+      got.map((m) => m.type),
+      ["ready", "tokens", "error"],
+    );
+    assert.deepEqual(got[1], { type: "tokens", text: "", tokens: 0, owed: String(240_000n + 200_000n) }, "the earlier answer, then the prompt");
+    assert.match((got[2] as { reason: string }).reason, /the prompt was not paid within 5 s/);
+    assert.equal(p.streams(), 1, "the model did not run for it");
+    // And it left nothing owed: Pepe's next request is served from where it stopped.
+    const again = await p.pepe.ask(p.url, p.pepe.book.get(c.channel)!, "x".repeat(1_000), 2);
+    assert.equal(again.paid, 200_000n + 2_000n);
+  } finally {
+    p.close();
+  }
+});
+
+test("the gateway sizes a top-up for the prompt too, at the input price last asked", async () => {
+  const p = await pair({ inputPricePerToken: 300n }, 500n);
+  try {
+    const prompt = [{ role: "user" as const, content: "x".repeat(100) }];
+    assert.equal(p.pepe.expectedInputCost(prompt), 20n * 500n, "before any answer: Pepe's cap");
+    await p.pepe.ask(p.url, await p.pepe.ensureChannel(5_000_000n), "hi", 2);
+    assert.equal(p.pepe.expectedInputCost(prompt), 20n * 300n, "after an answer: the price the provider asked");
+    const needs: (bigint | undefined)[] = [];
+    const fake = {
+      expectedPrice: () => p.pepe.expectedPrice(),
+      expectedInputCost: (m: typeof prompt) => p.pepe.expectedInputCost(m),
+      ensureChannel: async (_d: bigint, _p?: string, _l?: unknown, need?: bigint) => {
+        needs.push(need);
+        return { channel: "C", provider: "G" };
+      },
+      ask: async () => ({ text: "", tokens: 0, vouchers: 0, paid: 0n, model: "m", finish: "stop" as const }),
+    } as unknown as Pepe;
+    await payWithPepe(fake, "ws://x", 5_000_000n)(prompt, 10, () => {}, new AbortController().signal);
+    assert.deepEqual(needs, [10n * 1_000n + 20n * 300n], "10 output tokens at 1,000 plus the 20-token prompt at 300");
   } finally {
     p.close();
   }

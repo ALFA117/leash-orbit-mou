@@ -10,7 +10,7 @@ const dep = loadDeployment();
 // PRICE_PER_TOKEN: USDC base units (1000) or USDC with a decimal point (0.0001). Default 1000.
 const pricePerToken = priceFromEnv("PRICE_PER_TOKEN");
 // MAX_INPUT_TOKENS: longer prompts are refused before the model runs. Default 4000, the most an open can carry.
-// INPUT_PRICE_PER_TOKEN: asked per prompt token, billed with the first batch of output. Default 0 (free).
+// INPUT_PRICE_PER_TOKEN: asked per prompt token, paid before the model runs. Default 0 (free).
 const maxInputTokens = maxInputTokensFromEnv("MAX_INPUT_TOKENS");
 const inputPricePerToken = inputPriceFromEnv("INPUT_PRICE_PER_TOKEN");
 const provider = new Provider(dep, Keypair.fromSecret(need(loadSecrets("provider"), "PROVIDER_SECRET")), {

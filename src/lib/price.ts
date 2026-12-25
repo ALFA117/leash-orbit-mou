@@ -15,8 +15,8 @@
  * 1 base unit per token, which is $0.10 per million tokens at 1 USDC = $1.
  *
  * Input tokens. The provider refuses a prompt above MAX_INPUT_TOKENS before it runs the
- * model, and may ask INPUT_PRICE_PER_TOKEN for each input token, billed with the first
- * batch of output. Pepe refuses any provider whose "ready" asks more per input token than
+ * model, and may ask INPUT_PRICE_PER_TOKEN for each input token, paid by a voucher before
+ * the model runs. Pepe refuses any provider whose "ready" asks more per input token than
  * MAX_INPUT_PRICE_PER_TOKEN. Both input prices default to 0: input is free, as before.
  */
 import { estimateTokens } from "./llm.ts";

@@ -74,6 +74,8 @@ export class Pepe {
 
   /** The last price each provider asked in "ready" and Pepe accepted (USDC base units per token). Kept in memory only. */
   private readonly quoted = new Map<string, bigint>();
+  /** The same for input tokens: 0 when the provider's "ready" asked nothing for the prompt. */
+  private readonly quotedInput = new Map<string, bigint>();
 
   /**
    * The most Pepe pays per token (USDC base units). A provider asking more is refused before Pepe
@@ -95,6 +97,15 @@ export class Pepe {
    */
   expectedPrice(provider = this.a.dep.provider): bigint {
     return this.quoted.get(provider) ?? this.maxPricePerToken;
+  }
+
+  /**
+   * What this prompt should cost at the input price the provider last asked, or at Pepe's cap
+   * before the first answer. Added to a top-up, so a charged prompt does not leave too little
+   * for the answer.
+   */
+  expectedInputCost(prompt: Prompt, provider = this.a.dep.provider): bigint {
+    return BigInt(inputTokens(prompt)) * (this.quotedInput.get(provider) ?? this.maxInputPricePerToken);
   }
 
   /** The channel Pepe pays this provider through: the newest open one. */
@@ -446,6 +457,7 @@ export class Pepe {
               inputCost = BigInt(msg.inputTokens) * inputPrice;
             }
             this.quoted.set(c.provider, price);
+            this.quotedInput.set(c.provider, msg.inputPricePerToken === undefined ? 0n : BigInt(msg.inputPricePerToken));
             return;
           case "tokens": {
             // Pepe counts the tokens itself from the text it actually received.
@@ -453,8 +465,9 @@ export class Pepe {
             text += msg.text;
             const tokens = estimateTokens(text) - received;
             received += tokens;
-            ev.onText?.(msg.text);
-            // The prompt is paid with the first batch of output.
+            if (msg.text) ev.onText?.(msg.text);
+            // The prompt's price, once accepted on "ready", is part of every amount. A provider that
+            // charges for it asks first with a "tokens" message with no text, before the model runs.
             const amount = start + inputCost + BigInt(received) * price;
             if (BigInt(msg.owed) > amount) {
               return stop(`provider claims ${msg.owed} but only ${amount} was delivered; refusing to pay`);
