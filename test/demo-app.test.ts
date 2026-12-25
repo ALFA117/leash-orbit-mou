@@ -1,22 +1,25 @@
 /** The demo's routes with a fake Pepe: attacks wait for answers, skipped attacks are "not run", reclaim lists every channel. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocketServer } from "ws";
-import type { Pepe, ReclaimResult } from "../src/agent/pepe.ts";
+import { fakeChain } from "./fake-chain.ts";
+import { Pepe, type ReclaimResult } from "../src/agent/pepe.ts";
 import { BUSY, createDemo, NOTHING_TO_CASH, type DemoProvider } from "../src/demo/app.ts";
 import { ATTACK_MAX_TOKENS, ATTACK_PROMPT, ATTACKS, type AttackDef, type AttackResult, type ControlDef } from "../src/demo/attacks.ts";
 import type { Actors } from "../src/lib/actors.ts";
+import { CommitmentSigner } from "../src/lib/channel.ts";
 import type { ProviderMsg } from "../src/lib/protocol.ts";
 
 const a = { dep: { channelGuard: "CGUARD", provider: "GPROV" } } as unknown as Actors;
 const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: "GPROV", llm: { name: "mock" } } }] as unknown as DemoProvider[];
 const channel = { channel: "CCHAN", provider: "GPROV", commitmentPublicHex: "", signed: "0", status: "open", createdAt: 0 };
 
-/** Prices for the fake Pepe: 10 base units a token, 2 a character of the prompt. */
-const prices: Partial<Pepe> = { expectedPrice: () => 10n, expectedInputCost: (p) => BigInt(String(p).length) * 2n };
+/** Every fake Pepe: no channel yet, 10 base units a token, 2 a character of the prompt. */
+const prices: Partial<Pepe> = { current: () => undefined, expectedPrice: () => 10n, expectedInputCost: (p) => BigInt(String(p).length) * 2n };
 
 async function demo(pepe: Partial<Pepe>, attacks: AttackDef[], run: (base: string, d: ReturnType<typeof createDemo>) => Promise<void>, controls: ControlDef[] = []) {
   const d = createDemo({ a, pepe: { ...prices, ...pepe } as Pepe, providers, port: 0, host: "0.0.0.0", attacks, controls });
@@ -298,6 +301,41 @@ test("the demo asks for a channel that can pay the whole answer, prompt included
     await (await fetch(`${base}/api/attack/x`, { method: "POST" })).text();
   });
   assert.deepEqual(needs, [100n * 10n + 5n * 2n, BigInt(ATTACK_MAX_TOKENS) * 10n + BigInt(ATTACK_PROMPT.length) * 2n]);
+});
+
+test("an open or a top-up made for an answer or an attack is on the page's list (the real Pepe on a fake chain)", { timeout: 5000 }, async () => {
+  process.env.LEASH_DATA_DIR = mkdtempSync(join(tmpdir(), "leash-demo-"));
+  const s = CommitmentSigner.random();
+  const { chain, dep, actors } = fakeChain({ pinned: s });
+  const real = new Pepe(actors(s));
+  real.ask = async () => ({ text: "", tokens: 0, vouchers: 0, paid: 0n, model: "mock", finish: "stop" });
+  const atk: AttackDef = { id: "x", title: "X", who: "agent", run: async () => result(atk) };
+  const d = createDemo({ a, pepe: real, providers: [{ id: "a", label: "Provider A", path: "/", p: { address: dep.provider, llm: { name: "mock" } } }] as unknown as DemoProvider[], port: 0, host: "127.0.0.1", attacks: [atk], controls: [] });
+  await new Promise<void>((r) => d.http.listen(0, "127.0.0.1", r));
+  const post = async (path: string) => (await fetch(`http://127.0.0.1:${(d.http.address() as AddressInfo).port}${path}`, { method: "POST" })).text();
+  /** Leaves 1 base unit in the channel, too little for any answer. */
+  const useUp = () => {
+    const c = real.current()!;
+    real.book.patch(c.channel, { signed: (chain.channels.get(c.channel)!.deposited - 1n).toString() });
+  };
+  const labels = () => d.txs.map((t) => t.label.replace(" (through channel-guard)", ""));
+  try {
+    await post("/api/attack/x");
+    assert.deepEqual(labels(), ["Pepe opens a channel to Provider A"], "an attack's open is listed too");
+    await post("/api/ask?prompt=hi");
+    assert.equal(d.txs.length, 1, "enough left: no transaction");
+    useUp();
+    await post("/api/ask?prompt=hi");
+    useUp();
+    await post("/api/attack/x");
+    assert.deepEqual(labels(), ["Pepe tops up its channel to Provider A", "Pepe tops up its channel to Provider A", "Pepe opens a channel to Provider A"]);
+    assert.deepEqual(chain.invokes.map((i) => i.method), ["open", "top_up", "top_up"]);
+    assert.equal(new Set(d.txs.map((t) => t.hash)).size, 3);
+    assert.ok(d.txs.every((t) => /^[0-9a-f]{64}$/.test(t.hash)));
+  } finally {
+    d.http.closeAllConnections();
+    d.http.close();
+  }
 });
 
 test("cash out with nothing to cash is a clear 400, and no close is tried", { timeout: 5000 }, async () => {

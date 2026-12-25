@@ -66,6 +66,21 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
   const recordTx = (label: string, hash: string) => void txs.unshift({ label, hash, at: new Date().toISOString() });
   const provider = providers[0]!;
   const pick = (url: URL) => providers.find((x) => x.id === url.searchParams.get("p")) ?? providers[0]!;
+  /**
+   * Pepe's channel to this provider, able to pay a whole answer. Whatever that took is on the page's list:
+   * an open, or a top-up, which `ensureChannel` reports only in its log (test/demo-app.test.ts runs the real Pepe).
+   */
+  async function readyChannel(prov: DemoProvider, prompt: string, maxTokens: number, log: (s: string) => void = () => {}) {
+    const before = pepe.current(prov.p.address)?.openTx;
+    const watch = (s: string) => {
+      const topUp = s.match(/^topped the channel up .* tx (\S+)$/)?.[1];
+      if (topUp) recordTx(`Pepe tops up its channel to ${prov.label} (through channel-guard)`, topUp);
+      log(s);
+    };
+    const c = await pepe.ensureChannel(5_000_000n, prov.p.address, watch, answerNeeds(pepe, prompt, maxTokens, prov.p.address));
+    if (c.openTx && c.openTx !== before) recordTx(`Pepe opens a channel to ${prov.label} (through channel-guard)`, c.openTx);
+    return c;
+  }
   const json = (res: ServerResponse, code: number, body: unknown) =>
     res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
 
@@ -189,9 +204,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         try {
           const prompt = (url.searchParams.get("prompt") || "What is a payment channel?").slice(0, 500);
           const prov = pick(url);
-          const before = pepe.current(prov.p.address)?.openTx;
-          const c = await pepe.ensureChannel(5_000_000n, prov.p.address, (s) => emit("info", s), answerNeeds(pepe, prompt, maxTokens, prov.p.address));
-          if (c.openTx && c.openTx !== before) recordTx(`Pepe opens a channel to ${prov.label} (through channel-guard)`, c.openTx);
+          const c = await readyChannel(prov, prompt, maxTokens, (s) => emit("info", s));
           const r = await pepe.ask(`ws://localhost:${port}${prov.path}`, c, prompt, maxTokens, {
             signal: gone.signal,
             onText: (t) => emit("text", t),
@@ -218,7 +231,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         if (busy) return json(res, 409, { error: BUSY });
         busy = true;
         try {
-          const c = await pepe.ensureChannel(5_000_000n, undefined, undefined, answerNeeds(pepe, ATTACK_PROMPT, ATTACK_MAX_TOKENS));
+          const c = await readyChannel(provider, ATTACK_PROMPT, ATTACK_MAX_TOKENS);
           const r = await atk.run(a, { channel: c.channel, providerUrl: `ws://localhost:${port}` });
           // The attack leaves tokens unpaid on Pepe's real channel: its next question settles them.
           if (r.unpaid) pepe.acknowledge(c.provider, BigInt(r.unpaid));
