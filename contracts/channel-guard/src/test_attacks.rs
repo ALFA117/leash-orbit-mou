@@ -8,7 +8,7 @@ use soroban_sdk::{
         Context, ContractContext, ContractExecutable, CreateContractHostFnContext,
         CreateContractWithConstructorHostFnContext,
     },
-    testutils::MuxedAddress as _,
+    testutils::{MockAuth, MockAuthInvoke, MuxedAddress as _},
     Error, MuxedAddress, Symbol,
 };
 
@@ -683,7 +683,8 @@ fn an_archived_day_counter_still_counts() {
 /// the wait runs, and each call starts the wait again. The guard always allows `close_start`,
 /// also while frozen. So a thief with the agent key who repeats it keeps Pepe's own deposit from
 /// coming back for as long as it goes on, and a freeze does not stop it. Nothing is lost: the
-/// owner removes the agent's rule, and then the refund goes through after one more wait.
+/// owner removes the agent's rule, and then the refund goes through after one more wait. The
+/// provider can also end it at once: see the last test of this file.
 #[test]
 fn repeated_close_start_delays_the_refund_until_the_owner_removes_the_rule() {
     let t = T::new();
@@ -799,4 +800,108 @@ fn the_freeze_and_provider_limits_live_90_days() {
     assert_eq!(t.ttl(&cap), 90 * LEDGERS_PER_DAY);
     let frozen = guard::Key::Frozen(acc, id);
     assert_eq!(t.ttl(&frozen), 90 * LEDGERS_PER_DAY);
+}
+
+/// The owner moves Pepe to another token and another factory: both are stored, new payments and
+/// opens use them, and the old token and factory stop working, also for a top-up of a channel
+/// that is already open.
+#[test]
+fn set_terms_changes_the_token_and_the_factory() {
+    let mut t = T::new();
+    let ch = t.open(USDC);
+    let old_token = t.token.address.clone();
+    let sac =
+        t.e.register_stellar_asset_contract_v2(Address::generate(&t.e));
+    let token = sac.address();
+    t.e.mock_all_auths();
+    StellarAssetClient::new(&t.e, &token).mint(&t.account, &(10 * USDC));
+    let wasm = t.e.deployer().upload_contract_wasm(channel::WASM);
+    let factory =
+        t.e.register(channel_factory::WASM, (Address::generate(&t.e), wasm));
+
+    t.owner_sets_terms(&factory, &token, MAX_WAIT);
+    let p = t.guard.params(&t.agent_rule, &t.account);
+    assert_eq!((&p.token, &p.factory), (&token, &factory));
+
+    let transfer = |token: &Address, to: &Address| {
+        t.ctx(token, "transfer", (t.account.clone(), to.clone(), USDC))
+    };
+    let rule = t.agent_rule;
+    let refused = Err(GuardError::UnknownChannel as u32);
+    assert_eq!(
+        t.check(&[rule], &[transfer(&old_token, &t.merchant)]),
+        refused
+    );
+    let top_up = t.ctx(&ch, "top_up", (USDC,));
+    let deposit = transfer(&old_token, &ch);
+    assert_eq!(t.check(&[rule, rule], &[top_up, deposit]), refused);
+    let (to, key) = (t.provider.clone(), t.commitment_key.clone());
+    let r = t.try_open_by(&t.agent, rule, &token, &to, USDC, 10, &key);
+    assert_eq!(r, Err(())); // t.factory is still the old one
+
+    t.factory = factory;
+    let r = t.try_open_by(&t.agent, rule, &old_token, &to, USDC, 10, &key);
+    assert_eq!(r, Err(()));
+    t.token = TokenClient::new(&t.e, &token);
+    t.agent_transfer(&t.merchant, USDC);
+    let new_channel = t.open(USDC);
+    assert_eq!(t.balance(&t.merchant), USDC);
+    assert_eq!(t.balance(&new_channel), USDC);
+}
+
+/// PINNED BEHAVIOUR (v6, deployed): the agent key alone opens a full-budget channel every day,
+/// and repeating `close_start` holds all of them at once, so the money held adds up to more than
+/// one daily limit. A freeze stops new channels and frees none. The provider can free each one
+/// at once, with the agent's rule still there: it closes with a voucher for 0.
+#[test]
+fn held_channels_add_up_over_days_and_a_provider_close_frees_them() {
+    use ed25519_dalek::{Signer as _, SigningKey};
+    let mut t = T::new();
+    let voucher_key = SigningKey::from_bytes(&[42; 32]);
+    let key = BytesN::from_array(&t.e, &voucher_key.verifying_key().to_bytes());
+    t.owner_pins_key(&key);
+    t.commitment_key = key;
+    let e = &t.e;
+    let before = t.balance(&t.account);
+    let forward = |n: u32| e.ledger().set_sequence_number(e.ledger().sequence() + n);
+    let mut channels = V::new();
+    for day in 0..4 {
+        e.ledger().set_timestamp(START_TS + day * 86_400);
+        forward(LEDGERS_PER_DAY);
+        channels.push(t.open(LIMIT));
+    }
+
+    t.owner_freezes(true);
+    for ch in &channels {
+        t.authorize(&t.owner, 0, call(ch, "close_start", &[], &[]));
+        channel::Client::new(e, ch).close_start();
+    }
+    for _ in 0..5 {
+        forward(9); // the wait is 10
+        for ch in &channels {
+            t.authorize(&t.owner, 0, call(ch, "refund", &[], &[]));
+            assert!(channel::Client::new(e, ch).try_refund().is_err());
+            assert!(t.agent_try_channel(ch, "close_start"));
+        }
+    }
+    assert_eq!(t.balance(&t.account), before - 4 * LIMIT);
+
+    for ch in &channels {
+        let c = channel::Client::new(e, ch);
+        let voucher: V<u8> = c.prepare_commitment(&0).iter().collect();
+        let sig = BytesN::from_array(e, &voucher_key.sign(&voucher).to_bytes());
+        c.mock_auths(&[MockAuth {
+            address: &t.provider,
+            invoke: &MockAuthInvoke {
+                contract: ch,
+                fn_name: "close",
+                args: (0i128, sig.clone()).into_val(e),
+                sub_invokes: &[],
+            },
+        }])
+        .close(&0, &sig);
+    }
+    assert_eq!(t.balance(&t.account), before);
+    assert_eq!(t.balance(&t.provider), 0);
+    assert!(t.guard.frozen(&t.agent_rule, &t.account));
 }

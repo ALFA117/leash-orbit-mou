@@ -305,3 +305,18 @@ fn one_key_under_two_verifiers_is_not_recognised_as_the_same_signer() {
     let client = MultisigContractClient::new(&s.e, &account);
     assert_eq!(client.leash().unwrap().agent_rule_id, 1);
 }
+
+/// The agent's own rule is asked for settlement even after the owner took the guard off it (a
+/// mistake the docs warn about): the account goes by the rule's id, not by its policies.
+#[test]
+fn the_agent_rule_asks_for_settlement_even_without_its_guard() {
+    let s = setup();
+    let agent = s.key(&[2; 32]);
+    let account = s.account(vec![&s.e, s.key(&[1; 32])], agent.clone());
+    let client = MultisigContractClient::new(&s.e, &account);
+    s.e.mock_all_auths();
+    client.remove_policy(&1, &client.get_policy_id(&s.guard));
+    assert!(client.get_context_rule(&1).policies.is_empty());
+    s.ping_as(&account, &agent, 1);
+    assert_eq!(s.settled_calls(), 1);
+}
