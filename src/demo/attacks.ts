@@ -11,6 +11,7 @@
 import { Keypair, xdr, Address, nativeToScVal } from "@stellar/stellar-sdk";
 import { randomBytes } from "node:crypto";
 import WebSocket from "ws";
+import type { Pepe } from "../agent/pepe.ts";
 import type { Actors } from "../lib/actors.ts";
 import { Soroban, SorobanError, entryAddress, type SmartAccountAuth, type TxResult } from "../lib/soroban.ts";
 import type { Deployment } from "../lib/config.ts";
@@ -60,6 +61,18 @@ export interface AttackCtx {
   channel?: string;
   providerUrl?: string;
 }
+
+/** What the stop-paying attack asks for. */
+export const ATTACK_PROMPT = "Write a long essay about orbits.";
+export const ATTACK_MAX_TOKENS = 400;
+
+/**
+ * What a channel must still hold to pay for a whole answer, as the gateway counts it: every token at the
+ * price the provider last asked, plus the prompt if the provider charges for it. Pass it to `ensureChannel`,
+ * which tops up a channel with less left. Without it, a channel with too little left is reused for ever.
+ */
+export const answerNeeds = (pepe: Pick<Pepe, "expectedPrice" | "expectedInputCost">, prompt: string, maxTokens: number, provider?: string): bigint =>
+  BigInt(maxTokens) * pepe.expectedPrice(provider) + pepe.expectedInputCost(prompt, provider);
 
 /**
  * No merchant approved: direct payments are off, so the v6 payment attacks do not apply. Running them
@@ -267,7 +280,7 @@ export const ATTACKS: AttackDef[] = [
       const ws = new WebSocket(ctx.providerUrl!);
       let tokens = 0;
       let price = 0n;
-      ws.on("open", () => send(ws, { type: "open", channel: ctx.channel!, prompt: "Write a long essay about orbits.", maxTokens: 400 }));
+      ws.on("open", () => send(ws, { type: "open", channel: ctx.channel!, prompt: ATTACK_PROMPT, maxTokens: ATTACK_MAX_TOKENS }));
       ws.on("message", (raw) => {
         const m = parseProviderMsg(String(raw));
         if (!m) return;

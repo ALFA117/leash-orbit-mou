@@ -1,6 +1,8 @@
 /** The Soroban client against a scripted RPC: busy networks, lost answers, and one transaction per fee account at a time. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { Keypair, Networks, StrKey, type Transaction, type rpc, xdr } from "@stellar/stellar-sdk";
 import type { Deployment } from "../src/lib/config.ts";
 import { explain } from "../src/lib/explain.ts";
@@ -84,4 +86,37 @@ test("an RPC that does not answer is not reported as a missing account", async (
   await assert.rejects(sb.read(CONTRACT, "balance"), /^Error: fetch failed$/);
   const empty = { getLedgerEntries: async () => ({ entries: [], latestLedger: 1 }) } as unknown as rpc.Server;
   await assert.rejects(new Soroban(dep, Keypair.random(), true, { server: empty }).read(CONTRACT, "balance"), /Account not found/);
+});
+
+test("a transaction is valid for 120 s unless the caller asks for less, and onTurn or onSubmit can stop it before it is sent", async () => {
+  const f = fakeRpc();
+  const key = Keypair.random();
+  const validFor = (tx: Transaction) => Math.round(Number(tx.timeBounds?.maxTime) - Date.now() / 1000);
+  await new Soroban(dep, key, false, { server: f.server, pollMs: 5 }).invoke(CONTRACT, "ping", []);
+  assert.ok(Math.abs(validFor(f.sent[0]!) - 120) <= 2, `${validFor(f.sent[0]!)} s`);
+
+  const handed: string[] = [];
+  await new Soroban(dep, key, false, { server: f.server, pollMs: 5, txTimeoutS: 20, onSubmit: (h) => void handed.push(h) }).invoke(CONTRACT, "ping", []);
+  assert.ok(Math.abs(validFor(f.sent[1]!) - 20) <= 2, `${validFor(f.sent[1]!)} s`);
+  assert.deepEqual(handed, [hashOf(f.sent[1]!)]);
+
+  const stop = () => {
+    throw new Error("not now");
+  };
+  await assert.rejects(new Soroban(dep, key, false, { server: f.server, onTurn: stop }).invoke(CONTRACT, "ping", []), /not now/);
+  await assert.rejects(new Soroban(dep, key, false, { server: f.server, onSubmit: stop }).invoke(CONTRACT, "ping", []), /not now/);
+  assert.equal(f.sent.length, 2, "nothing more was sent");
+});
+
+test("rpcTimeoutMs: an RPC that accepts the request and never answers does not hold the caller", { timeout: 5000 }, async () => {
+  const silent = createServer(() => {});
+  await new Promise<void>((r) => silent.listen(0, "127.0.0.1", r));
+  try {
+    const url = `http://127.0.0.1:${(silent.address() as AddressInfo).port}`;
+    const sb = new Soroban({ ...dep, rpcUrl: url }, Keypair.random(), false, { rpcTimeoutMs: 100 });
+    await assert.rejects(sb.invoke(CONTRACT, "ping", []), /timeout/i);
+  } finally {
+    silent.closeAllConnections();
+    silent.close();
+  }
 });

@@ -12,8 +12,8 @@ import { type Actors, loadActors } from "../lib/actors.ts";
 import { Pepe } from "../agent/pepe.ts";
 import { checkProvider, providerUrl, runCli } from "../lib/cli.ts";
 import { loadDeployment } from "../lib/config.ts";
-import { priceFromEnv } from "../lib/price.ts";
-import { ATTACKS, CONTROLS, NEEDS_MERCHANT } from "./attacks.ts";
+import { inputPriceFromEnv, priceFromEnv } from "../lib/price.ts";
+import { ATTACK_MAX_TOKENS, ATTACK_PROMPT, ATTACKS, answerNeeds, CONTROLS, NEEDS_MERCHANT } from "./attacks.ts";
 
 await runCli("attacks", main, { guard: () => loadDeployment().channelGuard });
 
@@ -21,9 +21,9 @@ async function main(): Promise<number> {
   const url = providerUrl();
   await checkProvider(url);
   const a: Actors = loadActors();
-  const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"));
+  const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"), inputPriceFromEnv("MAX_INPUT_PRICE_PER_TOKEN"));
   await pepe.reconcile(undefined, (s) => console.log(`· ${s}`));
-  const c = await pepe.ensureChannel(5_000_000n, undefined, (s) => console.log(`· ${s}`));
+  const c = await pepe.ensureChannel(5_000_000n, undefined, (s) => console.log(`· ${s}`), answerNeeds(pepe, ATTACK_PROMPT, ATTACK_MAX_TOKENS));
   const ctx = { channel: c.channel, providerUrl: url };
   let held = 0;
   let notRun = 0;

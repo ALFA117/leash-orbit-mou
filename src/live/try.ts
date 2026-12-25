@@ -16,7 +16,7 @@ import { Address, Keypair, StrKey, type rpc, xdr } from "@stellar/stellar-sdk";
 import { CommitmentSigner, directTransfer, openChannel } from "../lib/channel.ts";
 import type { Deployment } from "../lib/config.ts";
 import { explain } from "../lib/explain.ts";
-import { Soroban, SorobanError, type SmartAccountAuth } from "../lib/soroban.ts";
+import { CONFIRM_MARGIN_MS, Soroban, SorobanError, type SmartAccountAuth } from "../lib/soroban.ts";
 
 export interface PublicPepe {
   network: string;
@@ -79,13 +79,36 @@ export interface RealSend {
   hash?: string;
   link?: string;
   ledger?: number;
+  /** Handed to the network, but no ledger took it before its time limit: it never happened, so it may be tried again. */
+  expired?: boolean;
   note: string;
 }
 
 /** The largest payment the box sends for real: 0.01 USDC (7 decimals). */
 export const REAL_MAX = 100_000n;
-/** Real sends stop once public Pepe's spend today would pass this: 0.25 USDC, half its 0.5 USDC daily budget. */
+/**
+ * Real sends stop once public Pepe's spend today would pass this: 0.25 USDC, half its 0.5 USDC daily budget.
+ * It holds within one server instance. Vercel may run several at once, so across them it is about 0.25:
+ * channel-guard's 0.5 USDC budget, checked on-chain, is the hard limit.
+ */
 export const REAL_DAY_CAP = 2_500_000n;
+
+/**
+ * A real send fits inside the Vercel function's maxDuration, 60 s (scripts/site-config.mjs; a test keeps the two in step):
+ *   20 s  to wait its turn, check the cap and hand the transaction to the network, else nothing is sent
+ *   20 s  the transaction's own time bound (counted from when it is built, so it ends sooner)
+ *   10 s  CONFIRM_MARGIN_MS, for an RPC that reports the last ledgers late
+ *   then the answer, at 55 s at the latest, whatever the RPC does.
+ */
+export const REAL_SUBMIT_WITHIN_MS = 20_000;
+export const REAL_TX_TIMEOUT_S = 20;
+export const REAL_ANSWER_WITHIN_MS = REAL_SUBMIT_WITHIN_MS + REAL_TX_TIMEOUT_S * 1000 + CONFIRM_MARGIN_MS + 5_000;
+
+/**
+ * Longest the box waits for one RPC answer. A request that hangs would otherwise hold the fee account's
+ * queue, and every later real send of this instance behind it.
+ */
+export const RPC_TIMEOUT_MS = 8_000;
 
 const MAX_USDC = 1_000_000; // public Pepe holds 1,000 testnet USDC: above that the token refuses first
 const BUDGET_EXCEEDED = 4105;
@@ -137,7 +160,7 @@ export interface PublicActors {
 
 export function publicActors(pub: PublicPepe, server?: rpc.Server): PublicActors {
   const dep = publicDeployment(pub);
-  const sb = new Soroban(dep, Keypair.fromPublicKey(pub.simulationSource), true, { server });
+  const sb = new Soroban(dep, Keypair.fromPublicKey(pub.simulationSource), true, { server, rpcTimeoutMs: RPC_TIMEOUT_MS });
   const agent: SmartAccountAuth = {
     account: pub.pepeAccount,
     ruleId: pub.agentRuleId,
@@ -294,16 +317,19 @@ export function feeAccountProblem(pk: string, entry: { val?: unknown } | undefin
   return null;
 }
 
-/** A real send that reached the network with no clear answer. `hash` is set when the transaction is known, so the visitor can look it up. */
+/** A real send that was handed to the network and got no clear answer. The visitor can look it up by its hash. */
 export class UnclearSend extends Error {
   constructor(
     message: string,
-    readonly hash?: string,
-    readonly link?: string,
+    readonly hash: string,
+    readonly link: string,
   ) {
     super(message);
   }
 }
+
+/** Stops a real send before it is handed to the network. The box simulates instead and says why. */
+class NotNow extends Error {}
 
 export interface RealOptions {
   /** RPC client to use instead of one for pub.rpcUrl. Tests pass a fake. */
@@ -312,18 +338,48 @@ export interface RealOptions {
   pollMs?: number;
   /** Runs the request when it is not sent for real. Tests pass their own. */
   simulate?: Attempt;
+  /** Default: REAL_SUBMIT_WITHIN_MS and REAL_ANSWER_WITHIN_MS. Tests pass shorter ones. */
+  submitWithinMs?: number;
+  answerWithinMs?: number;
+}
+
+/** One real send: when it started, its hash once it is handed to the network, and whether its answer already went out. */
+interface RealRun {
+  startedAt: number;
+  hash?: string;
+  over: boolean;
 }
 
 const txLink = (pub: PublicPepe, hash: string) => `https://stellar.expert/explorer/${pub.network === "public" ? "public" : "testnet"}/tx/${hash}`;
 
 /**
- * Like tryPay, but sends the payment for real when every cap allows it. Holds no state, so it works the
- * same on every serverless instance: (1) only an approved-merchant payment of REAL_MAX or less,
- * (2) only while spent_today + amount stays at or under REAL_DAY_CAP, read from channel-guard first,
- * (3) only when the fee account can pay. Otherwise it simulates and says why in `real.note`.
- * Rejects with UnclearSend when the transaction may or may not have happened.
+ * Like tryPay, but sends the payment for real when every cap allows it: (1) only an approved-merchant
+ * payment of REAL_MAX or less, (2) only while spent_today + amount stays at or under REAL_DAY_CAP, read
+ * from channel-guard again when the send's turn comes, after every earlier send of this instance has
+ * finished, (3) only when the fee account can pay. Otherwise it simulates and says why in `real.note`.
+ *
+ * Always answers within REAL_ANSWER_WITHIN_MS. Rejects with UnclearSend, which carries the hash, when the
+ * transaction may or may not have happened. Any other rejection means nothing was sent, now or later.
  */
 export async function tryReal(pub: PublicPepe, req: TryRequest, opts: RealOptions = {}): Promise<TryResult> {
+  const live: RealRun = { startedAt: Date.now(), over: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      // Nothing is handed over after this: a paused server instance must not wake up later and send.
+      live.over = true;
+      const why = "testnet took too long";
+      reject(live.hash ? new UnclearSend(why, live.hash, txLink(pub, live.hash)) : new Error(why));
+    }, opts.answerWithinMs ?? REAL_ANSWER_WITHIN_MS);
+  });
+  try {
+    return await Promise.race([realSend(pub, req, opts, live), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function realSend(pub: PublicPepe, req: TryRequest, opts: RealOptions, live: RealRun): Promise<TryResult> {
   const sim = opts.simulate ?? simulate;
   const amount = BigInt(Math.round(req.usdc * 1e7));
   const instead = async (note: string): Promise<TryResult> => {
@@ -338,15 +394,39 @@ export async function tryReal(pub: PublicPepe, req: TryRequest, opts: RealOption
   const feeKey = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: fee.xdrAccountId() }));
   const problem = feeAccountProblem(fee.publicKey(), (await a.sb.server.getLedgerEntries(feeKey)).entries[0]);
   if (problem) return instead(`Real sends are off: ${problem}.`);
-  const spent = BigInt((await a.sb.read(a.dep.channelGuard, "spent_today", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as bigint | number);
-  if (spent + amount > REAL_DAY_CAP) {
-    return instead(
-      `Real sends paused until 00:00 UTC to keep the box working: public Pepe has spent ${Number(spent) / 1e7} USDC today, and real sends stop at ${Number(REAL_DAY_CAP) / 1e7} USDC.`,
-    );
-  }
+  /** Why the day's cap stops this payment right now, or null. */
+  const paused = async (): Promise<string | null> => {
+    const spent = BigInt((await a.sb.read(a.dep.channelGuard, "spent_today", xdr.ScVal.scvU32(a.dep.agentRuleId), new Address(a.dep.pepeAccount).toScVal())) as bigint | number);
+    if (spent + amount <= REAL_DAY_CAP) return null;
+    return `Real sends paused until 00:00 UTC to keep the box working: public Pepe has spent ${Number(spent) / 1e7} USDC today, and real sends stop at about ${Number(REAL_DAY_CAP) / 1e7} USDC.`;
+  };
+  // Asked before queueing, so a paused box answers at once.
+  const early = await paused();
+  if (early) return instead(early);
 
   const t0 = Date.now();
-  const sender = new Soroban(a.dep, fee, false, { server: opts.server, pollMs: opts.pollMs });
+  const inTime = () => {
+    if (live.over || Date.now() - live.startedAt > (opts.submitWithinMs ?? REAL_SUBMIT_WITHIN_MS)) {
+      throw new NotNow("Not sent: testnet is slow right now, or other visitors' real sends were ahead of this one. Try again in a minute.");
+    }
+  };
+  const sender = new Soroban(a.dep, fee, false, {
+    server: opts.server,
+    pollMs: opts.pollMs,
+    rpcTimeoutMs: RPC_TIMEOUT_MS,
+    txTimeoutS: REAL_TX_TIMEOUT_S,
+    // Every earlier send of this instance has finished by now, so this read counts them. An RPC node that is a
+    // ledger behind could still miss the last one (0.01 USDC): the cap is about 0.25, the on-chain budget is exact.
+    onTurn: async () => {
+      inTime();
+      const note = await paused();
+      if (note) throw new NotNow(note);
+    },
+    onSubmit: (hash) => {
+      inTime();
+      live.hash = hash;
+    },
+  });
   let tx: { hash: string; ledger: number } | undefined;
   /** What went wrong after the send's own simulation passed. */
   let after: SorobanError | undefined;
@@ -362,6 +442,7 @@ export async function tryReal(pub: PublicPepe, req: TryRequest, opts: RealOption
   try {
     r = await run(pub, req, send, sim, opts.server);
   } catch (e) {
+    if (e instanceof NotNow) return instead(e.message);
     // No verdict from a contract. Say what is known, never more.
     const request = { ...req, to: req.to };
     const ms = Date.now() - t0;
@@ -382,9 +463,22 @@ export async function tryReal(pub: PublicPepe, req: TryRequest, opts: RealOption
         real: { sent: false, note },
       };
     }
+    if (after?.txHash && after.expired) {
+      const note = "No ledger took this transaction before its time limit, so no USDC moved, and none will. You can try again.";
+      return {
+        allowed: true,
+        by: "channel-guard approved it, but testnet did not include it in time",
+        detail: "Within the leash, but testnet was too slow this time.",
+        realOk: true,
+        request,
+        ms,
+        real: { sent: false, expired: true, hash: after.txHash, link: txLink(pub, after.txHash), note },
+      };
+    }
+    // Never handed to the network: nothing was sent. Handed over with no clear answer: the hash is known.
+    if (!live.hash) throw e;
     const why = String((e as { message?: unknown } | undefined)?.message ?? e).split("\n")[0] ?? "";
-    if (after?.txHash) throw new UnclearSend(why, after.txHash, txLink(pub, after.txHash));
-    throw new UnclearSend(why);
+    throw new UnclearSend(why, live.hash, txLink(pub, live.hash));
   }
   if (!r.allowed || !tx) {
     const failed = after?.txHash;
@@ -399,7 +493,7 @@ export async function tryReal(pub: PublicPepe, req: TryRequest, opts: RealOption
     ...r,
     realOk: undefined,
     by: "channel-guard approved it, and testnet took it",
-    detail: "This one really happened: sent on testnet from a key that is public on purpose. Real sends are capped at 0.01 USDC each and stop once public Pepe has spent 0.25 USDC today.",
+    detail: "This one really happened: sent on testnet from a key that is public on purpose. Real sends are capped at 0.01 USDC each. The box stops at about 0.25 USDC a day; the on-chain 0.5 USDC budget is the hard limit.",
     real: { sent: true, hash: tx.hash, link: txLink(pub, tx.hash), ledger: tx.ledger, note: "Sent on testnet." },
   };
 }

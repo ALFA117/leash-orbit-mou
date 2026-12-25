@@ -4,6 +4,7 @@
 // so no key ever leaves this machine.
 import { build } from "esbuild";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { vercelConfig } from "./site-config.mjs";
 
 const SITE = (process.env.SITE_URL ?? "https://leash-orbit-mou.vercel.app").replace(/\/$/, "");
 const root = new URL("..", import.meta.url).pathname;
@@ -29,6 +30,6 @@ if (existsSync(root + "deployments/public-pepe.json")) {
 }
 writeFileSync(out + "robots.txt", `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`);
 writeFileSync(out + "sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${SITE}/</loc></url></urlset>\n`);
-writeFileSync(out + "vercel.json", JSON.stringify({ cleanUrls: true, functions: { "api/try.js": { maxDuration: 30 } }, headers: [{ source: "/(.*)", headers: [{ key: "X-Content-Type-Options", value: "nosniff" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }] }] }, null, 2) + "\n");
+writeFileSync(out + "vercel.json", JSON.stringify(vercelConfig, null, 2) + "\n");
 writeFileSync(out + ".vercelignore", ".env*\n.vercel\n");
 console.log(`built site/ for ${SITE}`);

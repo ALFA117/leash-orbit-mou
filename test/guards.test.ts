@@ -13,7 +13,7 @@ import { SorobanError } from "../src/lib/soroban.ts";
 test("the demo answers its own page and local tools", () => {
   assert.equal(sameSite({ host: "localhost:8787", origin: "http://localhost:8787" }, 8787), true);
   assert.equal(sameSite({ host: "127.0.0.1:8787" }, 8787), true); // curl, node fetch: no Origin
-  // The page's own EventSource for /api/ask: a GET with no Origin, from the same origin.
+  // The page's own GET of /api/state: no Origin, from the same origin.
   assert.equal(sameSite({ host: "localhost:8787", "sec-fetch-site": "same-origin" }, 8787), true);
   assert.equal(sameSite({ host: "localhost:8787", "sec-fetch-site": "none" }, 8787), true); // typed in the address bar
 });
@@ -21,7 +21,7 @@ test("the demo answers its own page and local tools", () => {
 test("the demo refuses other websites (CSRF)", () => {
   assert.equal(sameSite({ host: "localhost:8787", origin: "https://evil.example" }, 8787), false);
   assert.equal(sameSite({ host: "localhost:8787", origin: "http://localhost:9999" }, 8787), false);
-  // <img src="http://localhost:8787/api/reclaim"> on another site: a GET that sends no Origin.
+  // <img src="http://localhost:8787/api/state"> on another site: a GET that sends no Origin.
   assert.equal(sameSite({ host: "localhost:8787", "sec-fetch-site": "cross-site" }, 8787), false);
   // Another app on this machine, such as a page on localhost:3000, is "same-site" but not this page.
   assert.equal(sameSite({ host: "localhost:8787", "sec-fetch-site": "same-site" }, 8787), false);

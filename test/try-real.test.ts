@@ -11,8 +11,11 @@ import {
   feePayer,
   parseTry,
   type PublicPepe,
+  REAL_ANSWER_WITHIN_MS,
   REAL_DAY_CAP,
   REAL_MAX,
+  REAL_SUBMIT_WITHIN_MS,
+  REAL_TX_TIMEOUT_S,
   realRefusal,
   tryPay,
   tryReal,
@@ -20,6 +23,8 @@ import {
 } from "../src/live/try.ts";
 import { REAL_HEADER, REAL_SENDS_PER_MINUTE, tryHandler } from "../src/live/api.ts";
 import { ROOT } from "../src/lib/config.ts";
+import { CONFIRM_MARGIN_MS } from "../src/lib/soroban.ts";
+import { TRY_MAX_DURATION_S, vercelConfig } from "../scripts/site-config.mjs";
 import { fakeRpc, type Get, type Send } from "./fake-rpc.ts";
 
 const contract = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
@@ -70,8 +75,8 @@ const healthy: FeeAccount = { balance: 100_000_000_000n, seqNum: 100n, numSubEnt
  * The scripted RPC of fake-rpc.ts, plus what a real send reads first: channel-guard's spent_today,
  * and the fee account. `refuse` makes the transfer's simulation fail like a contract refusal.
  */
-function chain(spent: bigint, opts: { funded?: boolean; refuse?: boolean; fee?: Partial<FeeAccount>; send?: Send[]; get?: Get[] } = {}) {
-  const f = fakeRpc({ send: opts.send, get: opts.get });
+function chain(spent: bigint | (() => bigint), opts: { funded?: boolean; refuse?: boolean; fee?: Partial<FeeAccount>; send?: Send[]; get?: Get[]; closeTime?: () => number } = {}) {
+  const f = fakeRpc({ send: opts.send, get: opts.get, closeTime: opts.closeTime });
   const base = f.server as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
   const calls: string[] = [];
   const server = {
@@ -92,7 +97,7 @@ function chain(spent: bigint, opts: { funded?: boolean; refuse?: boolean; fee?: 
       const name = fnName(tx);
       calls.push(name);
       const ok = (await base.simulateTransaction!(tx)) as Record<string, unknown>;
-      if (name === "spent_today") return { ...ok, result: { auth: [], retval: nativeToScVal(spent, { type: "i128" }) } };
+      if (name === "spent_today") return { ...ok, result: { auth: [], retval: nativeToScVal(typeof spent === "function" ? spent() : spent, { type: "i128" }) } };
       if (name === "transfer" && opts.refuse) return { _parsed: true, id: "1", latestLedger: 0, events: [], error: "HostError: Error(Contract, #4105)" };
       return ok;
     },
@@ -156,8 +161,11 @@ test("a real send: checks the fee account and spent_today, then sends one USDC t
   assert.match(r.detail, /really happened/);
   assert.match(r.detail, /public on purpose/);
   assert.equal(r.realOk, undefined);
-  // The reads came before the send.
-  assert.deepEqual(c.calls.slice(0, 3), ["account", "account", "spent_today"]);
+  // The reads came before the send, and the cap was read again when its turn came, just before the build.
+  assert.deepEqual(c.calls, ["account", "account", "spent_today", "account", "spent_today", "account", "transfer", "account", "transfer"]);
+  // The transaction is valid for a short time, so it lands or expires while the visitor waits.
+  const validFor = Number(tx.timeBounds?.maxTime) * 1000 - Date.now();
+  assert.ok(validFor > 0 && validFor <= REAL_TX_TIMEOUT_S * 1000, `valid for ${validFor} ms`);
 });
 
 test("spent_today + amount may reach 0.25 USDC exactly, never pass it", async () => {
@@ -175,6 +183,80 @@ test("spent_today + amount may reach 0.25 USDC exactly, never pass it", async ()
   assert.match(String(r.real?.note), /Real sends paused until 00:00 UTC to keep the box working/);
   assert.match(String(r.real?.note), /Simulated instead\.$/);
   assert.equal(r.realOk, undefined, "no second offer while paused");
+});
+
+/** A chain whose spent_today grows by 0.01 USDC with each transfer that lands, starting at `spent`. */
+function spending(spent: bigint) {
+  const c = chain(() => spent);
+  const server = c.server as unknown as { getTransaction(h: string): Promise<{ status: string }> };
+  const get = server.getTransaction;
+  const inner = async (h: string) => {
+    const r = await get(h);
+    if (r.status === "SUCCESS") spent += REAL_MAX;
+    return r;
+  };
+  server.getTransaction = inner;
+  return { ...c, spent: () => spent };
+}
+
+test("20 real sends at once never pass the day's cap: each reads spent_today again when its turn comes", async () => {
+  for (const [start, fit] of [[2_400_000n, 1], [2_350_000n, 1], [2_200_000n, 3], [2_500_000n, 0]] as const) {
+    const c = spending(start);
+    const sim = simulated();
+    const all = await Promise.all(Array.from({ length: 20 }, () => tryReal(pub, merchantPay("0.01"), { server: c.server, pollMs: 1, simulate: sim.attempt })));
+    assert.equal(c.sent.length, fit, `from ${start}`);
+    assert.equal(all.filter((r) => r.real?.sent).length, fit);
+    assert.ok(c.spent() <= REAL_DAY_CAP, `spent ${c.spent()}`);
+    for (const r of all.filter((x) => !x.real?.sent)) assert.match(String(r.real?.note), /^Real sends paused until 00:00 UTC .* Simulated instead\.$/);
+    assert.equal(sim.seen.length, 20 - fit, "the others are simulated");
+  }
+});
+
+test("a real send always fits inside the function's time: hand over, expire, answer, then maxDuration", () => {
+  assert.equal(vercelConfig.functions["api/try.js"].maxDuration, TRY_MAX_DURATION_S);
+  assert.ok(REAL_SUBMIT_WITHIN_MS + REAL_TX_TIMEOUT_S * 1000 + CONFIRM_MARGIN_MS < REAL_ANSWER_WITHIN_MS, "a send handed over at the last moment still gets its own answer");
+  assert.ok(REAL_ANSWER_WITHIN_MS + 5_000 <= TRY_MAX_DURATION_S * 1000, "the answer leaves before Vercel ends the function");
+});
+
+test("a send that waited too long for its turn is not sent, and says so", async () => {
+  const c = chain(0n);
+  const sim = simulated();
+  const r = await tryReal(pub, merchantPay("0.01"), { server: c.server, pollMs: 1, simulate: sim.attempt, submitWithinMs: -1 });
+  assert.equal(c.sent.length, 0);
+  assert.equal(r.real?.sent, false);
+  assert.match(String(r.real?.note), /^Not sent: testnet is slow right now.* Simulated instead\.$/);
+});
+
+test("the RPC hangs after the hand over: the answer still comes in time, with the hash and link", async () => {
+  const c = chain(0n);
+  const server = { ...(c.server as object), getTransaction: () => new Promise(() => {}) };
+  // The fee account's queue is per process: this hung send must not hold up the other tests, so it has its own key.
+  const own = { ...pub, agentSecretHex: "44".repeat(32) };
+  const handler = tryHandler(own, simulated().attempt, { server: server as never, pollMs: 1, answerWithinMs: 50 });
+  const r = await call(handler, "POST", { action: "transfer", to: MERCHANT, usdc: "0.01", send: "real" });
+  assert.equal(r.status, 502);
+  const hash = Buffer.from(c.sent[0]!.hash()).toString("hex");
+  assert.equal(r.body.hash, hash);
+  assert.equal(r.body.link, `https://stellar.expert/explorer/testnet/tx/${hash}`);
+  assert.equal(r.body.notSent, undefined);
+});
+
+test("the RPC hangs before the hand over: the answer says nothing was sent, and nothing is sent later either", async () => {
+  const c = chain(0n);
+  let wake!: () => void;
+  const hang = new Promise<void>((r) => (wake = r));
+  const inner = c.server as unknown as { getLatestLedger(): Promise<unknown> };
+  const server = { ...(c.server as object), getLatestLedger: async () => { await hang; return inner.getLatestLedger(); } };
+  const own = { ...pub, agentSecretHex: "55".repeat(32) };
+  const handler = tryHandler(own, simulated().attempt, { server: server as never, pollMs: 1, answerWithinMs: 50 });
+  const r = await call(handler, "POST", { action: "transfer", to: MERCHANT, usdc: "0.01", send: "real" });
+  assert.equal(r.status, 502);
+  assert.equal(r.body.notSent, true);
+  assert.equal(r.body.hash, undefined);
+  // The RPC answers after the visitor was told: like a paused server instance that wakes up again.
+  wake();
+  await new Promise((done) => setTimeout(done, 50));
+  assert.equal(c.sent.length, 0);
 });
 
 test("a request outside the caps is simulated even with the real flag, and never reaches the network", async () => {
@@ -298,11 +380,12 @@ test("testnet refuses the transaction itself at the door: a clear answer that no
   assert.equal(r.body.allowed, true, "the leash allowed it; the network refused the transaction");
 });
 
-test("a refusal after a send that got no answer is not called certain: that copy may be out there", async () => {
+test("a refusal after a send that got no answer is not called certain: that copy may be out there, so its hash is given", async () => {
   const c = chain(0n, { send: [new Error("ECONNRESET"), { status: "ERROR", errorResult: result(xdr.TransactionResultResult.txBadSeq()) }], get: ["NOT_FOUND"] });
   const e = await tryReal(pub, merchantPay("0.01"), { server: c.server, pollMs: 1, simulate: simulated().attempt }).catch((x: unknown) => x);
   assert.ok(e instanceof UnclearSend, String(e));
-  assert.equal(e.hash, undefined);
+  assert.equal(e.hash, Buffer.from(c.sent[0]!.hash()).toString("hex"));
+  assert.equal(e.link, `https://stellar.expert/explorer/testnet/tx/${e.hash}`);
 });
 
 test("a real send that failed in its ledger on a contract error: its hash, and no claim that it was refused before sending", async () => {
@@ -332,9 +415,29 @@ test("a real send that failed in its ledger for another reason: its hash and the
   assert.match(real.note, /failed in its ledger \(txFailed \(invokeHostFunctionTrapped\)\), so no USDC moved/);
 });
 
-test("a real send whose result never came: a 502 that carries its hash and link", async () => {
+test("a real send no ledger took before its time bound: a clear answer that no USDC moved, and it may be tried again", async () => {
   const now = Date.now;
-  const c = chain(0n, { get: ["NOT_FOUND"] });
+  // The RPC is up to date: its latest ledger closed after the time bound.
+  const c = chain(0n, { get: ["NOT_FOUND"], closeTime: () => Math.floor(Date.now() / 1000) });
+  const server = { ...(c.server as object), sendTransaction: async (tx: Transaction) => { const sent = await (c.server as unknown as { sendTransaction(t: Transaction): Promise<unknown> }).sendTransaction(tx); Date.now = () => now() + 200_000; return sent; } };
+  try {
+    const handler = tryHandler(pub, simulated().attempt, { server: server as never, pollMs: 1 });
+    const r = await call(handler, "POST", { action: "transfer", to: MERCHANT, usdc: "0.01", send: "real" });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.realOk, true);
+    const hash = Buffer.from(c.sent[0]!.hash()).toString("hex");
+    const real = r.body.real as { sent: boolean; expired?: boolean; hash?: string; link?: string; note: string };
+    assert.deepEqual({ ...real, note: "" }, { sent: false, expired: true, hash, link: `https://stellar.expert/explorer/testnet/tx/${hash}`, note: "" });
+    assert.match(real.note, /no USDC moved/);
+  } finally {
+    Date.now = now;
+  }
+});
+
+test("a real send whose result never came, from an RPC that is behind: a 502 that carries its hash and link", async () => {
+  const now = Date.now;
+  // "Not found" from an RPC that has not reached the time bound proves nothing: the ledger it misses may hold it.
+  const c = chain(0n, { get: ["NOT_FOUND"], closeTime: () => Math.floor(now() / 1000) });
   // Past the transaction's time bound as soon as it is sent, so the test does not wait two minutes.
   const server = { ...(c.server as object), sendTransaction: async (tx: Transaction) => { const sent = await (c.server as unknown as { sendTransaction(t: Transaction): Promise<unknown> }).sendTransaction(tx); Date.now = () => now() + 200_000; return sent; } };
   try {
@@ -350,14 +453,16 @@ test("a real send whose result never came: a 502 that carries its hash and link"
   }
 });
 
-test("a real send with no clear answer from testnet is a 502 that says it was a real send", async () => {
+test("testnet stops answering before the transaction is handed over: a 502 that says nothing was sent", async () => {
   const c = chain(0n);
   const server = { ...(c.server as object), getLatestLedger: async () => Promise.reject(new Error("socket hang up")) };
   const handler = tryHandler(pub, simulated().attempt, { server: server as never, pollMs: 1 });
   const r = await call(handler, "POST", { action: "transfer", to: MERCHANT, usdc: "0.01", send: "real" });
   assert.equal(r.status, 502);
   assert.equal(r.body.real, true);
-  assert.match(String(r.body.error), /real send got no clear answer/);
+  assert.equal(r.body.notSent, true);
+  assert.match(String(r.body.error), /socket hang up\), so nothing was sent$/);
+  assert.equal(r.body.hash, undefined);
   assert.equal(c.sent.length, 0);
 });
 

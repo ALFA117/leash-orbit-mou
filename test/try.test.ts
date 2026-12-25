@@ -354,6 +354,7 @@ function tryBoxPage() {
   const el = (id: string) => { let e = els.get(id); if (!e) { e = new FakeEl(); els.set(id, e); } return e; };
   const clock = { now: 1_000_000 };
   let interval: (() => void) | null = null;
+  let late: { fn: () => void; ms: number } | null = null;
   const replies: { status: number; headers?: Record<string, string>; body?: unknown }[] = [];
   const asked: { url: string; method: string; headers: Record<string, string> }[] = [];
   let fetches = 0;
@@ -365,6 +366,9 @@ function tryBoxPage() {
     Date: { now: () => clock.now },
     setInterval: (fn: () => void) => { interval = fn; return 1; },
     clearInterval: () => { interval = null; },
+    // The one timeout: 15 s into a real send, the page says it is still waiting.
+    setTimeout: (fn: () => void, ms: number) => { late = { fn, ms }; return 7; },
+    clearTimeout: (id: number) => { if (id === 7) late = null; },
     fetch: async (url: string, init?: { method?: string; headers?: Record<string, string> }) => {
       fetches++;
       asked.push({ url, method: init?.method ?? "GET", headers: init?.headers ?? {} });
@@ -378,7 +382,7 @@ function tryBoxPage() {
   /** Taps a "Send it for real" button whose query is `real`, through the answers list's click handler. */
   const tapReal = (real: string, button: { dataset: Record<string, string>; disabled: boolean; isConnected: boolean } = { dataset: { real }, disabled: false, isConnected: true }) =>
     el("try-out").listeners.click?.({ target: { closest: () => button } }) as Promise<void>;
-  return { el, replies, submit, tick, tapReal, asked, fetches: () => fetches };
+  return { el, replies, submit, tick, tapReal, asked, fetches: () => fetches, late: () => late };
 }
 
 const verdict = (by: string) => ({
@@ -560,4 +564,27 @@ test("the Send it for real button works again after a certain refusal (429, 4xx)
     await p.tapReal("action=transfer", button);
     assert.equal(button.disabled, !again, `after ${reply.status}`);
   }
+});
+
+test("a real send no ledger took in time: not called a failure, its hash is shown, and it can be sent again", async () => {
+  const p = tryBoxPage();
+  const hash = "cd".repeat(32);
+  const q = `action=transfer&to=${MERCHANT}&usdc=0.01&wait=12&key=pinned`;
+  p.replies.push({ status: 200, body: merchantVerdict({ realOk: true, real: { sent: false, expired: true, hash, link: `https://stellar.expert/explorer/testnet/tx/${hash}`, note: "No USDC moved." } }) });
+  const sending = p.tapReal(q);
+  // Slow: after 15 s the page says it is still waiting, so nobody reloads and loses the hash.
+  const late = p.late();
+  assert.equal(late?.ms, 15_000);
+  late?.fn();
+  assert.equal(p.el("try-go").span?.textContent, "Still waiting for testnet…");
+  assert.match(p.el("try-pre-note").textContent, /Keep this page open/);
+  await sending;
+  assert.equal(p.late(), null, "the answer stops the timer");
+  assert.equal(p.el("try-go").span?.textContent, "Try it on testnet");
+  const card = p.el("try-out").children[0]?.innerHTML ?? "";
+  assert.match(card, /<b class="stamp">Not included in time<\/b>/);
+  assert.doesNotMatch(card, /Failed in its ledger/);
+  assert.match(card, new RegExp(`tx/${hash}`));
+  assert.match(card, /No USDC moved\./);
+  assert.match(card, /Send it for real<\/button>/);
 });

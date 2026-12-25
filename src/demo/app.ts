@@ -13,7 +13,7 @@ import type { Actors } from "../lib/actors.ts";
 import { readChannel } from "../lib/channel.ts";
 import type { Provider } from "../provider/provider.ts";
 import type { Pepe } from "../agent/pepe.ts";
-import { ATTACKS, CONTROLS, type AttackDef, type ControlDef } from "./attacks.ts";
+import { ATTACK_MAX_TOKENS, ATTACK_PROMPT, ATTACKS, answerNeeds, CONTROLS, type AttackDef, type ControlDef } from "./attacks.ts";
 import { explain } from "../lib/explain.ts";
 import { freeze, isFrozen, unfreeze } from "../owner/freeze.ts";
 import { sameSite as isSameSite } from "../lib/same-site.ts";
@@ -50,6 +50,13 @@ export interface Demo {
 /** One thing at a time uses Pepe's channel: an answer, an attack or a reclaim. */
 export const BUSY = "busy: an answer, an attack or a reclaim is using Pepe's channel right now; try again when it ends";
 
+/** Said when the provider holds no voucher to cash, which happens when attacks run before the first question. */
+export const NOTHING_TO_CASH = "nothing to cash yet: the provider holds no payment from Pepe on this channel. Ask one question first: Pepe pays for its answer, and for any tokens an attack left unpaid.";
+
+/** The streaming routes that move money. POST only: any web page can cause a GET with an image or a link. */
+const SPENDING = new Set(["/api/ask", "/api/reclaim"]);
+const MAX_ANSWER_TOKENS = 1500;
+
 export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, controls = CONTROLS }: DemoDeps): Demo {
   // Port 0 means "any free port" (tests): check against the port the server actually got.
   const livePort = () => port || ((http.address() as AddressInfo | null)?.port ?? 0);
@@ -59,6 +66,21 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
   const recordTx = (label: string, hash: string) => void txs.unshift({ label, hash, at: new Date().toISOString() });
   const provider = providers[0]!;
   const pick = (url: URL) => providers.find((x) => x.id === url.searchParams.get("p")) ?? providers[0]!;
+  /**
+   * Pepe's channel to this provider, able to pay a whole answer. Whatever that took is on the page's list:
+   * an open, or a top-up, which `ensureChannel` reports only in its log (test/demo-app.test.ts runs the real Pepe).
+   */
+  async function readyChannel(prov: DemoProvider, prompt: string, maxTokens: number, log: (s: string) => void = () => {}) {
+    const before = pepe.current(prov.p.address)?.openTx;
+    const watch = (s: string) => {
+      const topUp = s.match(/^topped the channel up .* tx (\S+)$/)?.[1];
+      if (topUp) recordTx(`Pepe tops up its channel to ${prov.label} (through channel-guard)`, topUp);
+      log(s);
+    };
+    const c = await pepe.ensureChannel(5_000_000n, prov.p.address, watch, answerNeeds(pepe, prompt, maxTokens, prov.p.address));
+    if (c.openTx && c.openTx !== before) recordTx(`Pepe opens a channel to ${prov.label} (through channel-guard)`, c.openTx);
+    return c;
+  }
   const json = (res: ServerResponse, code: number, body: unknown) =>
     res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
 
@@ -145,7 +167,8 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
     if (!sameSite(req)) return json(res, 403, { error: "the demo only answers its own page on this machine" });
     try {
       if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(readFileSync(join(ROOT, "web", "index.html")));
+        // Like the hosted page (scripts/site-config.mjs): no other site may show it in a frame.
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "frame-ancestors 'none'", "x-frame-options": "DENY" }).end(readFileSync(join(ROOT, "web", "index.html")));
       } else if (req.method === "GET" && STATIC[url.pathname]) {
         const [file, type] = STATIC[url.pathname]!;
         res.writeHead(200, { "content-type": type, "cache-control": "public, max-age=300" }).end(readFileSync(join(ROOT, file)));
@@ -160,24 +183,28 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         const ctl = controls.find((x) => x.id === url.pathname.split("/").pop());
         if (!ctl) return json(res, 404, { error: "unknown control" });
         json(res, 200, await ctl.run(a));
-      } else if (req.method === "GET" && url.pathname === "/api/ask") {
+      } else if (req.method !== "POST" && SPENDING.has(url.pathname)) {
+        res.setHeader("allow", "POST");
+        json(res, 405, { error: `${url.pathname} moves money, so it answers only POST` });
+      } else if (req.method === "POST" && url.pathname === "/api/ask") {
         // Server-sent events: text, voucher, info, done, error.
+        // Checked before anything can open or top up a channel.
+        const asked = Number(url.searchParams.get("max") ?? 300);
+        if (!Number.isSafeInteger(asked) || asked < 1) return json(res, 400, { error: "max must be a whole number of tokens, 1 or more" });
+        const maxTokens = Math.min(asked, MAX_ANSWER_TOKENS);
         if (busy) return json(res, 409, { error: BUSY });
         busy = true;
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
         const emit = (event: string, data: unknown) =>
           res.write(`event: ${event}\ndata: ${JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}\n\n`);
         // The page closed or lost the stream: stop paying for an answer nobody reads.
-        // (The response's "close", not the request's: a GET's request closes as soon as it is read.)
+        // (The response's "close", not the request's: a request with no body closes as soon as it is read.)
         const gone = new AbortController();
         res.on("close", () => gone.abort());
         try {
           const prompt = (url.searchParams.get("prompt") || "What is a payment channel?").slice(0, 500);
-          const maxTokens = Math.min(Number(url.searchParams.get("max") ?? 300), 1500);
           const prov = pick(url);
-          const before = pepe.current(prov.p.address)?.openTx;
-          const c = await pepe.ensureChannel(5_000_000n, prov.p.address, (s) => emit("info", s));
-          if (c.openTx && c.openTx !== before) recordTx(`Pepe opens a channel to ${prov.label} (through channel-guard)`, c.openTx);
+          const c = await readyChannel(prov, prompt, maxTokens, (s) => emit("info", s));
           const r = await pepe.ask(`ws://localhost:${port}${prov.path}`, c, prompt, maxTokens, {
             signal: gone.signal,
             onText: (t) => emit("text", t),
@@ -204,7 +231,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         if (busy) return json(res, 409, { error: BUSY });
         busy = true;
         try {
-          const c = await pepe.ensureChannel(5_000_000n);
+          const c = await readyChannel(provider, ATTACK_PROMPT, ATTACK_MAX_TOKENS);
           const r = await atk.run(a, { channel: c.channel, providerUrl: `ws://localhost:${port}` });
           // The attack leaves tokens unpaid on Pepe's real channel: its next question settles them.
           if (r.unpaid) pepe.acknowledge(c.provider, BigInt(r.unpaid));
@@ -212,7 +239,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         } finally {
           busy = false;
         }
-      } else if (req.method === "GET" && url.pathname === "/api/reclaim") {
+      } else if (req.method === "POST" && url.pathname === "/api/reclaim") {
         // Server-sent events: info, done, error. Takes about a minute (the refund waiting period).
         if (busy) return json(res, 409, { error: BUSY });
         busy = true;
@@ -271,7 +298,8 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
       } else if (req.method === "POST" && url.pathname === "/api/close") {
         const prov = pick(url);
         const c = pepe.current(prov.p.address);
-        if (!c) return json(res, 400, { error: "no channel" });
+        if (!c) return json(res, 400, { error: "nothing to cash: Pepe has no open channel with this provider" });
+        if (!prov.p.bestVoucher(c.channel)?.amount) return json(res, 400, { error: NOTHING_TO_CASH });
         const tx = await prov.p.close(c.channel);
         recordTx(`${prov.label} closes its channel with Pepe's last voucher`, tx.hash);
         json(res, 200, tx);

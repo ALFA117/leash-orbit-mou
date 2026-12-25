@@ -81,8 +81,9 @@ export function tryHandler(pub: PublicPepe, attempt?: Attempt, real: RealOptions
       // No verdict: the RPC did not answer, or answered with something other than the leash.
       const why = String((e as { message?: unknown } | undefined)?.message ?? e).split("\n")[0];
       if (sendReal) {
-        const known = e instanceof UnclearSend && e.hash ? { hash: e.hash, link: e.link } : {};
-        return reply(502, { error: `the real send got no clear answer from testnet: ${why}`, real: true, ...known });
+        // Only a transaction that was handed to the network can be unclear, and that one has a hash.
+        if (e instanceof UnclearSend) return reply(502, { error: `the real send got no clear answer from testnet: ${why}`, real: true, hash: e.hash, link: e.link });
+        return reply(502, { error: `testnet did not answer (${why}), so nothing was sent`, real: true, notSent: true });
       }
       reply(502, { error: `testnet did not answer: ${why}` });
     }

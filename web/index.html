@@ -246,6 +246,7 @@
   .try-r.no .stamp { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); } .try-r.ok .stamp { background: transparent; color: var(--ink); }
   .try-r.old { opacity: .5; } .presets .chip { font-weight: 600; } .try-pre { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
   .try-r p + p { margin-top: 4px; } .try-q { font-weight: 600; } .try-r .mono { overflow-wrap: anywhere; }
+  #video video::cue { background: rgba(17,17,19,.88); color: #fff; } @media (min-width: 760px) { #video video::cue { font-size: .7em; } }
   .try-r.sent .stamp { background: var(--ink); color: var(--bg); border-color: var(--ink); } .try-r .tx-link { overflow-wrap: anywhere; } .try-real { margin-top: 12px; } .try-real + .small { margin-top: 8px; }
   textarea, input[type="number"] { width: 100%; padding: 14px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: var(--bg); color: var(--ink); font: 400 18px/1.45 var(--sans); } textarea { min-height: 84px; resize: vertical; } input[type="number"] { min-height: 52px; }
   [aria-invalid="true"] { border-color: var(--error) !important; } .field-err { margin-top: 8px; color: var(--error); font-size: var(--fs-small); font-weight: 500; } .field-err:empty { display: none; }
@@ -392,9 +393,17 @@
     <section id="video" data-static aria-label="Demo video">
       <video controls preload="none" playsinline poster="/demo-poster.jpg">
         <source src="/demo.mp4" type="video/mp4">
-        <track kind="captions" src="/demo.vtt" srclang="en" label="English">
+        <track kind="captions" src="/demo.vtt" srclang="en" label="English" default>
         <a href="/demo.mp4">Download the demo video (MP4)</a>
       </video>
+      <script>
+      // The video has on-screen titles at the bottom. The captions, on by default, go to the top so they never cover them.
+      (() => {
+        const el = document.querySelector("#video track");
+        const up = () => { for (const c of (el.track && el.track.cues) || []) c.line = 0; };
+        el.addEventListener("load", up); up();
+      })();
+      </script>
       <p class="small">3:18, narrated: the problem in 12 seconds, then the live demo on Stellar testnet, uncut. That full demo runs on your own machine, because it holds Pepe's private keys. The try box below uses a key we made public on purpose.</p>
       <p class="small">Recorded on version 5, with 9 attacks. Version 6, live now, adds direct payments to approved merchants and two more attacks: see the <a href="#attacks-s">proof below</a>.</p>
     </section>
@@ -650,7 +659,7 @@
           <div class="field"><label class="f" for="try-usdc">Amount (USDC)</label><input id="try-usdc" type="number" min="0.0000001" step="0.1" value="0.1" /></div>
           <div class="field" id="f-wait"><label class="f" for="try-wait">Locked for (ledgers)</label><input id="try-wait" type="number" min="1" step="1" value="12" aria-describedby="h-wait" /><p class="hint" id="h-wait">A ledger is about 5 s. If the provider vanishes, Pepe waits this long to get its money back.</p></div>
         </div>
-        <p class="small try-lim">This public Pepe holds 1,000 testnet USDC. Its limits: 0.5 USDC a day in all, two approved providers for payment channels, money locked for at most 120 ledgers, channel payments only with the key the owner pinned, and direct payments only to one approved merchant, at most 0.1 USDC each. The main demo Pepe has its own limit of 5 USDC a day. This key is public, so anyone can spend today's 0.5 USDC. Once it is gone, every payment is refused until 00:00 UTC: that refusal is the leash working. Real sends from this box stop earlier, once 0.25 USDC is spent in a day, so the box keeps working for the next visitor.</p>
+        <p class="small try-lim">This public Pepe holds 1,000 testnet USDC. Its limits: 0.5 USDC a day in all, two approved providers for payment channels, money locked for at most 120 ledgers, channel payments only with the key the owner pinned, and direct payments only to one approved merchant, at most 0.1 USDC each. The main demo Pepe has its own limit of 5 USDC a day. This key is public, so anyone can spend today's 0.5 USDC. Once it is gone, every payment is refused until 00:00 UTC: that refusal is the leash working. For real sends, this box stops at about 0.25 USDC a day; the on-chain 0.5 USDC budget is the hard limit. That keeps the box working for the next visitor.</p>
         <p class="small" id="try-count" hidden></p>
         <p class="err" id="try-err" role="alert"></p>
         <div class="row"><button class="btn primary big" id="try-go" type="submit"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Try it on testnet</span></button></div>
@@ -896,6 +905,8 @@ cd leash-orbit-mou
   // `btn` is the "Send it for real" button that asked: after a refusal that is certain (429, 4xx) it works again.
   const ask = async (q, real, btn) => {
     busy = true; go.setAttribute("aria-busy", "true"); go.disabled = true; go.querySelector("span").textContent = real ? "Sending on testnet…" : "Asking testnet…";
+    // A real send can take up to a minute: say it is still going, so nobody reloads and loses the hash.
+    const slow = real ? setTimeout(() => { go.querySelector("span").textContent = "Still waiting for testnet…"; preNote.textContent = "Testnet is slow. Keep this page open: the answer comes within a minute."; }, 15000) : 0;
     let cooling = false, retry = false;
     try {
       // The header makes the request one that another website cannot send without asking first: the function never says yes.
@@ -903,6 +914,8 @@ cd leash-orbit-mou
       if (res.status === 429) { cooling = true; retry = true; cooldown(Number(res.headers.get("retry-after")) || Number(r.retryAfter) || 60); return; }
       // 502 to 504: testnet (or the function in front of it) did not answer. That is no verdict, so nothing is shown as blocked.
       if (res.status >= 502 && res.status <= 504) {
+        // Certain that nothing was sent: the real send can be tried again.
+        if (real && r.notSent) { retry = true; err.textContent = "Testnet did not answer in time, so nothing was sent. Try again in a minute."; return; }
         err.textContent = real ? "The real send got no clear answer from testnet, so it may or may not have happened. Check " + (okLink(r) ? "its transaction" : "public Pepe on stellar.expert") + " before you try again." : "Testnet did not answer, so channel-guard gave no verdict this time. Nothing was sent. Try again in a minute.";
         if (real && okLink(r)) { const a = document.createElement("a"); a.className = "tx-link"; a.href = r.link; a.target = "_blank"; a.rel = "noopener"; a.textContent = "tx " + r.hash.slice(0, 8) + "… on stellar.expert"; err.append(" ", a); }
         return;
@@ -910,15 +923,15 @@ cd leash-orbit-mou
       if (!res.ok) { retry = true; err.textContent = r.error || "Something went wrong. Try again."; return; }
       const sent = Boolean(r.real && r.real.sent);
       // A real send that reached a ledger and failed there: it has a hash, so it is not "before anything could be sent".
-      const failed = Boolean(r.real && !sent && r.real.hash);
+      const failed = Boolean(r.real && !sent && r.real.hash && !r.real.expired);
       // Refused even for 0.0000001 USDC: other visitors spent today's shared budget. Say so instead of a plain "Blocked".
       const why = r.allowed || r.budgetUsedUp || failed ? r.detail : "Refused on testnet in " + r.ms + " ms, before anything could be sent.";
       const li = document.createElement("div"); li.className = "try-r " + (sent ? "ok sent" : r.allowed ? "ok" : "no");
       let more = "";
       if (r.real) more += txLink(r.real) + (sent ? "" : '<p class="small">' + esc(r.real.note) + "</p>");
       // Allowed in simulation and small enough: offer the one real send. It needs this second, explicit tap.
-      else if (r.realOk) more += '<div class="try-offer"><button class="btn try-real" type="button" data-real="' + esc(String(q)) + '">Send it for real</button><p class="small">Sends this payment on testnet, from the public key, in about 10 s. You get its transaction hash.</p></div>';
-      li.innerHTML = '<b class="stamp">' + (sent ? "Sent for real" : failed ? "Failed in its ledger" : r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r, sent)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p>" + more + "</div>";
+      if ((!r.real || r.real.expired) && r.realOk) more += '<div class="try-offer"><button class="btn try-real" type="button" data-real="' + esc(String(q)) + '">Send it for real</button><p class="small">Sends this payment on testnet, from the public key, usually in about 10 s, up to a minute when testnet is slow. You get its transaction hash.</p></div>';
+      li.innerHTML = '<b class="stamp">' + (sent ? "Sent for real" : r.real && r.real.expired ? "Not included in time" : failed ? "Failed in its ledger" : r.allowed ? "Allowed" : r.budgetUsedUp ? "Budget used up" : "Blocked") + '</b><div><p class="try-q">' + esc(sentence(r, sent)) + '</p><p class="mono">' + esc(r.by) + '</p><p class="small">' + esc(why) + "</p>" + more + "</div>";
       // Older answers fade, so the new verdict is never read next to the last one.
       // An older offer to send for real goes too: only the newest answer can spend.
       out.querySelectorAll(".try-r").forEach((c) => c.classList.add("old")); out.querySelectorAll(".try-offer").forEach((o) => o.remove());
@@ -926,7 +939,7 @@ cd leash-orbit-mou
       reveal(li);
       if (sent && document.dispatchEvent) document.dispatchEvent(new Event("try-sent"));
     } catch { err.textContent = real ? "Could not reach the try box, so it is not known whether the real send happened. Check public Pepe on stellar.expert." : "Could not reach the try box. Check your connection and try again."; }
-    finally { busy = false; if (btn && retry && btn.isConnected) btn.disabled = false; if (!cooling) idle(); else go.removeAttribute("aria-busy"); if (err.textContent) reveal(err); }
+    finally { clearTimeout(slow); busy = false; if (btn && retry && btn.isConnected) btn.disabled = false; if (!cooling) idle(); else go.removeAttribute("aria-busy"); if (err.textContent) reveal(err); }
   };
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1105,6 +1118,29 @@ async function refresh() {
 
 }
 
+// Reads the demo server's event stream from a POST. EventSource can only GET, and a GET must never spend:
+// any web page can cause one with an image. Rejects when the server refuses, or the stream ends with no "done" or "error".
+async function postStream(url, on) {
+  const lost = () => { throw new Error("Lost the connection to the demo server"); };
+  const res = await fetch(url, { method: "POST" }).catch(lost);
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `The demo server answered ${res.status}`);
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read().catch(lost);
+    if (done) lost();
+    buf += dec.decode(value, { stream: true });
+    for (let i = buf.indexOf("\n\n"); i >= 0; i = buf.indexOf("\n\n")) {
+      const m = buf.slice(0, i).match(/^event: (\w+)\ndata: (.*)$/); buf = buf.slice(i + 2);
+      if (!m) continue;
+      const data = JSON.parse(m[2]);
+      if (m[1] === "error") throw new Error(data);
+      on[m[1]]?.(data);
+      if (m[1] === "done") return;
+    }
+  }
+}
+
 function feed(text) {
   const ol = $("feed");
   ol.querySelector(".idle")?.remove();
@@ -1115,7 +1151,7 @@ function feed(text) {
 }
 
 /* ---------- ask and pay ---------- */
-$("ask-form").addEventListener("submit", (e) => {
+$("ask-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const prompt = $("prompt").value.trim();
   if (!prompt) {
@@ -1132,33 +1168,29 @@ $("ask-form").addEventListener("submit", (e) => {
   ["l-tokens", "l-vouchers"].forEach((id) => ($(id).textContent = "0")); $("l-paid").textContent = "0";
   setStatus($("status"), "Connecting to the provider…");
   let n = 0, tokens = 0, base = null;
-  const es = new EventSource("/api/ask?p=" + prov + "&prompt=" + encodeURIComponent(prompt));
-  es.addEventListener("info", (ev) => setStatus($("status"), JSON.parse(ev.data)));
-  es.addEventListener("text", (ev) => {
-    const sp = document.createElement("span"); sp.className = "tk"; sp.textContent = JSON.parse(ev.data);
-    $("out").appendChild(sp); $("out").scrollTop = $("out").scrollHeight;
-  });
-  es.addEventListener("voucher", (ev) => {
-    const v = JSON.parse(ev.data); n++; tokens += v.tokens;
-    if (base === null) base = paidBefore(v);
-    $("l-tokens").textContent = tokens; $("l-vouchers").textContent = n; $("l-paid").textContent = fmt(Number(v.amount) - base);
-    feed(`<b>#${n}</b> ${fmt(v.amount)} USDC · +${v.tokens} tok · ${v.ms.toFixed(2)} ms`);
-    $("c-vouchers").textContent = Number($("c-vouchers").textContent) + 1;
-    if (n % 8 === 1) bump($("c-vouchers"));
-  });
-  const end = () => {
-    es.close(); btn.disabled = false; btn.removeAttribute("aria-busy");
-    btn.querySelector("use").setAttribute("href", "#i-send"); btn.querySelector("span").textContent = "Ask again"; refresh();
-  };
-  es.addEventListener("done", (ev) => {
-    const r = JSON.parse(ev.data);
-    setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens paid with ${r.vouchers} vouchers. No transaction needed.</span>`);
-    end();
-  });
-  es.addEventListener("error", (ev) => {
-    setStatus($("status"), `${icon("alert")}<span>${ev.data ? JSON.parse(ev.data) : "Lost the connection to the demo server"}. Press the button to try again.</span>`, true);
-    end();
-  });
+  try {
+    await postStream("/api/ask?p=" + prov + "&prompt=" + encodeURIComponent(prompt), {
+      info: (t) => setStatus($("status"), t),
+      text: (t) => {
+        const sp = document.createElement("span"); sp.className = "tk"; sp.textContent = t;
+        $("out").appendChild(sp); $("out").scrollTop = $("out").scrollHeight;
+      },
+      voucher: (v) => {
+        n++; tokens += v.tokens;
+        if (base === null) base = paidBefore(v);
+        $("l-tokens").textContent = tokens; $("l-vouchers").textContent = n; $("l-paid").textContent = fmt(Number(v.amount) - base);
+        feed(`<b>#${n}</b> ${fmt(v.amount)} USDC · +${v.tokens} tok · ${v.ms.toFixed(2)} ms`);
+        $("c-vouchers").textContent = Number($("c-vouchers").textContent) + 1;
+        if (n % 8 === 1) bump($("c-vouchers"));
+      },
+      done: (r) => setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens paid with ${r.vouchers} vouchers. No transaction needed.</span>`),
+    });
+  } catch (x) {
+    setStatus($("status"), `${icon("alert")}<span></span>`, true);
+    $("status").querySelector("span").textContent = `${x.message}. Press the button to try again.`;
+  }
+  btn.disabled = false; btn.removeAttribute("aria-busy");
+  btn.querySelector("use").setAttribute("href", "#i-send"); btn.querySelector("span").textContent = "Ask again"; refresh();
 });
 
 /* ---------- cash out ---------- */
@@ -1166,10 +1198,16 @@ $("close").addEventListener("click", async () => {
   const b = $("close"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
   setStatus($("close-status"), `${icon("loader")}<span>Sending the close transaction…</span>`);
   try {
-    const r = await fetch("/api/close?p=" + prov, { method: "POST" }).then((x) => x.json());
-    if (r.error) throw new Error(r.error);
-    setStatus($("close-status"), `${icon("check")}<span>Closed in ${link("tx", r.hash)}. The rest went back to Pepe.</span>`);
-    toast("Channel settled on testnet. The rest went back to Pepe.");
+    const res = await fetch("/api/close?p=" + prov, { method: "POST" }), r = await res.json();
+    if (res.status === 400) {
+      // Nothing to cash yet: no transaction was tried, so it is a hint and not a failure.
+      const say = r.error.charAt(0).toUpperCase() + r.error.slice(1);
+      setStatus($("close-status"), `${icon("coins")}<span></span>`); $("close-status").querySelector("span").textContent = say;
+    } else {
+      if (r.error) throw new Error(r.error);
+      setStatus($("close-status"), `${icon("check")}<span>Closed in ${link("tx", r.hash)}. The rest went back to Pepe.</span>`);
+      toast("Channel settled on testnet. The rest went back to Pepe.");
+    }
   } catch (e) {
     setStatus($("close-status"), `${icon("alert")}<span>${e.message}</span>`, true);
     toast("The close transaction failed. See the message under the button.", true);
@@ -1230,25 +1268,25 @@ $("freeze").addEventListener("click", () => setFrozen(!frozen, "owner"));
 $("unfreeze-agent").addEventListener("click", () => setFrozen(false, "agent"));
 
 /* ---------- reclaim: provider vanished ---------- */
-$("reclaim").addEventListener("click", () => {
+$("reclaim").addEventListener("click", async () => {
   const b = $("reclaim"); b.disabled = true; b.setAttribute("aria-busy", "true"); b.querySelector("use").setAttribute("href", "#i-loader");
   setStatus($("reclaim-status"), `${icon("loader")}<span>Starting the close…</span>`);
-  const es = new EventSource("/api/reclaim?p=" + prov);
-  const end = () => { es.close(); b.disabled = false; b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-clock"); refresh(); };
-  es.addEventListener("info", (ev) => {
-    setStatus($("reclaim-status"), `${icon("loader")}<span></span>`);
-    $("reclaim-status").querySelector("span").textContent = JSON.parse(ev.data);
-  });
-  es.addEventListener("done", (ev) => {
-    const r = JSON.parse(ev.data);
-    setStatus($("reclaim-status"), `${icon("check")}<span>${fmt(r.refunded)} USDC back to Pepe${r.refundTx ? " in " + link("tx", r.refundTx) : ""}. The provider cashed ${fmt(r.providerTook)} USDC for the tokens Pepe received.</span>`);
-    toast(`${fmt(r.refunded)} USDC back in Pepe's account.`);
-    end();
-  });
-  es.addEventListener("error", (ev) => {
-    setStatus($("reclaim-status"), `${icon("alert")}<span>${ev.data ? JSON.parse(ev.data) : "Lost the connection to the demo server"}. Press the button to try again.</span>`, true);
-    end();
-  });
+  try {
+    await postStream("/api/reclaim?p=" + prov, {
+      info: (t) => {
+        setStatus($("reclaim-status"), `${icon("loader")}<span></span>`);
+        $("reclaim-status").querySelector("span").textContent = t;
+      },
+      done: (r) => {
+        setStatus($("reclaim-status"), `${icon("check")}<span>${fmt(r.refunded)} USDC back to Pepe${r.refundTx ? " in " + link("tx", r.refundTx) : ""}. The provider cashed ${fmt(r.providerTook)} USDC for the tokens Pepe received.</span>`);
+        toast(`${fmt(r.refunded)} USDC back in Pepe's account.`);
+      },
+    });
+  } catch (x) {
+    setStatus($("reclaim-status"), `${icon("alert")}<span></span>`, true);
+    $("reclaim-status").querySelector("span").textContent = `${x.message}. Press the button to try again.`;
+  }
+  b.disabled = false; b.removeAttribute("aria-busy"); b.querySelector("use").setAttribute("href", "#i-clock"); refresh();
 });
 
 /* ---------- attacks ---------- */

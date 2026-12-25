@@ -509,7 +509,7 @@ export async function fetchEvidence(closeHash: string, o: FetchOptions): Promise
   return ev;
 }
 
-/** One voucher of the demo's server-sent events (GET /api/ask): cumulative amount, tokens it adds, sign time. */
+/** One voucher of the demo's server-sent events (POST /api/ask): cumulative amount, tokens it adds, sign time. */
 export interface LoggedVoucher {
   n: number;
   answer: number;
