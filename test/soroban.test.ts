@@ -123,20 +123,29 @@ test("rpcTimeoutMs: an RPC that accepts the request and never answers does not h
 
 const sb = (server: rpc.Server) => new Soroban(dep, Keypair.random(), false, { server, pollMs: 5 });
 
-test("an RPC with no room to simulate is asked again; a contract's refusal is not", async () => {
+test("a read that the RPC refuses because it is full or down is asked again; a contract's refusal is not", async () => {
   const busy = { error: "preflight queue full; retry later", events: [], latestLedger: 1, id: "1", _parsed: true };
-  for (const says of [() => busy, () => { throw new Error("preflight queue full; retry later"); }]) {
-    const f = fakeRpc({});
-    const real = f.server.simulateTransaction.bind(f.server);
-    let asked = 0;
-    f.server.simulateTransaction = (async (tx: Transaction) => (++asked <= 2 ? says() : real(tx))) as typeof f.server.simulateTransaction;
-    assert.equal((await sb(f.server).invoke(CONTRACT, "refund", [])).hash.length, 64);
-    assert.equal(asked, 4, "two refusals, then the two simulations of an invoke");
-    assert.equal(f.sent.length, 1);
+  const down = Object.assign(new Error("Request failed with status code 503"), { response: { status: 503 } });
+  for (const name of ["simulateTransaction", "getLedgerEntries", "getLatestLedger"] as const) {
+    for (const says of [() => (name === "simulateTransaction" ? busy : Promise.reject(down)), () => Promise.reject(down)]) {
+      const f = fakeRpc({});
+      const server = f.server as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+      const real = server[name]!.bind(server);
+      let refused = 0;
+      server[name] = async (...a) => {
+        if (refused >= 2) return real(...a);
+        refused++;
+        return says();
+      };
+      assert.equal((await sb(f.server).invoke(CONTRACT, "refund", [])).hash.length, 64, name);
+      assert.equal(refused, 2);
+      assert.equal(f.sent.length, 1, "sent once");
 
-    // It gives up in the end, with the RPC's own words.
-    f.server.simulateTransaction = (async () => says()) as typeof f.server.simulateTransaction;
-    await assert.rejects(sb(f.server).read(CONTRACT, "balance"), /preflight queue full/);
+      // It gives up in the end, with the RPC's own words.
+      server[name] = async () => says();
+      await assert.rejects(sb(f.server).invoke(CONTRACT, "refund", []), /preflight queue full|status code 503/);
+      assert.equal(f.sent.length, 1);
+    }
   }
   const f = fakeRpc({});
   let asked = 0;
