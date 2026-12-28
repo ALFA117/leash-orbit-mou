@@ -104,7 +104,7 @@ test("a font server that never answers cannot blank the page", () => {
   assert.match(page, /<noscript><link href="https:\/\/fonts\.googleapis\.com[^>]*><\/noscript>/, "and still applies without JavaScript");
 });
 
-test("motion.js is only animation: nothing waits for it, and it is looked up when it is needed", () => {
+test("the scripts in files are only animation: nothing waits for them, and motion.js is looked up when it is needed", () => {
   for (const m of page.matchAll(/<script\b[^>]*\bsrc=[^>]*>/g)) assert.match(m[0], /<script async /, m[0]);
   const src = page.match(/const go = \(el, kf, opt\) => .*;/)?.[0];
   assert.ok(src, "the animation helper is in web/index.html");
@@ -133,7 +133,12 @@ test("README and OPERATIONS say run.sh comes before pnpm demo, and name the owne
 });
 
 test("the heading over the new pieces claims no more than its text", () => {
-  assert.match(page, /As far as we know, no other policy guards payment channels/);
+  // Tollstream's policy also guards channels that do not exist yet, so "no other policy" would be false in any of these.
+  for (const f of ["web/index.html", "README.md", "SUBMISSION.md", "docs/DESIGN.md"]) {
+    const text = readFileSync(join(import.meta.dirname, "..", f), "utf8");
+    assert.match(text, /github\.com\/CodingRangga22\/tollstream\/blob\/7e9953fb08b45d217f3d071d8a1aab4d1341e7ad\//, `${f} names the other policy`);
+    assert.doesNotMatch(text, /no other (smart-account )?policy guards/, f);
+  }
   assert.match(page, /<h2 id="t-why">What was missing<\/h2>/);
   assert.match(page.match(/<p class="hard">.*/)?.[0] ?? "", /channel-guard<\/span>, our on-chain rulebook, checks it first/, "the hero says what channel-guard is");
 });
