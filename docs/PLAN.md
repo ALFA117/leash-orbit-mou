@@ -7,7 +7,7 @@
 > **Pay-per-token AI agents on an on-chain leash.**
 > Un agente de IA paga cada token que consume, en tiempo real, y el contrato —no el agente— decide hasta dónde puede gastar.
 
-Hackathon: **Stellar Hacks: Full Orbit** (DoraHacks) · Edgar trabaja solo
+Hackathon: **Stellar Hacks: Full Orbit** (DoraHacks) · ALFA trabaja solo
 Entregas: **14-dic-2026 10:00 → 29-dic-2026 14:00** (hora de México, UTC-6)
 Premios: $10k en XLM, top 10 · Página: https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail
 

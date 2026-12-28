@@ -143,8 +143,8 @@ Needs Node 22.12+, pnpm 11+ (with an older one, type `npx -y pnpm@12.23.0` in pl
 
 ## Team
 
-Solo: Edgar ([ALFA117](https://github.com/ALFA117)).
+Solo: ALFA, from Mongli DAO ([ALFA117](https://github.com/ALFA117)).
 
 ## AI use
 
-Built by one person with an AI coding assistant (Claude, from Anthropic, through Claude Code); every non-merge commit says so. The product itself runs an open model, Qwen2.5-1.5B-Instruct, locally with llama.cpp. What the AI did and what Edgar did: [docs/AI-USE.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/AI-USE.md).
+Built by one person with an AI coding assistant (Claude, from Anthropic, through Claude Code); every non-merge commit says so. The product itself runs an open model, Qwen2.5-1.5B-Instruct, locally with llama.cpp. What the AI did and what ALFA did: [docs/AI-USE.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/AI-USE.md).
