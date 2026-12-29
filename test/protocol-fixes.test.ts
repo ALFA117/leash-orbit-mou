@@ -622,7 +622,7 @@ test("P18a and P18d: a refused socket starts nothing, and a client gone while th
   let slow = false;
   const llm: Llm = {
     name: "m",
-    refresh: async () => void (slow && (await sleep(60))),
+    refresh: async () => void (slow && (await sleep(400))),
     stream: async () => {
       runs++;
       return { outputTokens: 0, model: "m" };
@@ -648,7 +648,7 @@ test("P18a and P18d: a refused socket starts nothing, and a client gone while th
   b.say(openOn(c.channel));
   await sleep(30);
   b.ws.terminate();
-  await sleep(80);
+  await sleep(500);
   assert.equal(runs, 0);
   w.close();
 });
