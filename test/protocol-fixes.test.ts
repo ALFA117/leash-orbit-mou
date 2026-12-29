@@ -8,7 +8,7 @@ import { EventEmitter } from "node:events";
 import fs, { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { Address, Keypair, Networks, StrKey } from "@stellar/stellar-sdk";
+import { Address, Keypair, Networks, StrKey, scValToNative, type xdr } from "@stellar/stellar-sdk";
 import type { WebSocket } from "ws";
 import { runAgent } from "../src/agent/agent-run.ts";
 import { ChannelBook, type SavedChannel } from "../src/agent/book.ts";
@@ -273,6 +273,45 @@ test("P4: what a crash left unpaid, even a full window, is settled by the next r
   assert.equal(srv.p.bestVoucher(c.channel)?.amount, WINDOW + 10_000n);
   assert.equal(pepe.book.get(c.channel)?.carried, String(WINDOW));
   w.close();
+});
+
+test("P4: a debt below the window is settled first, so a first batch that does not fit beside it cannot block the channel", async () => {
+  const w = world({ llm: words(20), options: { voucherMs: 400 } });
+  const srv = w.provider();
+  const pepe = w.pepe();
+  const c = await pepe.ensureChannel(DEPOSIT);
+  const dead = await client(srv.url);
+  dead.say(openOn(c.channel));
+  await dead.wait(() => dead.tokens() === 20);
+  dead.ws.terminate();
+  await sleep(20);
+  const r = await pepe.ask(srv.url, c, "x", 40);
+  assert.equal(r.settled, 20_000n);
+  assert.equal(r.tokens, 40);
+  w.close();
+});
+
+test("a provider cashes the higher voucher that another process on the same folder saved", async () => {
+  for (const how of ["watch", "close"] as const) {
+    const w = world();
+    const a = w.provider();
+    const pepe = w.pepe();
+    const c = await pepe.ensureChannel(DEPOSIT);
+    await pepe.ask(a.url, c, "x", 10);
+    await pepe.ask(w.provider().url, pepe.current()!, "x", 100);
+    assert.equal(a.p.bestVoucher(c.channel)?.amount, 10_000n, "a has not looked yet");
+    const cashed: unknown[] = [];
+    (a.p as unknown as { sb: { invoke: unknown } }).sb.invoke = async (_ch: string, _m: string, args: xdr.ScVal[]) => {
+      cashed.push(scValToNative(args[0]!));
+      return { hash: "x", ledger: 1, returnValue: undefined };
+    };
+    if (how === "watch") {
+      w.chain.channels.get(c.channel)!.closeAt = 999_999;
+      await a.p.check();
+    } else await a.p.close(c.channel);
+    assert.deepEqual(cashed, [110_000n], how);
+    w.close();
+  }
 });
 
 test("P4: a provider that invents old debts gets one window per channel, then Pepe leaves the channel", async () => {

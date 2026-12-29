@@ -141,10 +141,13 @@ export function parseChatRequest(raw: string): ChatRequest {
 async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
+  // Over the limit, the rest is read and dropped, and only then refused: an answer sent while the app is
+  // still writing races with the closed socket, and the app sees a network error instead of the 413.
   for await (const c of req as AsyncIterable<Buffer>) {
-    if ((size += c.length) > MAX_BODY_BYTES) throw new HttpError(413, "the request is too large");
-    chunks.push(c);
+    if ((size += c.length) <= MAX_BODY_BYTES) chunks.push(c);
+    else if (size > 32 * MAX_BODY_BYTES) break;
   }
+  if (size > MAX_BODY_BYTES) throw new HttpError(413, "the request is too large");
   return Buffer.concat(chunks).toString("utf8");
 }
 

@@ -565,6 +565,8 @@ export class Provider {
           const cost = BigInt(tokens) * this.pricePerToken;
           // Hold this batch back while it would put more than CREDIT_TOKENS on credit. A single
           // batch bigger than the whole window is still sent once everything else is paid.
+          // If that is the first one, held back by an old debt, Pepe has seen nothing to sign for: ask for the debt.
+          if (streamed === 0 && s.owed > s.paid && s.owed - s.paid + cost > credit) send(ws, { type: "tokens", text: "", tokens: 0, owed: s.owed.toString() });
           if (!(await this.paidUntil(s, () => s.owed <= s.paid || s.owed - s.paid + cost <= credit))) {
             if (!s.abort.signal.aborted) s.end("payment stopped: no voucher within 5 s");
             return;
@@ -601,6 +603,7 @@ export class Provider {
    */
   async close(channel: string, method: "close" | "settle" = "close"): Promise<TxResult> {
     const book = this.books.get(channel);
+    if (book) this.takeSaved(book);
     if (!book?.best) throw new Error("no voucher for this channel");
     // A second close would be a transaction that pays nothing and costs a fee.
     if (method === "close" && (await this.read(channel)).balance === 0n) {
@@ -660,6 +663,7 @@ export class Provider {
       const channel = b.state.channel;
       try {
         const state = await this.read(channel);
+        this.takeSaved(b);
         // Loaded from disk with only its id: from now on it also says what was deposited. `admit` reads it again before serving.
         if (b.state.deposited === undefined) b.state = state;
         b.emptyReads = state.balance === 0n ? (b.emptyReads ?? 0) + 1 : 0;
@@ -700,13 +704,26 @@ export class Provider {
     return () => clearInterval(id);
   }
 
-  /** Takes over a higher voucher that another process on the same file saved for the channel. Only before an answer: a live one has its own count. */
+  /** Takes over a higher voucher that another process on the same file saved for the channel. Never during an answer: a live one has its own count. */
   private catchUp(book: ChannelBook): void {
     const { channel } = book.state;
     const v = readJson<Record<string, SavedVoucher>>(this.file)?.[channel];
     if (!v || BigInt(v.amount) <= (book.best?.amount ?? 0n)) return;
     book.best = { channel, amount: BigInt(v.amount), sig: v.sig };
     book.unpaid = BigInt(v.unpaid ?? 0);
+  }
+
+  /**
+   * Before cashing: a close is final, so another process's higher voucher must not be missed. A live
+   * answer has its own count, and a file that cannot be read must not stop the cashing.
+   */
+  private takeSaved(book: ChannelBook): void {
+    if (this.live.has(book.state.channel)) return;
+    try {
+      this.catchUp(book);
+    } catch {
+      /* unreadable: cash with the voucher in memory */
+    }
   }
 
   private load(): void {
