@@ -536,6 +536,25 @@ test("owner-cli help says `pnpm run owner`, never a bare `pnpm owner`", async ()
   assert.doesNotMatch(r.stdout.replace(/not `pnpm owner`/g, ""), /pnpm owner/);
 });
 
+test("owner commands refuse a mistyped --dry-run and extra arguments before reading any key", async () => {
+  const cli = "src/owner/owner-cli.ts";
+  const runs: [string, string[]][] = [
+    [cli, ["limit", "4", "--dryrun"]],
+    [cli, ["freeze", "--dry_run"]],
+    [cli, ["freeze", "now"]],
+    [cli, ["remove", P1, P2]],
+    [cli, ["provider-limit", P1, "1", "2"]],
+    ["src/owner/freeze-cli.ts", ["off", "--dryrun"]],
+    ["src/owner/freeze-cli.ts", ["on", "please"]],
+    ["src/owner/approve-provider.ts", [P1, "--dry-run"]],
+    ["src/owner/approve-provider.ts", ["--dry-run"]],
+  ];
+  for (const r of await Promise.all(runs.map(async ([file, args]) => ({ args, ...(await runOwnerOnly(file, args, "http://127.0.0.1:1")) })))) {
+    assert.equal(r.code, 2, `${r.args.join(" ")}: ${r.stdout}${r.stderr}`);
+    assert.ok(!r.reads.some((x: string) => x.includes(".env")), `${r.args.join(" ")} read ${r.reads.join()}`);
+  }
+});
+
 test("deploy-testnet.sh gives the owner a funded fee payer before it runs approve-provider", () => {
   const sh = readFileSync(join(ROOT, "scripts", "deploy-testnet.sh"), "utf8");
   const funded = sh.indexOf("OWNER_FEES=$(identity $ID-owner-fees)");

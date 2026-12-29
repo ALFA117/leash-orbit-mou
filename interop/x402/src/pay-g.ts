@@ -102,7 +102,7 @@ export async function gateA() {
   console.log(`\nTrying the ${facilitatorLabel(first)}`);
   attempts.push(await attempt(first));
   if (!attempts[0]?.ok && first.kind === "public") {
-    console.log(`\nThe public facilitator did not settle. Exact outcome above. Falling back to the local facilitator.`);
+    console.log(`\nThe public facilitator did not report a settlement. Exact outcome above. It may still have paid (it once settled and answered 504), so this can be a second 0.01 USDC. Falling back to the local facilitator.`);
     const local: FacilitatorChoice = { kind: "local", port: FACILITATOR_PORT };
     console.log(`Trying the ${facilitatorLabel(local)}`);
     attempts.push(await attempt(local));

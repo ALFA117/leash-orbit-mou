@@ -116,6 +116,11 @@ async function secondProvider(): Promise<string> {
   return provider;
 }
 
+const args = process.argv.slice(2).filter((x) => x !== "--");
+if (args.length > 1 || args[0]?.startsWith("-")) {
+  console.error(`approve-provider: it takes one address or nothing, got ${args.join(" ")}. To simulate: pnpm run owner approve <G...> --dry-run`);
+  process.exit(2);
+}
 let o: OwnerActors | undefined;
 try {
   o = loadOwner();
@@ -124,7 +129,7 @@ try {
     console.error(`approve-provider: ${problem}`);
     process.exit(1);
   }
-  const provider = process.argv[2] || (await secondProvider());
+  const provider = args[0] || (await secondProvider());
   const r = await approveProvider(o, provider);
   if (!r.tx) {
     console.log(r.what);

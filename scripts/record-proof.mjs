@@ -12,6 +12,8 @@ const attacks = [];
 for (const a of list) {
   const r = await fetch(`${BASE}/api/attack/${a.id}`, { method: "POST" }).then((x) => x.json());
   if (r.error) throw new Error(`${a.id}: ${r.error}`);
+  // It never ran, so it proves nothing: "blocked: false" would show on the page as an attack that got through.
+  if (r.notRun) throw new Error(`${a.id} did not run (${r.by}: ${r.detail}). Nothing was written: record again.`);
   attacks.push({ id: a.id, who: a.who, title: a.title, blocked: r.blocked, by: r.by, detail: r.detail });
   console.log(`${r.blocked ? "blocked" : "LEAKED "} ${a.id}: ${r.by}`);
 }

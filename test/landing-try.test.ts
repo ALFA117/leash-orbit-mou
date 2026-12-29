@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 
@@ -269,10 +272,50 @@ test("the demo page shows the server's reason, and blames a stopped server only 
   assert.ok(src, "refresh is in web/index.html");
   const say = async (fetch: () => Promise<unknown>) => {
     const span = { textContent: "" };
-    await runInNewContext(`${src} refresh()`, { fetch, prov: "a", icon: () => "", setStatus() {}, $: () => ({ querySelector: () => span }) });
+    await runInNewContext(`${src} refresh()`, { fetch, prov: "a", stateReq: 0, icon: () => "", setStatus() {}, $: () => ({ querySelector: () => span }) });
     return span.textContent;
   };
   assert.equal(await say(async () => ({ ok: false, status: 500, json: async () => ({ error: "Account not found: GABC" }) })), "Could not read the chain: Account not found: GABC");
   assert.match(await say(async () => ({ ok: false, status: 502, json: async () => { throw new Error("not JSON"); } })), /answered 502/);
   assert.match(await say(async () => { throw new TypeError("fetch failed"); }), /Could not reach the demo server\. Check that it is running/);
+});
+
+test("the demo page draws the last state asked for, not a slow answer about the other provider, and clears an old error", async () => {
+  const src = page.match(/async function refresh\(\) \{[\s\S]*?\n {2}renderProviders\(s\.providers\);/)?.[0];
+  assert.ok(src, "refresh is in web/index.html");
+  const drawn: string[] = [], said: string[] = [];
+  const ctx = {
+    prov: "b", stateReq: 0, icon: () => "", $: (id: string) => id,
+    setStatus: (el: string, html: string) => said.push(`${el}:${html}`),
+    renderProviders: (p: string) => drawn.push(p),
+    fetch: async (u: string) => {
+      const p = u.slice(-1);
+      await new Promise((r) => setTimeout(r, p === "b" ? 60 : 5));
+      return { ok: true, json: async () => ({ providers: p }) };
+    },
+  };
+  await runInNewContext(`${src} }; const slow = refresh(); prov = "a"; Promise.all([slow, refresh()])`, ctx);
+  assert.deepEqual(drawn, ["a"]);
+  assert.deepEqual(said, ["state-status:"], "a good read clears the error of an earlier one");
+});
+
+test("web/micro.js hides no code behind a comment in the middle of a line", () => {
+  const js = readFileSync(new URL("../web/micro.js", import.meta.url), "utf8");
+  assert.match(js, /^\s*root\.prepend\(shade\); root\.classList\.add\("seg-on"\)/m, "the sliding pill is attached");
+  for (const l of js.split("\n")) assert.doesNotMatch(l, /;\s\/\/ .*\);.*\);/, l.slice(0, 120));
+});
+
+test("record-proof.mjs refuses to record an attack that never ran", async () => {
+  const server = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(req.url === "/api/attacks" ? [{ id: "x", who: "agent", title: "X" }] : { blocked: false, by: "not run", detail: "timeout", notRun: true }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const before = readFileSync(new URL("../web/proof.json", import.meta.url), "utf8");
+  const run = await new Promise<{ code: unknown; out: string }>((done) =>
+    execFile(process.execPath, ["scripts/record-proof.mjs"], { cwd: new URL("..", import.meta.url), env: { ...process.env, DEMO_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}` } }, (e, so, se) => done({ code: e?.code ?? 0, out: so + se })));
+  server.close();
+  assert.equal(run.code, 1, run.out);
+  assert.match(run.out, /x did not run \(not run: timeout\)/);
+  assert.equal(readFileSync(new URL("../web/proof.json", import.meta.url), "utf8"), before);
 });

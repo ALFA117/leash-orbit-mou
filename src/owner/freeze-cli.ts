@@ -7,9 +7,16 @@ import { verboseStack } from "../lib/cli.ts";
 import { explain } from "../lib/explain.ts";
 import { feePayerProblem, loadOwner, type OwnerActors, setFrozen } from "./owner.ts";
 
-const on = process.argv[2] !== "off";
-const dryRun = process.argv.includes("--dry-run");
+const args = process.argv.slice(2).filter((x) => x !== "--");
+const on = args[0] !== "off";
+const dryRun = args.includes("--dry-run");
 const name = on ? "freeze" : "unfreeze";
+// A mistyped --dry-run must not freeze or unfreeze for real.
+const unknown = args.slice(args[0] === "on" || args[0] === "off" ? 1 : 0).find((x) => x !== "--dry-run");
+if (unknown !== undefined) {
+  console.error(`${name}: unknown argument ${unknown}; it takes only --dry-run`);
+  process.exit(2);
+}
 let o: OwnerActors | undefined;
 try {
   o = loadOwner({ dryRun });

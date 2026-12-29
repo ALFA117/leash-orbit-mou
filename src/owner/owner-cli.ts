@@ -57,7 +57,7 @@ otherwise by the owner's key used as a G account, which must be funded on the ne
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
-const [cmd, ...rest] = args.filter((x) => x !== "--dry-run");
+const [cmd, ...rest] = args.filter((x) => x !== "--dry-run" && x !== "--"); // pnpm passes a bare -- on
 
 function usage(msg: string): never {
   console.error(`owner: ${msg}\n\n${HELP}`);
@@ -132,6 +132,15 @@ async function write(o: OwnerActors): Promise<Outcome> {
 if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
   console.log(HELP);
   process.exit(0);
+}
+
+// Checked before any key is read: a mistyped --dry-run must not become a real send, nor an extra address be dropped.
+const TAKES: Record<string, number> = { approve: 1, remove: 1, limit: 1, "provider-limit": 2, merchants: 2, terms: rest[0] === "set" ? 4 : 1 };
+const unknown = rest.find((x) => x.startsWith("-"));
+if (unknown !== undefined) usage(`unknown option ${unknown}; the only one is --dry-run`);
+if (cmd in TAKES || ["status", "freeze", "unfreeze", "keep-alive"].includes(cmd)) {
+  const most = TAKES[cmd] ?? 0;
+  if (rest.length > most) usage(`${cmd} takes ${most === 0 ? "no argument" : `at most ${most}`}, got ${rest.join(" ")}`);
 }
 
 const readOnly = cmd === "status" || (cmd === "terms" && rest[0] !== "set");
