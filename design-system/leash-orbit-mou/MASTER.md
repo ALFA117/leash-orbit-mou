@@ -20,7 +20,7 @@ One brand color. The main tokens; the rest (lines, field borders, text on a fill
 
 ## Type and shape
 
-- Figtree for everything, JetBrains Mono for ids and code. Hero headline 33 to 80 px, title 32 to 50, heading 21, body 18 (17 on phones). Nothing under 14 px.
+- Figtree for everything, JetBrains Mono for ids and code. Hero headline 32 to 80 px, the claim ("231 payments") 27 to 84, title 32 to 50, heading 21, body 18 (17 on phones). Nothing under 14 px.
 - Radius 8 px; 6 px inside a rail, 12 px on the menu, round for the theme switch and step numbers.
 - Touch targets of 44 px or more. No sideways scroll at 320 px.
 
@@ -30,7 +30,9 @@ One brand color. The main tokens; the rest (lines, field borders, text on a fill
 
 | Where | What moves | File |
 |---|---|---|
-| Background | the logo's orbit around the headline; on wide screens Pepe advances with the reading in the margin | `web/orbit.js` |
+| Background | the scene of the hero and of the demo: the planet is the owner, the ring the leash, the moon Pepe, the wire ground the Stellar ledger. Each payment leaves a dot on the ring; only a transaction sends a drop to the ground. On wide screens Pepe also advances with the reading in the margin | `web/orbit.js` |
+| Header of the landing | stays at the top; a yellow line slides to the section being read | `web/micro.js` and CSS |
+| Cards and lists | rise 26 px into place when reached, once, 45 ms apart; they are never invisible | `web/micro.js` |
 | Hero | the texts arrive in reading order, once; the headline is never invisible | CSS |
 | "One answer, start to end" | each arrow is drawn when its step comes into view, once | `web/micro.js` and CSS |
 | Theme switch | the knob stretches toward where it goes | `web/micro.js` |
@@ -41,3 +43,13 @@ One brand color. The main tokens; the rest (lines, field borders, text on a fill
 | *Run all attacks* (demo) | the button becomes the progress of the run | `web/micro.js` |
 
 Never: motion on *Freeze Pepe* (an emergency has to be instant), press-and-hold to confirm, or a motion that is the only way to know something.
+
+## Composition
+
+- The hero is a split: words on the left, scene on the right. On phones the scene sits between the headline and the text. `.scene` is a still drawing of the same thing, shown when there is no JavaScript; `web/orbit.js` draws over its place.
+- No row of three equal cards. When one point matters more it gets more room: a full row with its proof beside it, or a tall column. One yellow card per page at most, for the point nobody had solved.
+- Three button levels: filled (one per zone), outlined, and a text link underlined in yellow.
+- A yellow chip means *Blocked*, on every screen.
+- States of a list: its outline while it loads, the error with a way to retry, and the result.
+
+The generator was asked again on 2026-12-29 ("developer security fintech landing", motion 6, variance 7). It proposed gold and violet on navy with IBM Plex Sans. We took its page pattern (claim, proof, then action), the staggered entrance under 450 ms and its checklist, and kept our colors and type.

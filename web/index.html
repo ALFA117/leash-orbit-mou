@@ -43,7 +43,7 @@
   :root {
     --sans: "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
-    --fs-display: clamp(36px, 5.2vw, 64px); --fs-title: clamp(32px, 4vw, 50px); --fs-heading: 21px; --fs-body: 18px; --fs-small: 15px;
+    --fs-display: clamp(36px, 5.2vw, 64px); --fs-title: clamp(32px, 4vw, 50px); --fs-claim: clamp(27px, 8.7vw, 84px); --fs-heading: 21px; --fs-body: 18px; --fs-small: 15px;
     --r: 8px; --section: clamp(72px, 10vw, 136px);
   }
   [data-theme="light"] {
@@ -68,6 +68,7 @@
   h1 { font: 700 var(--fs-display)/1.02 var(--sans); letter-spacing: -0.035em; text-wrap: balance; }
   h2 { font: 700 var(--fs-title)/1.08 var(--sans); letter-spacing: -0.028em; text-wrap: balance; }
   h3 { font: 600 var(--fs-heading)/1.3 var(--sans); letter-spacing: -0.01em; }
+  h2.claim { font-size: var(--fs-claim); font-weight: 800; letter-spacing: -0.04em; line-height: 1.08; } .claim .hl { display: table; white-space: nowrap; } .claim + .sub { margin-top: 24px; }
   .sub { color: var(--muted); max-width: 60ch; margin-top: 16px; text-wrap: pretty; }
   .small { font-size: var(--fs-small); line-height: 1.5; color: var(--muted); }
   .mono { font-family: var(--mono); font-size: .9em; overflow-wrap: anywhere; }
@@ -75,7 +76,7 @@
   a:hover { text-decoration-thickness: 4px; }
   :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
   section:focus { outline: none; } /* the menu moves the focus here so Tab goes on from the section */
-  .skip { position: absolute; left: 16px; top: -80px; background: var(--ink); color: var(--bg); padding: 12px 18px; border-radius: var(--r); z-index: 10; }
+  .skip { position: absolute; left: 16px; top: -80px; background: var(--ink); color: var(--bg); padding: 12px 18px; border-radius: var(--r); z-index: 13; }
   .skip:focus { top: 12px; }
   .wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
   svg.i { width: 20px; height: 20px; flex: none; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -83,11 +84,16 @@
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   [data-mode="static"] [data-live], html:not([data-mode="static"]) [data-static] { display: none !important; }
 
-  /* header */
+  /* header: on the landing it stays at the top, so every section is one tap away */
+  .bar { position: relative; z-index: 12; background: var(--bg); } .bar::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--line); opacity: 0; transition: opacity .2s; } .bar.stuck::after { opacity: 1; }
+  [data-mode="static"] .bar { position: sticky; top: 0; } html[data-mode="static"] { scroll-padding-top: 100px; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 76px; }
   .brand { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; font: 700 20px/1 var(--sans); letter-spacing: -0.02em; color: var(--ink); text-decoration: none; white-space: nowrap; }
   .brand svg { width: 38px; height: 38px; }
-  .nav { display: flex; align-items: center; gap: 4px; }
+  .nav { position: relative; display: flex; align-items: center; gap: 4px; }
+  /* the line under the section being read; web/micro.js slides it from one link to the next */
+  .nav a[aria-current] { color: var(--ink); } .nav-on { position: absolute; left: 0; bottom: 4px; width: 100px; height: 3px; border-radius: 2px; background: var(--brand); transform-origin: left; opacity: 0; pointer-events: none; }
+  @media (prefers-reduced-motion: no-preference) { .nav-on { transition: transform .38s cubic-bezier(.3,1.25,.5,1), opacity .2s; } }
   .nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; white-space: nowrap; font-size: 16px; font-weight: 500; color: var(--muted); text-decoration: none; border-radius: var(--r); }
   .nav a:hover { color: var(--ink); background: var(--tint); }
 /* theme switch: the knob covers the icon of the theme that is on */
@@ -117,6 +123,9 @@
   .btn.primary { min-height: 56px; padding: 0 28px; font-size: 18px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
   .btn.big { min-height: 56px; padding: 0 24px; font-size: 18px; }
+  /* the third level: a reference, not an action */
+  .btn.link { border-color: transparent; padding: 0 10px; text-decoration: underline 2px var(--brand); text-underline-offset: 6px; } .btn.link:hover { border-color: transparent; background: none; text-decoration-thickness: 4px; }
+  .btn svg.i { transition: transform .28s cubic-bezier(.34,1.56,.64,1); } @media (hover: hover) and (prefers-reduced-motion: no-preference) { .btn:not(:disabled, [aria-busy="true"], #freeze):hover svg.i { transform: scale(1.14); } }
   .btn.danger { border-color: var(--error); color: var(--error); }
   .btn:disabled, .btn[aria-disabled="true"] { opacity: .6; cursor: progress; }
   .btn[aria-busy="true"] > svg.i:first-child, .running .res svg, .status > svg.i:has(> use[href="#i-loader"]), .spin { animation: spin .8s linear infinite; }
@@ -125,13 +134,16 @@
 
   /* hero: the message, then the demo itself */
   h1 .l { display: block; }
-  .hero { text-align: center; padding: clamp(32px, 3.6vw, 56px) 0 0; }
-  .hero h1 { font-size: clamp(33px, 6.4vw, 80px); font-weight: 800; letter-spacing: -0.04em; line-height: 1.02; }
-  .hl { background: linear-gradient(transparent 60%, var(--brand) 60% 92%, transparent 92%); padding: 0 .06em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  /* The words on the left, the scene on the right (web/orbit.js draws it over .scene, a still drawing of the same). */
+  .hero { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); column-gap: 24px; align-content: start; padding: clamp(28px, 4.4vw, 64px) 0 0; }
+  .hero > * { grid-column: 1; } .scene { display: block; width: 100%; height: 100%; min-height: 0; overflow: visible; } .hero .scene { grid-column: 2; grid-row: 1 / span 4; } .orbit-on .scene { visibility: hidden; }
+  .scene .ink { fill: var(--ink); } .scene .leash { fill: none; stroke: var(--brand); stroke-width: 4; } .scene .floor { fill: none; stroke: var(--ink); opacity: .16; } .scene .ball { fill: #1D1D21; stroke: var(--line); }
+  .hero h1 { font-size: clamp(33px, 5.5vw, 80px); font-weight: 800; letter-spacing: -0.04em; line-height: 1.04; }
+  .hl { background: linear-gradient(transparent 60%, var(--brand) 60% 92%, transparent 92%); padding: 0 .06em; margin-left: -.06em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   [data-theme="dark"] .hl { background: none; color: var(--brand); }
-  .hero .sub { font-size: clamp(19px, 1.7vw, 22px); line-height: 1.5; max-width: 44ch; margin: 94px auto 0; } /* the gap is where the leash passes under the headline */
-  .hero .row { margin-top: 32px; justify-content: center; }
-  .hero .hard { max-width: 56ch; margin: 18px auto 0; font-size: 16px; line-height: 1.55; color: var(--muted); text-wrap: pretty; } .hero .hard b { color: var(--ink); font-weight: 600; } .nw { white-space: nowrap; }
+  .hero .sub { font-size: clamp(19px, 1.55vw, 22px); line-height: 1.5; max-width: 46ch; margin-top: 28px; }
+  .hero .row { margin-top: 32px; } .hero .btn { padding: 0 20px; } .hero .btn.link { padding: 0 8px; } @media (min-width: 901px) { .hero .row { flex-wrap: nowrap; margin-right: -64px; } .hero .btn { font-size: clamp(16px, 1.25vw, 18px); white-space: nowrap; } }
+  .hero .hard { max-width: 66ch; margin-top: 18px; font-size: 16px; line-height: 1.55; color: var(--muted); text-wrap: balance; } .hero .hard b { color: var(--ink); font-weight: 600; } .nw { white-space: nowrap; }
 
   /* the hero arrives in reading order. The headline and the paragraph only move, they never start invisible, so the largest paint is not delayed. */
   @media (prefers-reduced-motion: no-preference) {
@@ -147,13 +159,20 @@
   video { width: 100%; height: auto; aspect-ratio: 16/9; border: 1px solid var(--line); border-radius: var(--r); background: #141416; display: block; box-shadow: 0 24px 60px -30px rgb(20 20 22 / .35); }
   .vframe { position: relative; } .vplay { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: clamp(56px, 8vw, 88px); height: clamp(56px, 8vw, 88px); display: grid; place-items: center; border: 2px solid #141416; border-radius: 50%; background: #fff; color: #141416; cursor: pointer; box-shadow: 0 0 0 6px rgba(17,17,19,.16); }
   .vplay svg.i { width: 42%; height: 42%; fill: currentColor; } .vplay:hover { background: #EEEEF1; } @media (max-width: 400px) { .vplay { top: 42%; } }
-  #video { margin-top: clamp(40px, 6vw, 72px); max-width: 1040px; margin-left: auto; margin-right: auto; } #video .small { margin: 14px auto 0; max-width: 70ch; text-align: center; }
+  #video { margin-top: clamp(40px, 5.4vw, 76px); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; } #video > :first-child { grid-column: 1 / -1; } #video .small { margin-top: 18px; max-width: 62ch; }
 
+  /* the idea, as a dictionary: what the taxi has on the left, what Pepe has on the right */
+  #idea { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 24px 72px; align-items: start; }
+  .same > div { display: grid; grid-template-columns: minmax(0, 11ch) 20px minmax(0, 1fr); gap: 16px; align-items: baseline; padding: 15px 0; border-top: 1px solid var(--line); } .same > div:first-child { border-top: 0; padding-top: 4px; }
+  .same dt { color: var(--muted); } .same dd { font-weight: 600; } .same dd span { display: block; font-weight: 400; font-size: 16px; color: var(--muted); } .same svg.i { align-self: center; color: var(--muted); }
+  /* the problem: the one nobody had solved is the big one */
+  .gap3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; margin-top: 32px; }
+  .gap3 > div { padding: 24px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); } .gap3 dt { font: 600 var(--fs-heading)/1.3 var(--sans); letter-spacing: -.01em; } .gap3 dd { margin-top: 6px; color: var(--muted); font-size: 17px; line-height: 1.55; }
+  .gap3 > .key { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; justify-content: flex-end; padding: clamp(24px, 3vw, 40px); border-color: var(--brand); background: var(--brand); color: var(--brand-ink); } .gap3 .key dt { font: 700 clamp(26px, 3vw, 40px)/1.1 var(--sans); letter-spacing: -.028em; text-wrap: balance; } .gap3 .key dd { margin-top: 14px; color: var(--brand-ink); font-size: clamp(17px, 1.4vw, 19px); max-width: 44ch; }
   /* five words, at first use */
-  .words { max-width: 1040px; margin: 40px auto 0; } .words h2 { font-size: var(--fs-heading); letter-spacing: -0.01em; text-align: center; }
-  .words dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; margin-top: 16px; }
-  .words dl > div { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); min-width: 0; }
-  .words dt { font: 600 var(--fs-body)/1.3 var(--sans); } .words dd { margin-top: 4px; font-size: var(--fs-small); line-height: 1.5; color: var(--muted); }
+  #words h2 { font-size: var(--fs-heading); letter-spacing: -0.01em; } #words { margin-top: clamp(48px, 6vw, 80px); }
+  #words dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 24px 28px; margin-top: 18px; } #words dl > div { padding-top: 14px; border-top: 2px solid var(--ink); min-width: 0; }
+  #words dt { font: 600 var(--fs-body)/1.3 var(--sans); } #words dd { margin-top: 4px; font-size: var(--fs-small); line-height: 1.5; color: var(--muted); }
 
   /* one answer, start to end: who pays whom, in lanes. Solid line = a Stellar transaction, dashed = off-chain. */
   .lanes-key { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 32px; font-size: var(--fs-small); color: var(--muted); }
@@ -178,6 +197,11 @@
   /* cards in a row: why it is hard, who it is for */
   .cards3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 40px; }
   .cards3 > li { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 24px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+  /* the first one says more, so it gets more room: a full row with its proof at the side, or a tall column */
+  @media (min-width: 901px) {
+    .cards3.wide-1 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wide-1 > li:first-child { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 48px; padding: 32px; } .wide-1 > li:first-child > * { grid-column: 1; } .wide-1 > li:first-child > .fold { grid-column: 2; grid-row: 1 / span 4; margin: 0; } .wide-1 > li:first-child h3 { font-size: 26px; letter-spacing: -.02em; } .wide-1 > li:first-child > p { font-size: 19px; }
+    .cards3.tall-1 { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } .tall-1 > li:first-child { grid-row: 1 / span 2; padding: 32px; } .tall-1 > li:first-child h3 { font-size: 26px; letter-spacing: -.02em; }
+  }
   .cards3 p { color: var(--muted); font-size: 17px; line-height: 1.55; } .cards3 p b { color: var(--ink); font-weight: 600; }
   .num { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); font: 800 17px/1 var(--sans); }
   .pair { margin-top: auto; display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r); background: var(--tint); font-size: var(--fs-small); line-height: 1.45; }
@@ -220,6 +244,7 @@
   /* works with Stellar, and the v6 IDs */
   .works { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-top: 32px; }
   .works > li { min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 18px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+  .works > li { transition: border-color .15s; } .works > li:has(a:hover) { border-color: var(--ink); }
   .works h3 { font-size: 18px; } .works p { font-size: var(--fs-small); line-height: 1.5; color: var(--muted); } .works a { margin-top: auto; display: inline-flex; align-items: center; min-height: 44px; font: 500 var(--fs-small)/1.3 var(--mono); overflow-wrap: anywhere; }
   .ids { margin-top: 24px; border-bottom: 1px solid var(--line); }
   .ids > div { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) auto; gap: 8px 20px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -244,6 +269,10 @@
   button.atk { cursor: pointer; } button.atk:hover:not(:disabled) { border-color: var(--ink); }
   .atk b { font-weight: 600; text-wrap: pretty; } .atk .stamp { font: 600 15px/1.6 var(--sans); color: var(--ink); display: inline-flex; gap: 6px; align-items: center; height: 24px; }
   .atk .stamp svg { width: 18px; height: 18px; } .atk.leaked .stamp { color: var(--error); }
+  .atk.blocked .stamp { padding: 0 10px 0 7px; border-radius: 6px; background: var(--brand); color: var(--brand-ink); height: 28px; margin-top: -2px; }
+  button.atk { transition: border-color .15s, transform .28s cubic-bezier(.34,1.56,.64,1); } @media (prefers-reduced-motion: no-preference) { button.atk:active:not(:disabled) { transform: scale(.985); } .chip { transition: border-color .15s, background-color .15s, transform .28s cubic-bezier(.34,1.56,.64,1); } .chip:active { transform: scale(.97); } .cases details[open] > .case, .fold[open] > :not(summary) { animation: rise .3s cubic-bezier(.16,1,.3,1); } }
+  /* the shape of the list while it loads */
+  .sk-atk { pointer-events: none; } .sk-atk .atk { min-height: 86px; } .sk-atk .sk { background: var(--rail); }
   .atk .res { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; font-size: var(--fs-small); color: var(--muted); overflow-wrap: anywhere; min-width: 0; } .atk .res span { min-width: 0; } .atk .res svg { width: 16px; height: 16px; }
 
   /* what happens when */
@@ -267,7 +296,9 @@
   /* live demo */
   .desk { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 12px; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 28px; min-width: 0; } .card + .card { margin-top: 24px; }
-  .desk h1 { font-size: clamp(32px, 3.6vw, 46px); } .card h2 { font-size: 26px; letter-spacing: -0.02em; } .card .sub { margin-top: 8px; font-size: 16px; }
+  /* the calm scene: it moves only when money does */
+  #ask > .field { margin-top: 0; } .desk-top { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 24px; align-items: center; padding: 12px 0 20px; } .desk-top .scene { height: 200px; } .desk-top h1 { font-size: clamp(33px, 4.4vw, 60px); font-weight: 800; letter-spacing: -.04em; } .desk-top .sub { margin-top: 12px; max-width: 52ch; }
+   .card h2 { font-size: 26px; letter-spacing: -0.02em; } .card .sub { margin-top: 8px; font-size: 16px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; } .field { margin-top: 22px; } label.f, .f { display: block; font: 600 16px/1.3 var(--sans); margin-bottom: 8px; }
   .chip { min-height: 44px; padding: 8px 16px; border: 1.5px solid var(--field); border-radius: var(--r); background: transparent; color: var(--ink); font: 500 16px/1.2 var(--sans); cursor: pointer; } .chip:hover { border-color: var(--ink); }
   .chip[aria-pressed="true"] { border-color: var(--ink); background: var(--tint); font-weight: 600; }
@@ -317,6 +348,8 @@
     .split, .desk, .tools, .attacks { grid-template-columns: minmax(0, 1fr); } .split { gap: 36px; }
     .nav .sec { display: none; } .menu-on .omenu { display: block; }
     .actors { display: none; } .lanes > li { grid-template-columns: minmax(0, 1fr); } .lane.c12, .lane.c23, .lane.c24, .lane.c34 { grid-column: 1 / -1; }
+    #idea, .gap3, .desk-top { grid-template-columns: minmax(0, 1fr); } .gap3 > .key { grid-column: 1; grid-row: auto; order: 1; } #video { grid-template-columns: minmax(0, 1fr); }
+    .hero { grid-template-columns: minmax(0, 1fr); } .hero .scene { grid-column: 1; grid-row: auto; height: clamp(210px, 44vw, 340px); margin-top: 12px; } .hero .sub { margin-top: 16px; } .desk-top { gap: 8px; padding-top: 0; } .desk-top .scene { height: 120px; }
     .cards3 { grid-template-columns: minmax(0, 1fr); } .costs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .works { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .cmp thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
     .cmp, .cmp caption, .cmp tbody, .cmp tr, .cmp th, .cmp td { display: block; } .cmp tr { padding: 14px 0; border-top: 1px solid var(--line); }
@@ -328,8 +361,8 @@
   @media (max-width: 620px) {
     .try-n { grid-template-columns: minmax(0, 1fr); } .try-r { grid-template-columns: minmax(0, 1fr); gap: 10px; }
     :root { --fs-body: 17px; } .wrap { padding: 0 20px; } .top { min-height: 68px; gap: 8px; } .brand { font-size: 18px; gap: 10px; } .brand svg { width: 34px; height: 34px; } .nav a { padding: 0 8px; }
-    html:not([data-mode="static"]) .nav { display: contents; } html:not([data-mode="static"]) .top { flex-wrap: wrap; padding: 8px 0 12px; } .env { order: 3; width: 100%; }
-    .hero { display: flex; flex-direction: column; } .hero .sub { margin-top: 80px; } .hero .hard { order: 1; margin-top: 24px; } /* the buttons come first on a small screen */
+    html:not([data-mode="static"]) .nav { display: contents; } html:not([data-mode="static"]) .top { flex-wrap: wrap; padding: 8px 20px 12px; } .env { order: 3; width: 100%; }
+    .hero { display: flex; flex-direction: column; } .hero h1 { font-size: clamp(32px, 10.3vw, 60px); } .hero .row { margin-top: 24px; } .hero .hard { order: 1; margin-top: 24px; } .same > div { grid-template-columns: minmax(0, 9ch) 18px minmax(0, 1fr); gap: 12px; } /* the buttons come first on a small screen */
     .hero .btn, .hero .mag, .end .btn, #send { width: 100%; } .code { font-size: 14px; padding: 20px; } .card { padding: 20px; } .panel { margin-left: -20px; margin-right: -20px; border-radius: 0; padding: 44px 20px; }
     .cases summary { grid-template-columns: 1fr 24px; gap: 4px 16px; } .cases summary span { grid-row: 2; grid-column: 1; } .cases summary svg { grid-row: 1 / 3; grid-column: 2; } .case { padding-right: 0; }
     .list li { align-items: flex-start; gap: 16px; padding: 6px 0; } .list li > span:first-child { padding-top: 10px; } .stats { gap: 24px; }
@@ -338,7 +371,7 @@
   }
   /* Brand, "Try it", GitHub and the theme button do not fit in one row under about 376 px. The hero has its own GitHub button. */
   @media (max-width: 390px) { .nav a:not(.nav-try) { display: none; } } @media (max-width: 560px) { .menu-on .nav > a { display: none; } .menu-on .omenu-panel a { display: flex; } } /* all of them are in the sections menu */
-  @media (max-width: 350px) { .brand { font-size: 17px; gap: 8px; } .es, .omenu { margin-left: 0; } .stats b { font-size: 26px; } }
+  @media (max-width: 350px) { .hero .scene { height: 176px; } .brand { font-size: 17px; gap: 8px; } .es, .omenu { margin-left: 0; } .stats b { font-size: 26px; } }
 
   .sub a { padding: 12px 0; } /* bigger tap area for links inside a line, no layout change */
   #video .small a { padding: 14px 0; }
@@ -422,13 +455,13 @@
   <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
 </svg>
 
-<div class="wrap">
-  <header class="top">
+<header class="bar"><div class="wrap top">
     <a class="brand" translate="no" href="/" aria-label="Leash Orbit Mou, home"><svg aria-hidden="true"><use href="#logo"/></svg>Leash Orbit Mou</a>
     <nav class="nav" aria-label="Main">
       <a class="sec" data-static href="#how">How it works</a>
@@ -451,18 +484,21 @@
         </div>
       </div>
     </nav>
-  </header>
+</div></header>
+
+<div class="wrap">
 
   <main id="main">
     <!-- ============ landing ============ -->
     <div class="hero" data-static>
       <h1><span class="l">Your agent pays.</span> <span class="l"><span class="hl">You set the limit.</span></span></h1>
+      <svg class="scene" viewBox="0 0 560 460" aria-hidden="true"><g class="floor"><ellipse cx="280" cy="420" rx="250" ry="34"/><ellipse cx="280" cy="420" rx="170" ry="22"/><ellipse cx="280" cy="420" rx="90" ry="11"/></g><g transform="rotate(-17 280 202)"><path class="leash" d="M87 202a193 75 0 0 1 386 0"/><circle class="ball" cx="280" cy="202" r="96"/><path class="leash" d="M87 202a193 75 0 0 0 386 0"/><circle class="ink" cx="400" cy="261" r="11"/></g></svg>
       <p class="sub">For teams that run AI agents, and providers that sell answers per token. Pepe, our demo agent, pays for an AI answer as it arrives, in small batches of tokens (short pieces of text), on Stellar, from an account it cannot overspend.</p>
       <p class="hard"><b>Why it is hard:</b> a plain allowlist pays only addresses listed in advance, and each payment channel is a new address. <span class="nw">channel-guard</span>, our on-chain rulebook, checks it first.</p>
       <div class="row">
         <span class="mag"><a class="btn primary mag-btn" href="#try"><span class="mag-in"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Try to break it, live</span></a></span>
         <a class="btn big" href="#video"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Watch the demo</a>
-        <a class="btn big" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">View on GitHub</a>
+        <a class="btn big link" href="https://github.com/ALFA117/leash-orbit-mou" target="_blank" rel="noopener">View on GitHub</a>
       </div>
     </div>
 
@@ -488,22 +524,29 @@
     </section>
 
     <section class="words" id="idea" data-static aria-labelledby="t-idea">
-      <h2 id="t-idea">Think of a taxi meter</h2>
-      <p class="sub" style="margin:12px auto 0;text-align:center">The rider pays from a prepaid card. The card's owner set its rules: which taxis, and how much a day.</p>
-      <p class="sub" style="margin:4px auto 0;text-align:center">The bank checks those rules before any money moves.</p>
-      <p class="small" style="margin:14px auto 0;text-align:center;max-width:60ch">Here Pepe is the rider. Its vouchers (signed IOUs for what has arrived) are the meter, its smart account (a wallet that runs rules) is the card, channel-guard holds the rules, and Stellar is the bank.</p>
-    </section>
-
-    <section class="words" id="problem" data-static aria-labelledby="t-problem">
-      <h2 id="t-problem">The problem</h2>
-      <dl>
-        <div><dt>Too costly</dt><dd>Paying on-chain for every token costs more than the answer.</dd></div>
-        <div><dt>Easy to trick</dt><dd>An agent with a wallet can be prompt-injected into paying anyone. <a href="https://github.com/ALFA117/leash-orbit-mou#prompt-injection-on-testnet" target="_blank" rel="noopener" style="display:inline-block;padding:11px 0;margin:-11px 0">We tried it on testnet</a>: the leash refused every call.</dd></div>
-        <div><dt>Channels need their own rule</dt><dd>OpenZeppelin's spending policies cap the amount or list known addresses. A payment channel is a new address every time.</dd></div>
+      <div>
+        <h2 id="t-idea">Think of a taxi meter</h2>
+        <p class="sub">The rider pays from a prepaid card. The card's owner set its rules: which taxis, and how much a day. The bank checks those rules before any money moves.</p>
+      </div>
+      <dl class="same">
+        <div><dt>The rider</dt><svg class="i" aria-hidden="true"><use href="#i-right"/></svg><dd>Pepe <span>our demo agent</span></dd></div>
+        <div><dt>The meter</dt><svg class="i" aria-hidden="true"><use href="#i-right"/></svg><dd>Its vouchers <span>(signed IOUs for what has arrived)</span></dd></div>
+        <div><dt>The card</dt><svg class="i" aria-hidden="true"><use href="#i-right"/></svg><dd>Its smart account <span>(a wallet that runs rules)</span></dd></div>
+        <div><dt>The rules</dt><svg class="i" aria-hidden="true"><use href="#i-right"/></svg><dd>channel-guard <span>our contract; only the owner can change it</span></dd></div>
+        <div><dt>The bank</dt><svg class="i" aria-hidden="true"><use href="#i-right"/></svg><dd>Stellar <span>it checks the rules before any money moves</span></dd></div>
       </dl>
     </section>
 
-    <section class="words" data-static aria-labelledby="t-words">
+    <section id="problem" data-static aria-labelledby="t-problem">
+      <h2 id="t-problem">The problem</h2>
+      <dl class="gap3">
+        <div><dt>Too costly</dt><dd>Paying on-chain for every token costs more than the answer.</dd></div>
+        <div class="key"><dt>Channels need their own rule</dt><dd>OpenZeppelin's spending policies cap the amount or list known addresses. A payment channel is a new address every time.</dd></div>
+        <div><dt>Easy to trick</dt><dd>An agent with a wallet can be prompt-injected into paying anyone. <a href="https://github.com/ALFA117/leash-orbit-mou#prompt-injection-on-testnet" target="_blank" rel="noopener" style="display:inline-block;padding:11px 0;margin:-11px 0">We tried it on testnet</a>: the leash refused every call.</dd></div>
+      </dl>
+    </section>
+
+    <section id="words" data-static aria-labelledby="t-words">
       <h2 id="t-words">Five words you will see</h2>
       <dl>
         <div><dt>Payment channel</dt><dd>A jar of money only one provider can draw from. Pepe fills it up front and can add more; what is left comes back.</dd></div>
@@ -515,7 +558,7 @@
     </section>
 
     <section id="how" data-static aria-labelledby="t-how">
-      <h2 id="t-how"><span id="r-vouchers">231</span> payments. Only <span id="r-txs">2</span> transactions.</h2>
+      <h2 class="claim" id="t-how"><span class="nw"><span id="r-vouchers">231</span> payments.</span> <span class="hl">Only <span id="r-txs">2</span> transactions.</span></h2>
       <p class="sub">Two real answers from an open AI model (Qwen2.5-1.5B, run locally), recorded on Stellar testnet on <span id="r-date">24 Dec 2026</span> (UTC) with channel-guard v6. The first full cycle, on v4, is in the <a href="#proof">proof below</a>. You can check the cash-out yourself: <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/evidence/v6-run/README.md" target="_blank" rel="noopener">one command, no keys</a>. It runs 30 checks (25 after about 31 Dec 2026, when testnet's public RPC drops old events).</p>
       <p class="lanes-key" aria-hidden="true"><span><i></i>a Stellar transaction</span><span><i class="off"></i>off-chain, no transaction</span></p>
       <div class="actors" aria-hidden="true">
@@ -555,7 +598,7 @@
     <section id="why" data-static aria-labelledby="t-why">
       <h2 id="t-why">What was missing</h2>
       <p class="sub">Spending limits for agent wallets exist. Payment channels exist. Making the two work together took three new pieces.</p>
-      <ol class="cards3">
+      <ol class="cards3 wide-1">
         <li><span class="num" aria-hidden="true">1</span><h3>The channel does not exist yet</h3>
           <p>An address list says "only pay these addresses". A channel is a new contract, created in the same transaction that funds it, so no list can hold its address. <b>channel-guard works out that address first</b>, during the signature check, and lets exactly one deposit go there.</p>
           <details class="fold" data-fold open><summary><span><span class="fold-t">See it on testnet</span><span class="fold-d">The address Pepe signed for, and the contract deployed there</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><dl class="pair">
@@ -596,9 +639,12 @@
     </section>
 
     <!-- ============ live demo ============ -->
+    <div class="desk-top" data-live>
+      <div><h1 id="t-ask">Ask Pepe. Watch it pay.</h1><p class="sub">On the ring, each dot is a payment Pepe signs. A drop that reaches the ground is a transaction on Stellar testnet.</p></div>
+      <svg class="scene" viewBox="0 0 400 200" aria-hidden="true"><g transform="rotate(-17 200 88)"><path class="leash" d="M116 88a84 33 0 0 1 168 0"/><circle class="ball" cx="200" cy="88" r="42"/><path class="leash" d="M116 88a84 33 0 0 0 168 0"/><circle class="ink" cx="252" cy="114" r="6"/></g></svg>
+    </div>
     <div class="desk" data-live>
       <section class="card" id="ask" style="margin-top:0" aria-labelledby="t-ask">
-        <h1 id="t-ask">Ask Pepe. Watch it pay.</h1>
         <div class="field" id="prov-pick" hidden><p class="f">Provider to pay</p><div class="chips" role="group" aria-label="Provider to pay" id="prov-chips"></div></div>
         <form id="ask-form" novalidate>
           <div class="field">
@@ -643,6 +689,7 @@
           </dl>
           <div class="row"><button class="btn" id="close" type="button"><svg class="i" aria-hidden="true"><use href="#i-coins"/></svg><span>Provider cashes out</span></button></div>
           <div class="status" id="close-status" role="status"></div>
+          <div class="status" id="state-status" role="status"></div>
           <div class="row" style="margin-top:12px"><button class="btn" id="reclaim" type="button"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>Provider vanished: reclaim</span></button></div>
           <p class="small" style="margin-top:10px">The provider gets about 1 minute to cash its last payment. The rest goes back to Pepe.</p>
           <div class="status" id="reclaim-status" role="status"></div>
@@ -692,7 +739,7 @@
       <p class="sub">Each one is signed with real keys.<span data-static> Grouped below by what stops it: not all of them are channel-guard.</span> <a data-static href="#try">Try your own below.</a></p>
       <p class="note" data-static>Recorded on <b id="atk-date">24 Dec 2026</b> (UTC) against v6 (<a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">web/proof.json</a>). Blocked attacks leave no transaction: they fail in simulation, before reaching the ledger. Reproduce: run <code>./scripts/run.sh</code>, then <code>pnpm attacks</code> in another terminal.</p>
       <noscript><p class="note" data-static>The list below needs JavaScript. Every attack and its result is in <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">web/proof.json</a>.</p></noscript>
-      <div class="row" data-live><button class="btn big" id="run-all" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all <span id="n-atk">11</span> attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
+      <div class="row" data-live><button class="btn big" id="run-all" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Run all <span id="n-atk">11</span> attacks</span></button><b id="score"></b><span class="status" id="atk-summary" role="status" style="margin:0"></span></div>
       <ul class="attacks" id="attacks"></ul>
       <details class="fold" data-fold open id="atk-more" data-static hidden><summary><span><span class="fold-t" id="atk-more-t">More attacks</span><span class="fold-d" id="atk-more-d">Stopped outside channel-guard</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><ul class="attacks" id="attacks-more"></ul></details>
       <div id="controls-box" hidden>
@@ -777,7 +824,7 @@
     <section id="who" data-static aria-labelledby="t-who">
       <h2 id="t-who">Who it is for, what it costs</h2>
       <p class="sub">Anyone who wants an agent to pay for many small things, without handing it a wallet it can empty.</p>
-      <ul class="cards3">
+      <ul class="cards3 tall-1">
         <li><h3>People running agents</h3>
           <p>Example: an overnight research agent. The owner sets <b>1 USDC a day</b> and 0.5 USDC per provider. At the demo's list price, 0.0001 USDC a token (set for the demo, not a market price), that buys up to 10,000 tokens a day across two providers. The budget counts what goes into channels.</p>
           <p>At $2 per million tokens, near the median output price on OpenRouter's list on 25 Dec 2026, <b>the same 1 USDC buys 500,000 tokens</b>.</p>
@@ -1168,6 +1215,11 @@ $("prompt").addEventListener("input", () => {
 
 /* ---------- state ---------- */
 let lastTxs = -1;
+// A new transaction: the count jumps, and in the scene a drop reaches the ledger (web/orbit.js).
+function sawTxs(n) {
+  if (lastTxs !== -1 && n > lastTxs) { bump($("c-txs")); dispatchEvent(new Event("leash-tx")); }
+  lastTxs = n;
+}
 let prov = "a";
 function renderProviders(list) {
   if (!list || list.length < 2) return;
@@ -1185,20 +1237,22 @@ function renderProviders(list) {
     `<button class="chip" type="button" data-p="${x.id}" aria-pressed="${x.id === prov}">${x.label} <span class="mono" style="font-size:14px">${short(x.address)}</span><span class="mono cap" style="font-size:14px"></span></button>`).join("");
   $("prov-chips").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { prov = b.dataset.p; refresh(); }));
 }
-let frozen = false;
+let frozen = false, stateReq = 0;
 async function refresh() {
-  let s;
+  const mine = ++stateReq; let s;
   try {
     const r = await fetch("/api/state?p=" + prov);
     s = await r.json().catch(() => ({}));
     if (!r.ok) s = { error: s.error || `the demo server answered ${r.status}` };
   } catch { s = { error: "" }; }
+  if (mine !== stateReq) return; // a newer read is on its way: this one may be about the other provider
   if (s.error !== undefined) {
-    setStatus($("close-status"), `${icon("alert")}<span></span> <button class="btn" type="button" onclick="refresh()">Retry</button>`, true);
+    setStatus($("state-status"), `${icon("alert")}<span></span> <button class="btn" type="button" onclick="refresh()">Retry</button>`, true);
     // The server's own reason when it gave one. Only a request that failed says the server may be down.
-    $("close-status").querySelector("span").textContent = s.error ? `Could not read the chain: ${s.error}` : "Could not reach the demo server. Check that it is running.";
+    $("state-status").querySelector("span").textContent = s.error ? `Could not read the chain: ${s.error}` : "Could not reach the demo server. Check that it is running.";
     return;
   }
+  setStatus($("state-status"), "");
   renderProviders(s.providers);
   frozen = !!s.frozen;
   $("freeze").classList.toggle("danger", !frozen);
@@ -1225,8 +1279,7 @@ async function refresh() {
     $("close").disabled = closed;
   } else { $("chan").textContent = "none yet"; $("close").disabled = true; }
   $("c-vouchers").textContent = s.stats.vouchersSigned;
-  if (lastTxs !== -1 && s.txs.length !== lastTxs) bump($("c-txs"));
-  lastTxs = s.txs.length;
+  sawTxs(s.txs.length);
   $("c-txs").textContent = s.txs.length;
   $("c-paid").textContent = s.stats.tokensPaid;
   $("c-ms").textContent = s.stats.vouchersSigned ? (s.stats.signMsTotal / s.stats.vouchersSigned).toFixed(2) + " ms" : "about 1 ms";
@@ -1291,7 +1344,7 @@ $("ask-form").addEventListener("submit", async (e) => {
     go($("prompt"), { x: [0, -6, 6, -4, 0] }, { duration: 0.3 });
     return $("prompt").focus();
   }
-  const btn = $("send"); btn.disabled = true; btn.setAttribute("aria-busy", "true");
+  const btn = $("send"), focused = document.activeElement === btn; btn.disabled = true; btn.setAttribute("aria-busy", "true");
   btn.querySelector("use").setAttribute("href", "#i-loader");
   btn.querySelector("span").textContent = "Paying as it streams…";
   go($("out"), { opacity: [0.3, 1] }, { duration: 0.25 });
@@ -1311,7 +1364,7 @@ $("ask-form").addEventListener("submit", async (e) => {
         $("out").appendChild(sp); $("out").scrollTop = $("out").scrollHeight;
       },
       voucher: (v) => {
-        n++; tokens += v.tokens;
+        n++; tokens += v.tokens; dispatchEvent(new Event("leash-pay")); // the scene leaves a dot (web/orbit.js)
         // A channel that is already open sends no "opening" line: say it, instead of leaving "Connecting" up while the answer arrives.
         if (n === 1 && $("status").textContent.startsWith("Connecting")) setStatus($("status"), "<span>Paying from the channel that is already open.</span>");
         if (base === null) base = paidBefore(v);
@@ -1321,7 +1374,7 @@ $("ask-form").addEventListener("submit", async (e) => {
         $("c-paid").textContent = Number($("c-paid").textContent) + v.tokens;
         if (n % 8 === 1) bump($("c-vouchers"));
         // The open of a new channel is already on chain by the first voucher: show it now, not when the answer ends.
-        if (n === 1) fetch("/api/state").then((r) => r.json()).then((s) => { $("c-txs").textContent = s.txs.length; }).catch(() => {});
+        if (n === 1) fetch("/api/state").then((r) => r.json()).then((s) => { sawTxs(s.txs.length); $("c-txs").textContent = s.txs.length; }).catch(() => {});
       },
       done: (r) => setStatus($("status"), `${icon("check")}<span>${r.tokens} tokens paid with ${r.vouchers} vouchers. ${onchain ? "Opening or topping up the channel took a transaction; the answer itself took none." : "No new transaction."}</span>`),
     });
@@ -1329,6 +1382,7 @@ $("ask-form").addEventListener("submit", async (e) => {
     setStatus($("status"), `${icon("alert")}<span>${escText(x.message)}. ${askAdvice(x.message)}</span>`, true);
   }
   btn.disabled = false; btn.removeAttribute("aria-busy");
+  if (focused && document.activeElement === document.body) btn.focus({ preventScroll: true }); // a disabled button drops the keyboard focus
   btn.querySelector("use").setAttribute("href", "#i-send"); btn.querySelector("span").textContent = "Ask again"; refresh();
 });
 
@@ -1429,6 +1483,8 @@ $("reclaim").addEventListener("click", async () => {
 });
 
 /* ---------- attacks ---------- */
+// Their outline while the list is on its way: the page does not jump when it lands.
+$("attacks").innerHTML = Array.from({ length: 6 }, () => '<li class="sk-atk" aria-hidden="true"><div class="atk"><b><span class="sk" style="width:min(26ch,100%)"></span></b><span class="stamp"><span class="sk"></span></span><span class="res"><span class="sk" style="width:16ch"></span></span></div></li>').join("");
 let attacks = [], results = {}, runningAll = false;
 // "Not run" (the attack could not be tried, e.g. the channel was busy) proves nothing: it is neither blocked nor through.
 const ranResults = () => Object.values(results).filter((r) => !r.notRun);
@@ -1442,7 +1498,7 @@ const streaming = () => $("send")?.getAttribute("aria-busy") === "true";
 function lockAttacks() {
   const on = streaming();
   document.querySelectorAll("button.atk").forEach((b) => { if (!b.classList.contains("running")) b.disabled = on; });
-  if (!runningAll) $("run-all").disabled = on;
+  if (!runningAll) $("run-all").disabled = on || !attacks.length;
   if (on) setStatus($("atk-summary"), "The attacks wait while an answer streams.");
   else if ($("atk-summary").textContent === "The attacks wait while an answer streams.") setStatus($("atk-summary"), "");
 }
@@ -1466,7 +1522,7 @@ async function runAttack(a) {
   el.classList.remove("running");
   const res = el.querySelector(".res"), stamp = el.querySelector(".stamp");
   if (r.error) {
-    el.classList.add("leaked"); stamp.textContent = "Error";
+    delete results[a.id]; el.classList.add("leaked"); stamp.textContent = "Error"; // the score must not keep the run before
     res.innerHTML = `${icon("alert")}<span></span>`; res.querySelector("span").textContent = r.error + " (tap to retry)";
   } else {
     const cls = stateClass(r); if (cls) el.classList.add(cls);
@@ -1607,11 +1663,11 @@ async function renderStatic() {
 
 if (!STATIC) fetch("/api/attacks").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then((list) => {
   attacks = list;
-  $("n-atk").textContent = list.length;
+  $("n-atk").textContent = list.length; $("run-all").disabled = streaming() || !list.length;
   $("attacks").innerHTML = list.map((a) => atkCard(a, "button")).join("");
   list.forEach((a) => $("atk-" + a.id).addEventListener("click", () => runAttack(a)));
   score();
-}).catch(() => setStatus($("atk-summary"), `${icon("alert")}<span>Could not load the attacks.</span> <button class="btn" type="button" onclick="location.reload()">Reload</button>`, true));
+}).catch(() => { $("attacks").innerHTML = ""; setStatus($("atk-summary"), `${icon("alert")}<span>Could not load the attacks.</span> <button class="btn" type="button" onclick="location.reload()">Reload</button>`, true); });
 
 $("run-all").addEventListener("click", async () => {
   const b = $("run-all"), total = attacks.length + controls.length; let answered = 0, stop = false;
@@ -1625,7 +1681,7 @@ $("run-all").addEventListener("click", async () => {
   for (const c of stop ? [] : controls) { setStatus($("atk-summary"), "Control payment…"); await runControl(c); step(); }
   runningAll = false;
   const ran = attacks.map((a) => results[a.id]).filter((r) => r && !r.notRun);
-  const held = ran.filter((r) => r.blocked).length, through = ran.length - held, notRun = attacks.length - ran.length, all = held === attacks.length;
+  const held = ran.filter((r) => r.blocked).length, through = ran.length - held, notRun = attacks.length - ran.length, all = held > 0 && held === attacks.length;
   // Not run for want of a merchant: trying again cannot help. Any other "not run" (busy, unreachable) can.
   const needMerchant = attacks.filter((a) => results[a.id]?.notApplicable).length, retry = notRun - needMerchant;
   const skipped = [retry ? `${retry} not run${stop ? " (stopped)" : ""}: try them again` : "", needMerchant ? `${needMerchant} not run: ${NEEDS_MERCHANT}` : ""].filter(Boolean).join(" · ");

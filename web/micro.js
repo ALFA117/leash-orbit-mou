@@ -111,7 +111,8 @@
   function slidingPill(root) {
     const LEAD = { k: 900, c: 66 }, TRAIL = { k: 260, c: 32 }, DELAY = 0.08;
     const opts = [...root.querySelectorAll("button")], pill = document.createElement("span"), edge = document.createElement("span"), shade = document.createElement("span");
-    shade.className = "seg-shade"; pill.className = "seg-pill"; edge.className = "seg-pill seg-edge"; shade.setAttribute("aria-hidden", "true"); shade.append(edge, pill); // the outline is the same pill, 1.5 px larger root.prepend(shade); root.classList.add("seg-on"); for (const b of opts) b.dataset.label = b.textContent.trim();
+    shade.className = "seg-shade"; pill.className = "seg-pill"; edge.className = "seg-pill seg-edge"; shade.setAttribute("aria-hidden", "true"); shade.append(edge, pill); // the outline is the same pill, 1.5 px larger
+    root.prepend(shade); root.classList.add("seg-on"); for (const b of opts) b.dataset.label = b.textContent.trim();
     const A = { x: 0, v: 0, to: 0, p: LEAD, wait: 0 }, B = { x: 0, v: 0, to: 0, p: LEAD, wait: 0 };
     let at = -1, tall = false, size = 0, raf = 0, last = 0, shape = "";
     const edges = (i) => { const b = opts[i], pad = tall ? shade.offsetTop : shade.offsetLeft, s = (tall ? b.offsetTop : b.offsetLeft) - pad; return [s, s + (tall ? b.offsetHeight : b.offsetWidth)]; };
@@ -283,6 +284,39 @@
     for (const li of list) if (li.getBoundingClientRect().top > innerHeight) { li.classList.add("hold"); seen.observe(li); } // held at zero while still below the screen, so no arrow is seen to vanish
   }
 
+  /* ---------- 8. The header: a line under it once the page moves, and one under the section being read ---------- */
+  function headerLine(bar) {
+    const edge = document.createElement("i"); edge.setAttribute("aria-hidden", "true"); edge.style.cssText = "position:absolute;top:0;left:0;width:1px;height:8px;pointer-events:none";
+    document.body.prepend(edge); new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting)).observe(edge);
+    const nav = bar.querySelector(".nav"), links = [...nav.querySelectorAll(":scope > a[href^='#']")], on = document.createElement("span");
+    on.className = "nav-on"; on.setAttribute("aria-hidden", "true"); nav.append(on);
+    let now = null;
+    const place = () => {
+      const show = now && now.offsetWidth; on.style.opacity = show ? 1 : 0;
+      if (show) on.style.transform = `translateX(${now.offsetLeft + 12}px) scaleX(${(now.offsetWidth - 24) / 100})`;
+    };
+    const inside = new Set(), goals = new Map(links.map((a) => [document.querySelector(a.hash), a]));
+    const seen = new IntersectionObserver((es) => {
+      for (const e of es) if (e.isIntersecting) inside.add(e.target); else inside.delete(e.target);
+      const next = goals.get([...inside].pop()) || null; if (next === now) return;
+      if (now) now.removeAttribute("aria-current"); now = next; if (now) now.setAttribute("aria-current", "true"); place();
+    }, { rootMargin: "-40% 0px -55% 0px" });
+    for (const goal of goals.keys()) if (goal) seen.observe(goal);
+    addEventListener("resize", place); if (document.fonts) document.fonts.ready.then(place);
+  }
+
+  /* ---------- 9. Cards and lists settle into place as the reader reaches them, once. They only move: never invisible, so nothing is lost if this stops ---------- */
+  function settle(groups) {
+    if (calm.matches) return;
+    const seen = new IntersectionObserver((es) => {
+      for (const e of es) if (e.isIntersecting) {
+        seen.unobserve(e.target); if (calm.matches) continue;
+        [...e.target.children].slice(0, 12).forEach((el, i) => el.animate([{ transform: "translateY(26px)" }, { transform: "none" }], { duration: 560, delay: i * 45, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" }));
+      }
+    }, { rootMargin: "0px 0px -6% 0px" });
+    for (const g of groups) if (g.getBoundingClientRect().top > innerHeight) seen.observe(g);
+  }
+
   // The file may arrive before the page's own script has run. It waits for the page, never the other way round.
   const start = () => {
     const theme = document.getElementById("theme"), stat = document.documentElement.dataset.mode === "static";
@@ -291,6 +325,8 @@
     document.querySelectorAll(".seg").forEach(slidingPill);
     drawLanes(document.querySelectorAll(".lanes > li"));
     document.querySelectorAll(".omenu").forEach(originMenu);
+    if (stat) headerLine(document.querySelector(".bar"));
+    settle(document.querySelectorAll(".same, .gap3, #words dl, .cards3, .rules, .costs, .works, .ids, .cases, #attacks, .tools"));
     if (!stat && document.getElementById("run-all")) progressButton(document.getElementById("run-all"));
     globalThis.leashUi = { wait };
   };

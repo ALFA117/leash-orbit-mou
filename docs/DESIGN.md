@@ -93,11 +93,13 @@ CI holds our code to both, with warnings as errors: `cargo fmt -p channel-guard 
 
 ## Design notes: logo, type, color and page structure
 
-Redesigned on 2026-12-16 and 2026-12-17; on 2026-12-25 it gained the orbit background and the small motions below. Tokens and rules: [design-system/leash-orbit-mou/MASTER.md](../design-system/leash-orbit-mou/MASTER.md). The first version was hard to read: black capitals, the same thick border on everything, five accent colors and floating coins. The green version fixed the reading but still looked generic and had a weak logo, so three directions were drawn side by side and the black and yellow one was chosen.
+Redesigned on 2026-12-16 and 2026-12-17; on 2026-12-25 it gained the orbit background and the small motions below; on 2026-12-29 the hero, the background and the section layouts were done again. Tokens and rules: [design-system/leash-orbit-mou/MASTER.md](../design-system/leash-orbit-mou/MASTER.md). The first version was hard to read: black capitals, the same thick border on everything, five accent colors and floating coins. The green version fixed the reading but still looked generic and had a weak logo, so three directions were drawn side by side and the black and yellow one was chosen.
 
 | Before | After (light) | After (dark) |
 |---|---|---|
-| ![before](design/v3-desktop-dark.png) | ![after, light](design/v7-desktop-light.png) | ![after, dark](design/v7-desktop-dark.png) |
+| ![before](design/v3-desktop-dark.png) | ![after, light](design/v8-desktop-light.png) | ![after, dark](design/v8-desktop-dark.png) |
+
+The step in between (25 to 28 December): [light](design/v7-desktop-light.png), [dark](design/v7-desktop-dark.png). On a phone now: [dark](design/v8-phone-dark.png). The videos were recorded with that earlier look.
 
 **Logo.** `web/logo.svg`. A planet with a ring and a small moon on a yellow square. The planet is the owner, the ring is the leash and the orbit, and the moon is Pepe going around inside it. It keeps its own colors on light and on dark, and reads at 16 px.
 
@@ -107,9 +109,9 @@ Redesigned on 2026-12-16 and 2026-12-17; on 2026-12-25 it gained the orbit backg
 
 **Buttons.** Three levels. Filled is the one main action (*Try to break it, live* on the landing, *Ask and pay* in the demo). Outlined is everything else. A text link, underlined in yellow, is a reference such as a transaction. Red outline is only for *Freeze Pepe*.
 
-**Structure.** The landing opens with the message and the demo video right under it, so the product is the first picture. Then one idea per section: what one answer costs, the six rules, the attacks, what happens when something goes wrong, how to use it. The live demo puts the question on the left, and the counters and the leash on the right.
+**Structure.** The landing opens with the message on the left, the scene on the right and the demo video right under them. Then one idea per section, each with a layout of its own: the taxi meter as a two-column dictionary, the problem as one large card and two small ones, one answer as a diagram, the attacks as a list. The header stays at the top and marks the section being read. The live demo puts the question on the left, and the counters and the leash on the right.
 
-**Background.** The logo, drawn large in 3D on one canvas (`web/orbit.js`, no library). A yellow leash goes around the headline, payments run along it, and the moon is Pepe: now and then it pulls outward and the leash brings it back. It leaves with the headline and never passes behind a paragraph or a button. Below the hero only a thin arc stays in the right margin, where Pepe advances with the reading; under 1,240 px of width there is no arc. An earlier try let the orbit cross the text and was dropped because it was hard to read. Over the hero the canvas scrolls with the page, so the leash cannot shake against the headline. The animation stops when the leash is off screen or the tab is hidden.
+**Background.** The idea of the project as one 3D scene on one canvas (`web/orbit.js`, no library). The recipe, drawn at random from six, was a wireframe terrain. Here the terrain is the Stellar ledger. The planet above it is the owner's account, the yellow ring is the leash and the moon is Pepe. Each payment leaves a dot on the ring, and the ground stays still; only opening or closing a channel sends a drop down, and the ground ripples. That is "231 payments, 2 transactions" without words. In the live demo the same scene is calm and answers to real events: a dot for each voucher Pepe signs, a drop for each transaction. The two depths (scene and stars) move apart with the mouse and with the scroll. The lines fade out before they reach any text. On phones it has fewer lines and stars. It stops when it is off screen or the tab is hidden, and with *Reduce motion* it is one still picture. On screens of 1,240 px or more, a thin arc in the right margin shows Pepe advancing with the reading.
 
 **Motion.** Only what carries meaning, in `web/micro.js`: the theme switch, the choices of the try box, the answer on its way, the sections menu on phones, the progress of *Run all attacks*, and the main button, which leans toward a mouse. The progress bar counts attacks tried, the words next to it say how many were blocked, and it never fills when a run is stopped early. *Freeze Pepe* has no motion, because an emergency has to be instant. With reduced motion nothing changes position by itself. The page works without these files.
 
