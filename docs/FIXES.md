@@ -65,12 +65,12 @@ What we attacked and how: [TESTING.md](TESTING.md). The full lists are in [evide
 Four AI reviewers read the code by area and other agents tried to refute what they found. Each fix below has a test or was reproduced before and after. No contract source changed.
 
 - **A small old debt could block a channel.** After a dropped connection with 20 tokens unpaid, a model that sends 20-token batches could not send the first one: it did not fit in the 32-token window beside the debt, and Pepe, shown nothing, signed nothing. Every later question failed the same way. The provider now asks for the debt before it waits.
-- **Two provider processes on one data folder could cash an old voucher.** The one that closed used the voucher in its memory, not the higher one the other had saved, and a close is final. It now reads the file first.
+- **Two provider processes on one data folder could cash an old voucher.** The one that closed used the voucher in its memory, not the higher one the other had saved, and a close is final. It now reads the file first, even while a client holds its connection open.
 - **A mistyped `--dry-run` sent the real transaction,** and extra addresses were dropped without a word (`pnpm run owner`, `pnpm freeze`, `pnpm unfreeze`, `pnpm approve-provider`). Anything unknown is now refused before a key is read.
 - **The demo could say "All blocked" when no attack had run,** if the list of attacks had not loaded. The button now waits for it.
 - **The demo page:** an answer about one provider could be drawn under the other; a read error stayed on screen after *Retry* worked, or covered the link of a good close; the score kept the result of an attack whose second run failed; the keyboard lost its place after each question.
 - **The sliding pill of the try box had not been shown since 25 December:** a comment in the middle of a line hid the code after it.
 - **`record-proof.mjs` recorded an attack that never ran as "not blocked".** It now stops and writes nothing.
-- **A request over 1 MB to the gateway was sometimes cut** instead of answered with a 413.
+- **A request over 1 MB to the gateway was sometimes cut** instead of answered with a 413. The rest is now read before the answer.
 - **Documented, not fixed (it needs new contract code):** on a wallet that does not call `assert_settled`, changing the token of a rule with open channels can strand money ([SECURITY.md](../SECURITY.md#known-limits-not-vulnerabilities-on-their-own)). Also corrected: what renews a provider's cap.
 - **Left for later:** taking over the lock of a process that died is not atomic. If two processes arrive at the same moment, one of two writes can be lost (6 of 40 rounds in a stress test that starts both at once).
