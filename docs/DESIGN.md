@@ -44,7 +44,7 @@ sequenceDiagram
 `__check_auth` receives every call the agent signed, **even calls the transaction never makes**. Until v4, channel-guard did not account for that. A thief with Pepe's key could:
 
 1. sign a harmless `close_start` with a hidden `top_up` under it, and the policy approved that deposit;
-2. wait, even until the owner had frozen Pepe;
+2. wait, even until the owner had frozen Pepe (before v5, a freeze meant emptying the provider list with `set_providers`; v5 gave it its own flag);
 3. use the saved approval to move the money.
 
 The money could only reach a channel of a provider that was approved at the time, but it got past the freeze. We ran it on testnet with real keys:
