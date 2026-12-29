@@ -14,7 +14,7 @@ No keys are needed for the first seven rows. Times are rough.
 |---|---|---|
 | 1 min | `pnpm install && pnpm test` | 617 TypeScript tests pass, none skipped |
 | 2 min | `cargo test --locked --workspace` (needs Rust) | 149 contract tests pass, 121 of ours |
-| seconds | `pnpm verify-close 7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020` | 30 of 30 checks on a real cash-out, from public data only |
+| seconds | `pnpm verify-close 7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020` | 30 of 30 checks on a real cash-out, from public data only (25 after about 31 Dec 2026, when the public RPC drops old events) |
 | 1 min | [Try to make Pepe overspend](https://leash-orbit-mou.vercel.app/#try) in the browser | channel-guard refusing on testnet, with a key that is public on purpose |
 | seconds | `FUZZ_SEED=7 FUZZ_ROUNDS=60 node --import tsx --test test/protocol-fuzz.test.ts` | random hostile agents and providers with a seed of your choice |
 | 30 s | `LOM_MODEL_SEED=7 LOM_MODEL_STEPS=2000 cargo test --locked -p channel-guard thief_with` | 2,000 random steps by a thief, compared with a second model of the rules |
