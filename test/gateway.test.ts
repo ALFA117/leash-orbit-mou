@@ -239,3 +239,14 @@ test("what the gateway cannot honour is refused, not ignored", () => {
   assert.equal(parseChatRequest(JSON.stringify({ messages: hi, tools: [], max_tokens: 99_999 })).maxTokens, 2_048);
   assert.equal(parseChatRequest(JSON.stringify({ messages: [{ role: "user", content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] }] })).messages[0]?.content, "a\nb");
 });
+
+test("a body over the limit gets the 413, not a cut connection", async () => {
+  await serve({ pay: async () => answer }, async (base) => {
+    const body = JSON.stringify({ messages: [{ role: "user", content: "x".repeat(1_500_000) }] });
+    for (let i = 0; i < 20; i++) {
+      const r = await fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body });
+      assert.equal(r.status, 413);
+      await r.text();
+    }
+  });
+});

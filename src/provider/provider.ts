@@ -613,6 +613,8 @@ export class Provider {
     const wasClosing = book.closing;
     if (method === "close") this.markClosing(channel);
     try {
+      // Again: a close has just ended this process's answer, if there was one, so the saved voucher can be taken.
+      this.takeSaved(book);
       const tx = await settleWith(this.sb, method, book.best);
       // A settle leaves the channel open (the contract only pays out). If the check that follows
       // fails, nothing is decided here: the watcher's next pass and the check before each credit
@@ -663,13 +665,13 @@ export class Provider {
       const channel = b.state.channel;
       try {
         const state = await this.read(channel);
-        this.takeSaved(b);
         // Loaded from disk with only its id: from now on it also says what was deposited. `admit` reads it again before serving.
         if (b.state.deposited === undefined) b.state = state;
         b.emptyReads = state.balance === 0n ? (b.emptyReads ?? 0) + 1 : 0;
         // One "balance 0" can be a wrong answer: it ends the live answer, but only a second one closes the channel for good.
         if (state.closeEffectiveAt !== undefined || b.emptyReads >= EMPTY_READS) this.markClosing(channel);
         else if (state.balance === 0n) this.live.get(channel)?.end("channel is closing");
+        this.takeSaved(b);
         if (b.best && shouldCash(state, b.best)) due.push({ b, best: b.best, state });
       } catch {
         /* channel gone or a transient RPC error: try again next pass */
@@ -718,7 +720,7 @@ export class Provider {
    * answer has its own count, and a file that cannot be read must not stop the cashing.
    */
   private takeSaved(book: ChannelBook): void {
-    if (this.live.has(book.state.channel)) return;
+    if (!book.closing && this.live.has(book.state.channel)) return;
     try {
       this.catchUp(book);
     } catch {

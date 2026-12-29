@@ -803,3 +803,32 @@ test("R7: a second provider process on the same data starts from the voucher the
   assert.equal(w.cash(a.p.bestVoucher(c.channel)!) + w.cash(b.p.bestVoucher(c.channel)!), 80_000n, "80 tokens delivered, 80 paid");
   w.close();
 });
+
+test("a connection held open on one provider does not make it cash less than another process on the same folder was paid", async () => {
+  for (const how of ["watch", "close"] as const) {
+    const w = world();
+    const a = w.provider();
+    const c = await w.pepe().ensureChannel(DEPOSIT);
+    const pay = { signer: w.signer, channel: c.channel };
+    const held = await client(a.url, pay);
+    held.say(openOn(c.channel, { maxTokens: 10 }));
+    await held.until("done");
+    await held.wait(() => a.p.bestVoucher(c.channel)?.amount === 10_000n);
+    const b = w.provider();
+    const other = await client(b.url, pay);
+    other.say(openOn(c.channel, { maxTokens: 100 }));
+    await other.until("done");
+    await other.wait(() => b.p.bestVoucher(c.channel)?.amount === 110_000n);
+    const cashed: unknown[] = [];
+    (a.p as unknown as { sb: { invoke: unknown } }).sb.invoke = async (_ch: string, _m: string, args: xdr.ScVal[]) => {
+      cashed.push(scValToNative(args[0]!));
+      return { hash: "x", ledger: 1, returnValue: undefined };
+    };
+    if (how === "watch") {
+      w.chain.channels.get(c.channel)!.closeAt = 999_999;
+      await a.p.check();
+    } else await a.p.close(c.channel);
+    assert.deepEqual(cashed, [110_000n], how);
+    w.close();
+  }
+});
