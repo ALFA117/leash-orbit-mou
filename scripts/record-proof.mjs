@@ -35,9 +35,9 @@ const runV4 = {
     { label: "Provider settles with the last voucher", hash: "5fbdc112bc71492c884f902bfc186a93432c7d5a579cb29d2b2c5d22cfed77ef" },
   ],
   more: [
-    { label: "First channel opened through the guard", hash: "82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072" },
-    { label: "Demo page run: open", hash: "17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e" },
-    { label: "Demo page run: close", hash: "fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e" },
+    { label: "13 Dec, before the period, v1: first channel opened through the guard", hash: "82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072" },
+    { label: "13 Dec, before the period, v1: demo page run, open", hash: "17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e" },
+    { label: "13 Dec, before the period, v1: demo page run, close", hash: "fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e" },
   ],
 };
 // The full cycle on v6 (2026-12-24 UTC): two answers from Qwen2.5-1.5B through the demo, one channel, two transactions.

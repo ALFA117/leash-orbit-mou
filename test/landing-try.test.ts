@@ -143,10 +143,10 @@ test("the heading over the new pieces claims no more than its text", () => {
   assert.match(page.match(/<p class="hard">.*/)?.[0] ?? "", /channel-guard<\/span>, our on-chain rulebook, checks it first/, "the hero says what channel-guard is");
 });
 
-test("without JavaScript the attacks and the try box say what is missing and where the record is", () => {
+test("without JavaScript the attacks, the try box and the cases say what is missing and where the record is", () => {
   const notes = [...page.matchAll(/<noscript><p[^>]*>([\s\S]*?)<\/p><\/noscript>/g)].map((m) => m[1]!);
-  assert.equal(notes.length, 2);
-  for (const n of notes) assert.match(n, /needs JavaScript\. .*href="[^"]*\/web\/proof\.json"/);
+  assert.equal(notes.length, 3);
+  for (const n of notes) assert.match(n, /needs? JavaScript\. .*href="[^"]*\/web\/proof\.json"/);
 });
 
 test("older answers keep full contrast: no opacity, and their buttons and links to the cases go", () => {

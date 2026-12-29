@@ -63,16 +63,16 @@ test("the fee cards follow from the stroops and the XLM price the page prints", 
   const costs = plain(markup.match(/<div class="costs">[\s\S]*?<p class="note">[\s\S]*?<\/p>/)?.[0] ?? "");
   const num = (re: RegExp) => Number((costs.match(re)?.[1] ?? "NaN").replace(/,/g, ""));
   const cycle = num(/\(([\d,]+) stroops: the recorded v6 open and close/);
-  const renew = num(/\(([\d,]+) stroops: a recorded v6 open plus/);
+  const renew = num(/\(([\d,]+) stroops: that open plus a simulated close/);
   const x402 = num(/\(([\d,]+) stroops, recorded\)/);
   const xlm = num(/XLM at \$([\d.]+)/);
   assert.equal(cycle, Math.round(Number(proof.run.feesXlm) * 1e7), "the cycle is the recorded run");
   const usd = (stroops: number, digits: number) => ((stroops / 1e7) * xlm).toFixed(digits);
   assert.ok(costs.includes(`~$${usd(cycle, 4)} `), "open and close");
-  assert.ok(costs.includes(`About $${usd(renew, 2)} `), "open that renews, and close");
+  assert.ok(costs.includes(`About $${usd(renew, 2)} `), "the dearest open recorded, and close");
   assert.ok(costs.includes(`~$${usd(x402, 5)} `), "one x402 payment");
   assert.match(costs, new RegExp(` ${Math.ceil(cycle / x402)} paid requests and the channel costs less`));
-  assert.ok(Math.abs(num(/About ([\d,]+) when the open renews/) - renew / x402) < 10, "break-even when the open renews");
+  assert.ok(Math.abs(num(/About ([\d,]+) with that dearest open/) - renew / x402) < 10, "break-even with the dearest open");
 });
 
 test("every pnpm command the landing, README and OPERATIONS name exists", () => {

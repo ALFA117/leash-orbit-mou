@@ -457,7 +457,7 @@
     <!-- ============ landing ============ -->
     <div class="hero" data-static>
       <h1><span class="l">Your agent pays.</span> <span class="l"><span class="hl">You set the limit.</span></span></h1>
-      <p class="sub">For teams that run AI agents, and providers that sell answers per token. Pepe, our demo agent, pays for each word (token) as it arrives, on Stellar, from an account it cannot overspend.</p>
+      <p class="sub">For teams that run AI agents, and providers that sell answers per token. Pepe, our demo agent, pays for an AI answer as it arrives, in small batches of tokens (short pieces of text), on Stellar, from an account it cannot overspend.</p>
       <p class="hard"><b>Why it is hard:</b> a plain allowlist pays only addresses listed in advance, and each payment channel is a new address. <span class="nw">channel-guard</span>, our on-chain rulebook, checks it first.</p>
       <div class="row">
         <span class="mag"><a class="btn primary mag-btn" href="#try"><span class="mag-in"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Try to break it, live</span></a></span>
@@ -499,7 +499,7 @@
       <dl>
         <div><dt>Too costly</dt><dd>Paying on-chain for every token costs more than the answer.</dd></div>
         <div><dt>Easy to trick</dt><dd>An agent with a wallet can be prompt-injected into paying anyone. <a href="https://github.com/ALFA117/leash-orbit-mou#prompt-injection-on-testnet" target="_blank" rel="noopener" style="display:inline-block;padding:11px 0;margin:-11px 0">We tried it on testnet</a>: the leash refused every call.</dd></div>
-        <div><dt>No rules for channels</dt><dd>Today's wallet rules do not cover payment channels.</dd></div>
+        <div><dt>Channels need their own rule</dt><dd>OpenZeppelin's spending policies cap the amount or list known addresses. A payment channel is a new address every time.</dd></div>
       </dl>
     </section>
 
@@ -534,7 +534,7 @@
           <p class="track"><span>Pepe's account</span><span class="line" aria-hidden="true"></span><span>The jar</span></p>
           <h3>Lock once</h3>
           <p class="small">Pepe puts <span id="r-dep">0.5</span> USDC in a payment channel. channel-guard checks every rule before the money moves.</p>
-          <span class="tag">1 transaction</span><span id="r-open"><span class="sk"></span></span>
+          <span class="tag">1 transaction</span><span id="r-open"><a class="tx-link" href="https://stellar.expert/explorer/testnet/tx/c42a14e89cd593e074df2daf5ed638ac9e56cf21692cb31e47bdbbe53552d54c" target="_blank" rel="noopener">See transaction</a></span>
         </div></li>
         <li><div class="lane c24">
           <p class="track off"><span>Pepe</span><span class="line" aria-hidden="true"></span><span>Provider</span></p>
@@ -547,7 +547,7 @@
           <p class="track"><span>The jar</span><span class="line" aria-hidden="true"></span><span>Provider</span></p>
           <h3>Cash once</h3>
           <p class="small">The provider cashes the last voucher. The rest goes back to Pepe.</p>
-          <span class="tag">1 transaction</span><span id="r-close"><span class="sk"></span></span>
+          <span class="tag">1 transaction</span><span id="r-close"><a class="tx-link" href="https://stellar.expert/explorer/testnet/tx/7c27ec1b6b803c23a8485594ab124da5c451a26dce4e5d1d706e0f695f522020" target="_blank" rel="noopener">See transaction</a></span>
         </div></li>
       </ol>
     </section>
@@ -557,7 +557,7 @@
       <p class="sub">Spending limits for agent wallets exist. Payment channels exist. Making the two work together took three new pieces.</p>
       <ol class="cards3">
         <li><span class="num" aria-hidden="true">1</span><h3>The channel does not exist yet</h3>
-          <p>Wallet rules today say "only pay these addresses". A channel is a new contract, created in the same transaction that funds it, so no list can hold its address. <b>channel-guard works out that address first</b>, during the signature check, and lets exactly one deposit go there.</p>
+          <p>An address list says "only pay these addresses". A channel is a new contract, created in the same transaction that funds it, so no list can hold its address. <b>channel-guard works out that address first</b>, during the signature check, and lets exactly one deposit go there.</p>
           <details class="fold" data-fold open><summary><span><span class="fold-t">See it on testnet</span><span class="fold-d">The address Pepe signed for, and the contract deployed there</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><dl class="pair">
             <dt>Address Pepe signed the deposit for, before it existed</dt><dd>CDL7UVAS26PQX4Y4IXPHRWH4TIMPWNM3MVCIJ2J4GZDUIJF7V5J6VC42</dd>
             <dt>Contract the factory then deployed: the same address</dt><dd>CDL7UVAS26PQX4Y4IXPHRWH4TIMPWNM3MVCIJ2J4GZDUIJF7V5J6VC42</dd>
@@ -589,7 +589,7 @@
         <li><svg class="i" aria-hidden="true"><use href="#i-user"/></svg><div><h3>Only approved providers</h3><p>The owner keeps the list, so a thief cannot send Pepe's money to a provider of their own.</p><span class="why">#4104 ProviderNotApproved</span></div></li>
         <li><svg class="i" aria-hidden="true"><use href="#i-gauge"/></svg><div><h3><span id="s-limit">5</span> USDC a day at most</h3><p>So Pepe cannot spend more in a day than the owner allows. One budget covers all providers and merchants together, and the owner can also cap one provider.</p><span class="why">#4105 BudgetExceeded</span><span class="why">#4112 ProviderBudgetExceeded</span></div></li>
         <li><svg class="i" aria-hidden="true"><use href="#i-route"/></svg><div><h3>Money into channels, or to approved merchants</h3><p>So a stolen key cannot send Pepe's money to a stranger. Money leaves only into a channel Pepe opens, or as a direct payment to a merchant the owner approved, up to a set amount per payment.</p><span class="why">#4116 MerchantNotApproved</span><span class="why">#4117 PaymentTooLarge</span></div></li>
-        <li><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><div><h3>Refunds within 10 minutes</h3><p>So a provider or a thief cannot lock Pepe's money in a channel for long. The wait before a refund is 10 minutes at most.</p><span class="why">#4108 WaitTooLong</span></div></li>
+        <li><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><div><h3>A refund wait of 10 minutes at most</h3><p>So a provider that vanishes cannot keep Pepe's money for long. One known gap: a thief with Pepe's key can restart the wait again and again. No money is lost, and the owner ends it with one command, <code>pnpm rescue</code>.</p><span class="why">#4108 WaitTooLong</span></div></li>
         <li><svg class="i" aria-hidden="true"><use href="#i-x"/></svg><div><h3>The owner can freeze Pepe</h3><p>So the owner can stop Pepe at once if something looks wrong. A frozen Pepe opens no channel, adds no money to one and pays no merchant, but can still take its money back.</p><span class="why">#4114 Frozen</span></div></li>
         <li><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><div><h3>Only the payment key the owner pinned</h3><p>The owner chooses the key that signs Pepe's vouchers, so a thief with Pepe's key cannot pay a provider for answers sent to the thief.</p><span class="why">#4115 CommitmentKeyNotApproved</span></div></li>
       </ul>
@@ -752,7 +752,8 @@
 
     <section data-static aria-labelledby="t-cases">
       <h2 id="t-cases">What if something goes wrong?</h2>
-      <p class="sub">We ran each case on testnet. Open one to see its transactions.</p>
+      <p class="sub">We ran each case on testnet from 14 to 19 Dec 2026 (UTC), on versions 1 to 5 of channel-guard, so the contract IDs are not the v6 ones below: <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/HISTORY.md#versions" target="_blank" rel="noopener">IDs of each version</a>. On 25 Dec we repeated several on fresh v6 deployments: <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/evidence/testing/live.md" target="_blank" rel="noopener">v6 runs</a>. Open a case to see its transactions.</p>
+<noscript><p class="note">The transaction lists need JavaScript. They are all in <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">web/proof.json</a>.</p></noscript>
       <div class="cases">
         <details><summary><h3>The provider disappears</h3><span>Pepe gets its money back</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case">
           <p>Pepe closes the channel alone. The provider has <span id="s-rc-wait">12</span> ledgers to cash its last payment, then the rest goes back. Pepe recovered <b id="s-rc-back">0.5</b> USDC.</p><ul class="list" id="s-rc-txs"></ul></div></details>
@@ -792,10 +793,10 @@
       <h3 style="margin-top:56px">What it costs in network fees</h3>
       <details class="fold" id="costs" data-fold open><summary><span><span class="fold-t">Fees in detail, and how it compares</span><span class="fold-d">Under half a cent to open and close a channel, and $0 for each voucher.</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary>
       <div class="costs">
-        <div><b>~$0.0044</b><span>to open and close a channel (375,469 stroops: the recorded v6 open and close of 24 Dec 2026, testnet). About $0.07 when the open also renews the account's records (6,201,742 stroops: a recorded v6 open plus a simulated close).</span></div>
+        <div><b>~$0.0044</b><span>to open and close a channel (375,469 stroops: the recorded v6 open and close of 24 Dec 2026, testnet). About $0.07 with the dearest v6 open we recorded, on 22 Dec (6,201,742 stroops: that open plus a simulated close).</span></div>
         <div><b>$0</b><span>for each voucher in between: signed off-chain, no transaction.</span></div>
         <div><b>~$0.00014</b><span>for one x402 payment, which is one transaction per request (11,888 stroops, recorded).</span></div>
-        <div><b>32</b><span>paid requests and the channel costs less in fees than x402. About 520 when the open renews the records. At the demo price a 0.5 USDC channel holds only 10 answers of 500 tokens, so x402 is cheaper there.</span></div>
+        <div><b>32</b><span>paid requests and the channel costs less in fees than x402. About 520 with that dearest open. At the demo price a 0.5 USDC channel holds only 10 answers of 500 tokens, so x402 is cheaper there.</span></div>
         <div style="grid-column:1/-1"><b>3.37%</b><span>is what the network fees added to the price of the answers in a testnet run at $2 per million tokens (25 Dec 2026): 60,017 tokens, 161 answers, 2 transactions. A first run that day, on a new account, came to 10.92%. One x402 payment per answer would add 18.70% (calculated). <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/evidence/market-run/README.md" target="_blank" rel="noopener">Both runs</a>.</span></div>
       </div>
       <p class="note">Testnet fees from <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/COSTS.md" target="_blank" rel="noopener">docs/COSTS.md</a> (<code>pnpm costs</code>, run of 23 Dec 2026 UTC), priced with <span style="white-space:nowrap">XLM at $0.1173 on 2026-12-24</span> (CoinGecko). Testnet XLM has no price and mainnet fees differ, so read these as scale, not a quote. The USDC paid for the answers is extra and the same either way.</p>
@@ -809,7 +810,7 @@
           <tr><th scope="row">MPP channels alone</th><td data-label="Pays">off-chain vouchers, open and close on-chain</td><td data-label="Limit">Stellar's channel guide describes no limit on the agent's key</td><td data-label="Checked by">no limit to check</td></tr>
           <tr><th scope="row">OpenZeppelin <code>spending_limit</code></th><td data-label="Pays">not a payment method</td><td data-label="Limit">how much leaves, not where it goes</td><td data-label="Checked by">Stellar, on-chain</td></tr>
           <tr><th scope="row"><a href="https://github.com/CodingRangga22/tollstream/blob/7e9953fb08b45d217f3d071d8a1aab4d1341e7ad/contracts/provider-policy/src/lib.rs" target="_blank" rel="noopener">Tollstream</a> <span class="cmp-src">(code read 2026-12-25)</span></th><td data-label="Pays">off-chain vouchers, open and close on-chain</td><td data-label="Limit">approved providers, a cap per channel, a rolling window for the total and rules that expire, also for channels that do not exist yet</td><td data-label="Checked by">Stellar, on-chain, in the owner's account</td></tr>
-          <tr><th scope="row">Hosted agent wallets, e.g. <a href="https://docs.cdp.coinbase.com/ai-agents/coinbase-for-agents/wallet-mcp" target="_blank" rel="noopener">Coinbase CDP Wallet MCP</a> <span class="cmp-src">(docs checked 2026-12-24)</span></th><td data-label="Pays">payments the host signs for the agent, including x402 and prepaid channels</td><td data-label="Limit">a rolling 24-hour USD budget that counts prepaid-channel deposits</td><td data-label="Checked by">the host's servers, before they sign</td></tr>
+          <tr><th scope="row">Hosted agent wallets, e.g. <a href="https://docs.cdp.coinbase.com/ai-agents/coinbase-for-agents/wallet-mcp" target="_blank" rel="noopener">Coinbase CDP Wallet MCP</a> <span class="cmp-src">(docs checked 2026-12-25)</span></th><td data-label="Pays">payments the host signs for the agent, including x402 and prepaid channels</td><td data-label="Limit">a rolling 24-hour USD budget that counts prepaid-channel deposits</td><td data-label="Checked by">the host's servers, before they sign</td></tr>
           <tr class="us"><th scope="row">channel-guard (this project)</th><td data-label="Pays">channels and direct payments, from one account</td><td data-label="Limit">approved providers and merchants, a cap per payment, one daily budget, a limit per provider and a freeze, also for channels that do not exist yet</td><td data-label="Checked by">Stellar, on-chain, in your own account</td></tr>
         </tbody>
       </table>
@@ -836,7 +837,7 @@
           <h2 id="t-gw">Use it in your app</h2>
           <p class="sub">Already using the OpenAI SDK? Point it at Pepe. Your app gets its answer and Pepe pays for it, within the limits you set.</p>
           <details class="fold" data-fold open data-static><summary><span><span class="fold-t">Tested on testnet</span><span class="fold-d">The official SDK, refusals as HTTP 402, and x402 payments</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary>
-          <p class="small" style="margin-top:16px" data-static>Tested on testnet with the official SDK: <span id="s-gw-tok">31</span> tokens for <span id="s-gw-paid">0.0031</span> USDC. When the leash refuses a new channel or a top-up, the app gets a normal HTTP 402 error.</p>
+          <p class="small" style="margin-top:16px" data-static>Tested on testnet with the official SDK (17 Dec 2026 UTC, on v4): <span id="s-gw-tok">31</span> tokens for <span id="s-gw-paid">0.0031</span> USDC. When the leash refuses a new channel or a top-up, the app gets a normal HTTP 402 error.</p>
           <p class="small" data-static>Pepe can also pay over x402: the owner approves a merchant and a largest payment, and the public x402.org facilitator settles a payment from Pepe's leashed account. Any other recipient is refused (#4116), and so is a larger amount (#4117).</p>
           </details>
         </div>
@@ -871,8 +872,8 @@ cd leash-orbit-mou
         <h3 style="margin-top:40px">Earlier versions and recorded runs</h3>
       </div>
       <div class="cases" style="margin-top:20px">
-        <details><summary><h3>Contracts</h3><span><span data-live>Deployed on Stellar testnet</span><span data-static>v6 and every earlier version</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="contracts" style="margin-top:0"><li><span class="sk"></span></li></ul></div></details>
-        <details id="tx-d"><summary><h3>Transactions</h3><span><span data-live>Made in this session</span><span data-static>From the recorded runs</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="txs" style="margin-top:0"><li><span>None yet. Your first question opens a channel.</span></li></ul><ul class="list" id="s-gw-txs" style="margin-top:0" data-static></ul><ul class="list" id="s-mp-txs" style="margin-top:0" data-static></ul></div></details>
+        <details><summary><h3>Contracts</h3><span><span data-live>Deployed on Stellar testnet</span><span data-static>v6 and every earlier version</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="contracts" style="margin-top:0"><li data-live><span class="sk"></span></li><li data-static><span>Every version's contracts are in <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/HISTORY.md#versions" target="_blank" rel="noopener">docs/HISTORY.md</a>.</span></li></ul></div></details>
+        <details id="tx-d"><summary><h3>Transactions</h3><span><span data-live>Made in this session</span><span data-static>From the recorded runs</span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary><div class="case"><ul class="list" id="txs" style="margin-top:0"><li data-live><span class="sk"></span></li><li data-static><span>The transactions of the recorded runs on this page are in <a href="https://github.com/ALFA117/leash-orbit-mou/blob/main/web/proof.json" target="_blank" rel="noopener">web/proof.json</a>.</span></li></ul><ul class="list" id="s-gw-txs" style="margin-top:0" data-static></ul><ul class="list" id="s-mp-txs" style="margin-top:0" data-static></ul></div></details>
       </div>
     </section>
     <script>
