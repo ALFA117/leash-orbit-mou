@@ -32,7 +32,7 @@ The period opened on 14 December 2026, 10:00 (UTC-6). Git records when code was 
 | Three new attacks (6 on v5, 7 and 8 on v6; 8 to 11 in all), a control payment, the public try box and its real capped send (live on the hosted site since 2026-12-24 21:20 UTC, first send [`7d4a535e…`](https://stellar.expert/explorer/testnet/tx/7d4a535e07a1e645d50fe7f3cb4209ac40176d72ef7c4700953f4b16a1c70764)) | 18 to 24 Dec | `src/demo/attacks.ts`, `src/live` |
 | The no-Rust deploy (`--wasm-hash`), the fresh-deploy workflow and the prompt-injection test | 19 to 24 Dec | `scripts/deploy-testnet.sh`, `.github/workflows`, `src/demo/injection.ts` |
 
-In numbers: channel-guard went from v1 to v6 and from 16 to 112 contract tests; pepe-account gained 9 tests of its own; the TypeScript tests went from 11 to 601; the attacks went from 8 to 11. [CHANGELOG.md](../CHANGELOG.md) has the details and the commits.
+In numbers: channel-guard went from v1 to v6 and from 16 to 112 contract tests; pepe-account gained 9 tests of its own; the TypeScript tests went from 11 to 609; the attacks went from 8 to 11. [CHANGELOG.md](../CHANGELOG.md) has the details by date.
 
 ## Versions
 
@@ -74,7 +74,7 @@ Version 5 (2026-12-18): the freeze is its own flag, and the owner pins the key t
 
 We tested v4 from a clean clone on 2026-12-14. One command deployed a new account ([`CCXG67RO…`](https://stellar.expert/explorer/testnet/contract/CCXG67RO35WXYRK2VL42SKP52QTYBBU4BNBTRNZTYZEPNPVNCUHBMIUS)), had the owner approve the second provider ([`db7ad405…`](https://stellar.expert/explorer/testnet/tx/db7ad405ed4cbf301b9d00245c6bdc719078d3b0458e163a3074c556ab5ec309)), paid Provider B 40 tokens with 26 vouchers, and blocked attack 01 with `#4104`.
 
-## All the transactions recorded during the submission period (2026-12-14)
+## Transactions recorded on 14 December 2026 (Mexico City time), in the period
 
 | Step | Transaction |
 |---|---|
@@ -99,4 +99,4 @@ We tested v4 from a clean clone on 2026-12-14. One command deployed a new accoun
 | Still frozen, Pepe closes its open channel: 0.008 USDC to Provider A, 0.492 back to Pepe | [`90e579b3…`](https://stellar.expert/explorer/testnet/tx/90e579b3e1c69f0ac11e7ff0269cde38a777c8cb4fb9b03df21e42700ede69e8), [`4b404fb7…`](https://stellar.expert/explorer/testnet/tx/4b404fb7c878a50bcef799e5ae31b60518fa597cd5651459c30c0e7409033b5d) |
 | The owner unfreezes Pepe, and it opens a channel again | [`26b04f0c…`](https://stellar.expert/explorer/testnet/tx/26b04f0c1166880cd33dfbf0a8ecf49316c1baf8b1c8f19ab51da3edd4336d74), [`ad71c2fb…`](https://stellar.expert/explorer/testnet/tx/ad71c2fba128f130a2393203dfef8a4e29efa40c20d6d0bb42f7226b462d4c00) |
 
-Other runs: first channel opened through the guard [`82f3c149…`](https://stellar.expert/explorer/testnet/tx/82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072); from the demo page, open [`17bb2e85…`](https://stellar.expert/explorer/testnet/tx/17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e), 162 tokens with 97 vouchers, then close [`fb74258b…`](https://stellar.expert/explorer/testnet/tx/fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e).
+**Before the period, on v1** (13 December, 22:45 to 22:53 Mexico City time; 14 December, 04:45 to 04:53 UTC): first channel opened through the guard [`82f3c149…`](https://stellar.expert/explorer/testnet/tx/82f3c14931fa7d584bd2c585ae3015deb0f40a79430956132d5f9a2b59568072); from the demo page, open [`17bb2e85…`](https://stellar.expert/explorer/testnet/tx/17bb2e85f08bd1b3b93749efa3c0fa93df9416dbd4ef93f5059dbb434b07e80e), 162 tokens with 97 vouchers, then close [`fb74258b…`](https://stellar.expert/explorer/testnet/tx/fb74258b67e952281fd71021c05395d694f7facbaa557c6391b1f7ffdc99422e).

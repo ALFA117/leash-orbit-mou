@@ -1,6 +1,8 @@
 > **Original plan, written in Spanish on 13 December 2026 before the submission period, kept as a record.** The [README](../README.md) is the current description in English; some details below changed during the build.
 >
 > **About 13 December.** The day plan below says no project code would be written that day. In fact, project code was written on 13 December and committed that night in 13 commits, between 22:39 (`e122043`) and 23:43 (`3de1e6c`, UTC-6). Git records only when a commit was made, not how long the code took. Those commits hold channel-guard v1, the vendored channel and smart account, the TypeScript client, the attack suite and the first landing. They are pre-period work, listed in [CHANGELOG.md](../CHANGELOG.md#before-the-submission-period). The work done in the period is [everything after `3de1e6c`](https://github.com/ALFA117/leash-orbit-mou/compare/3de1e6c...main).
+>
+> **About "No existe" and "Primera política".** That is what we believed on 13 December. We no longer claim to be the first or the only one: Tollstream's policy also guards channels that do not exist yet, and Leash and Trickle solve it another way. See [What already exists, and what is new](../README.md#what-already-exists-and-what-is-new).
 
 # Leash Orbit Mou — plan del proyecto
 
@@ -8,7 +10,7 @@
 > Un agente de IA paga cada token que consume, en tiempo real, y el contrato —no el agente— decide hasta dónde puede gastar.
 
 Hackathon: **Stellar Hacks: Full Orbit** (DoraHacks) · ALFA trabaja solo
-Entregas: **14-dic-2026 10:00 → 29-dic-2026 14:00** (hora de México, UTC-6)
+Entregas: **14-dic-2026 10:00 → 29-dic-2026 14:00**, ampliada al **1-ene-2027 11:00** (hora de México, UTC-6)
 Premios: $10k en XLM, top 10 · Página: https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail
 
 ---
@@ -79,7 +81,7 @@ Y pagarle a otro agente por cada token es imposible on-chain: 1,000 tokens serí
 - [ ] README: qué hace, para quién, cómo correrlo, qué es simulado
 - [ ] `AGENTS.md` / "How to run" con un solo comando (`pnpm demo` o `make demo`)
 - [ ] IDs de contratos y hashes de transacciones en testnet
-- [ ] Envío en DoraHacks antes del 29-dic a las 12:00
+- [ ] Envío en DoraHacks antes del 1-ene-2027 a las 11:00
 
 **Del proyecto**
 - [ ] Contrato `channel-guard` (Rust/Soroban) + pruebas, incluidas de propiedades/fuzzing
@@ -147,7 +149,7 @@ Y pagarle a otro agente por cada token es imposible on-chain: 1,000 tokens serí
 
 ## 11. Hallazgos de la noche del 13-dic (pruebas fuera del repo, no cuentan como código del proyecto)
 
-**Regla:** solo se puntúa lo hecho del 14-dic 10:00 al 29-dic 14:00, y se juzga el repo tal como esté en la fecha límite. Todo esto fue en una carpeta temporal; el repo se crea el 14-dic con la cuenta **alfa117**.
+**Regla:** solo se puntúa lo hecho del 14-dic 10:00 al cierre (1-ene-2027 11:00 tras la prórroga), y se juzga el repo tal como esté en la fecha límite. Todo esto fue en una carpeta temporal; el repo se crea el 14-dic con la cuenta **alfa117**.
 
 1. **La política sí puede leer el canal.** Al desplegar un contrato con constructor, la smart account recibe `CreateContractWithCtorHostFn` con `constructor_args` → `channel-guard` puede leer `to` y `amount`. ✅ Riesgo 1 resuelto.
 2. **OpenZeppelin ya tiene `recipient_guard`** (lista de destinatarios para agentes) y `spending_limit`. **Pero no sirven para canales:** el depósito al canal es un `transfer` hacia una dirección de contrato **nueva en cada sesión**, que nunca puede estar en la lista. Ese es el hueco exacto que llena `channel-guard`:

@@ -17,11 +17,11 @@ Two different things use AI here, and they are not the same:
 | Area | What the AI produced | What ALFA (the author, from Mongli DAO) did |
 |---|---|---|
 | Soroban contracts (`contracts/channel-guard`, the account constructor) | Most of the Rust code and its tests | Defined the rules, chose to reuse the OpenZeppelin smart account and the one-way channel, reviewed each rule against the attacks |
-| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 601 TypeScript tests | Set the scope, had every flow run on testnet from his own machine and accounts, decided what ships |
+| TypeScript client, provider, Pepe, gateway, demo (`src/`) | Most of the code and the 609 TypeScript tests | Set the scope, had every flow run on testnet from his own machine and accounts, decided what ships |
 | Security review | Adversarial reviews of the policy and the client; the holes in [the README](../README.md#the-hole-we-found-in-our-own-policy) were found during the build | Decided each fix and had the attacks run again on testnet after each change (8 at first, 11 now) |
-| Docs (README, SUBMISSION, CHANGELOG, this file) | First drafts | Decides what is published; every number comes from a run on testnet |
+| Docs (README, SUBMISSION, CHANGELOG, this file) | First drafts | Decides what is published. Payment and fee figures are recorded on testnet, simulated against it, or calculated from those; prices and incident figures come from outside sources |
 | Design (landing, demo page, logo, icons) | Three directions drawn side by side, then the chosen one built | Picked the direction (black and yellow, planet and orbit) and rejected earlier versions that were hard to read |
-| Demo video | A Playwright script that drives the live demo on testnet and adds captions | Approved each take. Takes where the small model said something false on screen were thrown away and recorded again |
+| Demo videos | Uncut video (v5): a Playwright script that drives the live demo on testnet and adds captions. 2-minute video (v6): Playwright screen recordings and one replay of a saved log, edited in Remotion with animated 3D scenes, stock music and sound effects. The animated scenes are illustrations, not recordings | Approved each take. Takes where the small model said something false on screen were thrown away and recorded again |
 | Narration of the 2-minute video (v6) | The script and the edit. The voice is the author's own, cloned on this Mac with the open model Qwen3-TTS from his recording (no cloud service). Each line was checked with Whisper against the script | Gave his voice and asked for Spanish with English subtitles |
 | Narration of the uncut video (v5) | The script, and the voice: synthetic, generated on this Mac with Qwen3-TTS (no cloud service, no real person's voice). Each line was checked with Whisper against the script | Asked for the voiceover; the narration only describes what is on screen |
 

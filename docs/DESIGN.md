@@ -76,7 +76,7 @@ channel-guard does not replace these. We ran it with each of them on testnet:
 
 Two more projects of this hackathon reach the same goal without a policy: their own contract predicts the address, opens the channel and funds it in one call. They are the smart wallet of [Leash](https://github.com/jerrybarry/leash/blob/29d951919e9e246ccd50d8a0b54e50d9c222ece8/contracts/leash-policy/src/lib.rs) (`open_session`, 21 December) and the vault of [Trickle](https://github.com/ElTanque81/trickle/blob/47bd10acb105cd054e4d2f91242c5aa67096ae29/contracts/trickle-vault/src/lib.rs) (`open_channel`, 14 December, about 11 hours after our first push). channel-guard is a policy, so it can be added to an OpenZeppelin smart account that already exists.
 
-That core idea is channel-guard v1, from 13 December (Mexico City time); what we built on it during the period is listed in the README's [Built during the submission period](../README.md#built-during-the-submission-period).
+That core idea is channel-guard v1, from 13 December (Mexico City time); what we built on it during the period is listed in the README's [Before and during the submission period](../README.md#before-and-during-the-submission-period).
 
 ## Why soroban-sdk 28
 
