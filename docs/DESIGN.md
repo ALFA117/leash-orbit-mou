@@ -99,7 +99,7 @@ Redesigned on 2026-12-16 and 2026-12-17; on 2026-12-25 it gained the orbit backg
 |---|---|---|
 | ![before](design/v3-desktop-dark.png) | ![after, light](design/v8-desktop-light.png) | ![after, dark](design/v8-desktop-dark.png) |
 
-The step in between (25 to 28 December): [light](design/v7-desktop-light.png), [dark](design/v7-desktop-dark.png). On a phone now: [dark](design/v8-phone-dark.png). The videos were recorded with that earlier look.
+The step in between (25 to 28 December): [light](design/v7-desktop-light.png), [dark](design/v7-desktop-dark.png). On a phone now: [dark](design/v8-phone-dark.png). The 2-minute video was recorded again on 29 December and shows the current design.
 
 **Logo.** `web/logo.svg`. A planet with a ring and a small moon on a yellow square. The planet is the owner, the ring is the leash and the orbit, and the moon is Pepe going around inside it. It keeps its own colors on light and on dark, and reads at 16 px.
 

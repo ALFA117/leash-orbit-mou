@@ -8,6 +8,7 @@ Dates are Mexico City time (UTC-6). The Stellar Hacks: Full Orbit submission per
 
 - **A new hero and background.** The wire ground is the Stellar ledger: each payment leaves a dot on the leash, and only a transaction touches the ground. In the live demo it follows the real payments. The landing also has a header that stays and section layouts of their own.
 - **A review of all the code by AI agents.** Two provider bugs that could block a channel or cash an old voucher, a mistyped `--dry-run` that sent for real, and seven smaller ones, with 8 new tests (617 in all): [docs/FIXES.md](docs/FIXES.md#from-the-code-review-of-29-december). No contract source changed.
+- **The 2-minute video, recorded again with the current design.** Same script, voice and subtitles; the screens of the landing and the live demo are new, in higher resolution, and their transactions ran on testnet that day. No contract changed.
 
 ### 2026-12-28
 
