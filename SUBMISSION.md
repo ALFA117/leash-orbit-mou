@@ -4,7 +4,7 @@ Copy each block into the matching field on DoraHacks. Everything here runs on St
 
 **channel-guard** is the product, **Pepe** is the demo agent, **Leash Orbit Mou** is the project.
 
-**What it is meant to be.** channel-guard is an open, MIT-licensed public-good primitive, meant to be proposed upstream as an OpenZeppelin stellar-accounts policy. A business could sit on top, such as a hosted gateway or managed keepers with a fee per channel; that is an idea, not a product.
+**What it is meant to be.** channel-guard is an open, MIT-licensed public-good primitive. We proposed its two main ideas to OpenZeppelin as a feature request on 2026-12-29, with no reply yet: [OpenZeppelin/stellar-contracts #1083](https://github.com/OpenZeppelin/stellar-contracts/issues/1083). A business could sit on top, such as a hosted gateway or managed keepers with a fee per channel; that is an idea, not a product.
 
 ## Judge review in 60 seconds
 
@@ -108,7 +108,7 @@ All on Stellar testnet. `pnpm verify-live` checks every transaction and contract
 
 ## Path to mainnet and adoption
 
-- Not on mainnet, and not before an audit. [docs/MAINNET.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/MAINNET.md) lists the steps: audit, a fix for the known v6 gaps, Circle's mainnet USDC, a factory behind a multisig, a keeper, a verified Registry name, a proposal to OpenZeppelin and pilots. No dates, no partners yet.
+- Not on mainnet, and not before an audit. [docs/MAINNET.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/MAINNET.md) lists the steps: audit, a fix for the known v6 gaps, Circle's mainnet USDC, a factory behind a multisig, a keeper, a verified Registry name, a proposal to OpenZeppelin ([opened](https://github.com/OpenZeppelin/stellar-contracts/issues/1083), no reply yet) and pilots. No dates, no partners yet.
 - Providers: [docs/SELL-PER-TOKEN.md](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/SELL-PER-TOKEN.md) runs our provider in front of any OpenAI-style model server and gets it paid per output token.
 - Wallets: channel-guard attaches to any OpenZeppelin smart account; full hidden-call protection needs the account to call `assert_settled` ([guide, section 2](https://github.com/ALFA117/leash-orbit-mou/blob/main/docs/USE-CHANNEL-GUARD.md#2-attach-it-to-the-agents-rule)).
 
