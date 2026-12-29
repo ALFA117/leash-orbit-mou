@@ -148,6 +148,11 @@ export class Pepe {
     return this.quoted.get(provider) ?? this.maxPricePerToken;
   }
 
+  /** True once this provider has said a price Pepe accepted (since this process started). */
+  knowsPrice(provider = this.a.dep.provider): boolean {
+    return this.quoted.has(provider);
+  }
+
   /**
    * What this prompt should cost at the input price the provider last asked, or at Pepe's cap
    * before the first answer. Added to a top-up, so a charged prompt does not leave too little

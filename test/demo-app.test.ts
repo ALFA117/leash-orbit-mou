@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
+import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: "GPR
 const channel = { channel: "CCHAN", provider: "GPROV", commitmentPublicHex: "", signed: "0", status: "open", createdAt: 0 };
 
 /** Every fake Pepe: no channel yet, 10 base units a token, 2 a character of the prompt. */
-const prices: Partial<Pepe> = { current: () => undefined, expectedPrice: () => 10n, expectedInputCost: (p) => BigInt(String(p).length) * 2n };
+const prices: Partial<Pepe> = { checkAnnounced: () => {}, current: () => undefined, expectedPrice: () => 10n, expectedInputCost: (p) => BigInt(String(p).length) * 2n };
 
 async function demo(pepe: Partial<Pepe>, attacks: AttackDef[], run: (base: string, d: ReturnType<typeof createDemo>) => Promise<void>, controls: ControlDef[] = []) {
   const d = createDemo({ a, pepe: { ...prices, ...pepe } as Pepe, providers, port: 0, host: "0.0.0.0", attacks, controls });
@@ -421,5 +422,72 @@ test("an owner action the network lost is an error, never shown as blocked; a co
   } finally {
     d.http.closeAllConnections();
     d.http.close();
+  }
+});
+
+test("stop-paying: a provider that goes silent ends the attack as 'not run', so the demo is free again", { timeout: 5000 }, async () => {
+  const atk = ATTACKS.find((x) => x.id === "stop-paying")!;
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await new Promise((r) => wss.once("listening", r));
+  wss.on("connection", (ws) => {
+    ws.send(JSON.stringify({ type: "ready", pricePerToken: "1000", creditTokens: 32, model: "m", paid: "0", unpaid: "0" }));
+    ws.send(JSON.stringify({ type: "tokens", text: "abc", tokens: 20, owed: "20000" }));
+  });
+  process.env.LEASH_IDLE_MS = "100";
+  try {
+    const r = await atk.run(a, { channel: "CCHAN", providerUrl: `ws://127.0.0.1:${(wss.address() as AddressInfo).port}` });
+    assert.equal(r.notRun, true);
+    assert.equal(r.blocked, false);
+    assert.match(r.detail, /the provider went silent for 0\.1 s/);
+    assert.equal(r.unpaid, "20000", "the tokens that came are acknowledged");
+  } finally {
+    delete process.env.LEASH_IDLE_MS;
+    for (const c of wss.clients) c.terminate();
+    wss.close();
+  }
+});
+
+test("a price above Pepe's caps stops a question and an attack before any deposit", { timeout: 5000 }, async () => {
+  let deposits = 0;
+  let runs = 0;
+  const atk: AttackDef = { id: "x", title: "X", who: "agent", run: async () => {
+    runs++;
+    return result(atk);
+  } };
+  const pepe: Partial<Pepe> = {
+    checkAnnounced: () => {
+      throw new Error("the provider asks 5000 per token, more than the 1000 Pepe accepts; no channel was opened or topped up");
+    },
+    ensureChannel: async () => {
+      deposits++;
+      return channel as never;
+    },
+  };
+  await demo(pepe, [atk], async (base) => {
+    assert.match(await (await fetch(`${base}/api/ask?prompt=hi`, { method: "POST" })).text(), /asks 5000 per token/);
+    assert.match(await (await fetch(`${base}/api/attack/x`, { method: "POST" })).text(), /asks 5000 per token/);
+  });
+  assert.equal(deposits, 0);
+  assert.equal(runs, 0);
+});
+
+test("the demo reaches its own provider at the address it listens on", { timeout: 5000 }, async () => {
+  for (const [host, want] of [["", "ws://localhost:4321"], ["0.0.0.0", "ws://localhost:4321"], ["::", "ws://localhost:4321"], ["127.0.0.1", "ws://127.0.0.1:4321"], ["::1", "ws://[::1]:4321"]] as const) {
+    let seen: string | undefined;
+    const atk: AttackDef = { id: "x", title: "X", who: "agent", run: async (_a, ctx) => {
+      seen = ctx.providerUrl;
+      return result(atk);
+    } };
+    const d = createDemo({ a, pepe: { ...prices, ensureChannel: async () => channel as never } as unknown as Pepe, providers, port: 4321, host, attacks: [atk], controls: [] });
+    await new Promise<void>((r) => d.http.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = d.http.address() as AddressInfo;
+      // The demo only answers requests addressed to its own port, so the header names it.
+      await new Promise<void>((done, fail) => request({ host: "127.0.0.1", port, path: "/api/attack/x", method: "POST", headers: { host: "localhost:4321" } }, (res) => res.resume().on("end", done)).on("error", fail).end());
+      assert.equal(seen, want, host);
+    } finally {
+      d.http.closeAllConnections();
+      d.http.close();
+    }
   }
 });

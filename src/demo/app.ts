@@ -88,6 +88,8 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
   // Port 0 means "any free port" (tests): check against the port the server actually got.
   const livePort = () => port || ((http.address() as AddressInfo | null)?.port ?? 0);
   const sameSite = (req: { headers: Record<string, string | string[] | undefined> }) => isSameSite(req.headers, livePort(), host);
+  /** Where Pepe reaches this server. Bound to one address, it does not answer on localhost. */
+  const self = () => `ws://${["", "0.0.0.0", "::"].includes(host) ? "localhost" : host.includes(":") ? `[${host}]` : host}:${livePort()}`;
   const stats = { vouchersSigned: 0, vouchersVerified: 0, tokensPaid: 0, signMsTotal: 0 };
   const txs: { label: string; hash: string; at: string }[] = [];
   const recordTx = (label: string, hash: string) => void txs.unshift({ label, hash, at: new Date().toISOString() });
@@ -104,6 +106,8 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
    * an open, or a top-up, which `ensureChannel` reports only in its log (test/demo-app.test.ts runs the real Pepe).
    */
   async function readyChannel(prov: DemoProvider, prompt: string, maxTokens: number, log: (s: string) => void = () => {}) {
+    // As in `pnpm agent`: a price above Pepe's caps must not lock a deposit.
+    pepe.checkAnnounced({ price: prov.p.pricePerToken, inputPrice: prov.p.inputPricePerToken }, prov.p.address);
     const before = pepe.current(prov.p.address)?.openTx;
     const watch = (s: string) => {
       const topUp = s.match(/^topped the channel up .* tx (\S+)$/)?.[1];
@@ -261,7 +265,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         try {
           const prompt = (url.searchParams.get("prompt") || "What is a payment channel?").slice(0, 500);
           const c = await readyChannel(prov, prompt, maxTokens, (s) => emit("info", s));
-          const r = await pepe.ask(`ws://localhost:${port}${prov.path}`, c, prompt, maxTokens, {
+          const r = await pepe.ask(`${self()}${prov.path}`, c, prompt, maxTokens, {
             signal: gone.signal,
             onText: (t) => emit("text", t),
             onVoucher: (amount, tokens, ms) => {
@@ -288,7 +292,7 @@ export function createDemo({ a, pepe, providers, port, host, attacks = ATTACKS, 
         busy = true;
         try {
           const c = await readyChannel(provider, ATTACK_PROMPT, ATTACK_MAX_TOKENS);
-          const r = await atk.run({ ...a, dep: await withLiveRules(a) }, { channel: c.channel, providerUrl: `ws://localhost:${port}` });
+          const r = await atk.run({ ...a, dep: await withLiveRules(a) }, { channel: c.channel, providerUrl: self() });
           // The attack leaves tokens unpaid on Pepe's real channel: its next question settles them.
           if (r.unpaid) pepe.acknowledge(c.provider, BigInt(r.unpaid));
           json(res, 200, r);

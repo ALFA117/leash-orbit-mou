@@ -137,18 +137,19 @@ horizon_status() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$HORIZO
 # appears <G...>: Horizon can trail friendbot and a new trustline by a ledger or two, so ask a few times.
 appears() { local i; for i in 1 2 3 4 5; do [ "$(horizon_status "$1")" = 200 ] && return 0; sleep 2; done; return 1; }
 # identity <name>: generates the identity if this machine has none by that name, funds its testnet account with
-# friendbot if the account does not exist yet (friendbot is sometimes slow or down: up to 3 retries with a short
-# backoff, then it stops and names the command to run by hand), and prints its address.
+# friendbot if the account does not exist yet (friendbot and Horizon are sometimes down for a minute: 5 retries over
+# about 2 minutes, then it stops and names the command to run by hand), and prints its address.
 identity() {
-  local id=$1 addr try funded=no
+  local id=$1 addr try=0 wait funded=no
   stellar keys address "$id" >/dev/null 2>&1 || quiet stellar keys generate "$id" >/dev/null || return 1
   addr=$(stellar keys address "$id") || return 1
   [ "$(horizon_status "$addr")" = 200 ] && funded=yes
-  for try in 1 2 3 4; do
+  for wait in 0 5 10 20 35 50; do
     [ "$funded" = yes ] && break
-    if [ "$try" != 1 ]; then
-      echo "  friendbot has not funded $id yet: retry $((try - 1)) of 3 in $(((try - 1) * 5)) s" >&2
-      sleep $(((try - 1) * 5))
+    if [ "$wait" != 0 ]; then
+      try=$((try + 1))
+      echo "  friendbot has not funded $id yet: retry $try of 5 in $wait s" >&2
+      sleep "$wait"
     fi
     if quiet stellar keys fund "$id" --network $NET; then
       appears "$addr" && funded=yes && echo "  $id funded by friendbot" >&2
@@ -157,7 +158,7 @@ identity() {
     fi
   done
   if [ "$funded" != yes ]; then
-    echo "Could not fund the identity $id ($addr) on testnet: friendbot failed 4 times (Horizon answers $(horizon_status "$addr") for the account)." >&2
+    echo "Could not fund the identity $id ($addr) on testnet: friendbot failed 6 times (Horizon answers $(horizon_status "$addr") for the account). A 5xx means the public testnet service is down, not this script: https://status.stellar.org" >&2
     echo "Wait a minute, run  stellar keys fund $id --network testnet  and then run this script again." >&2
     return 1
   fi

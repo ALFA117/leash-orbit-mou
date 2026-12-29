@@ -300,12 +300,25 @@ export const ATTACKS: AttackDef[] = [
   }),
   attack({ id: "stop-paying", title: "Pepe keeps reading tokens but stops sending vouchers", who: "agent" }, async (def, a, ctx) => {
     if (!ctx.channel || !ctx.providerUrl) return notRun(def, "needs a channel and a running provider");
-    return new Promise<AttackResult>((resolve) => {
+    return new Promise<AttackResult>((done) => {
       const ws = new WebSocket(ctx.providerUrl!);
+      // As Pepe does: a silent provider (a stuck model) must not hold the demo's channel for ever.
+      const idleMs = Number(process.env.LEASH_IDLE_MS) || 30_000;
+      const idle = setTimeout(() => {
+        stopped(`the provider went silent for ${idleMs / 1000} s`);
+        ws.terminate();
+      }, idleMs);
+      const resolve = (r: AttackResult) => {
+        clearTimeout(idle);
+        done(r);
+      };
       let tokens = 0;
       let price = 0n;
+      // Not a cut-off, but the tokens that came are owed all the same.
+      const stopped = (why: string) => resolve({ ...notRun(def, why), unpaid: (BigInt(tokens) * price).toString() });
       ws.on("open", () => send(ws, { type: "open", channel: ctx.channel!, prompt: ATTACK_PROMPT, maxTokens: ATTACK_MAX_TOKENS }));
       ws.on("message", (raw) => {
+        idle.refresh();
         const m = parseProviderMsg(String(raw));
         if (!m) return;
         // It is Pepe, so it can prove it holds the voucher key. It only stops paying.
@@ -328,7 +341,7 @@ export const ATTACKS: AttackDef[] = [
       });
       ws.on("error", (e) => resolve(notRun(def, e.message)));
       // Settles nothing if an answer above came first.
-      ws.on("close", () => resolve(notRun(def, "the provider hung up without saying why")));
+      ws.on("close", () => stopped("the provider hung up without saying why"));
     });
   }),
 ];

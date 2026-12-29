@@ -173,3 +173,38 @@ test("the gateway shows the old debt it paid apart, and after a good answer it d
   p.close();
   w.close();
 });
+
+test("before the first answer the gateway asks for one deposit at most, however high Pepe's price cap is", async () => {
+  const c = { channel: "C", provider: "G" } as SavedChannel;
+  const asked: bigint[] = [];
+  let price = 100_000n; // Pepe's cap, until the provider has said its price
+  let known = false;
+  const fake = {
+    expectedPrice: () => price,
+    knowsPrice: () => known,
+    ensureChannel: async (_deposit: bigint, _provider: unknown, _log: unknown, atLeast: bigint) => {
+      asked.push(atLeast);
+      return c;
+    },
+    ask: async () => {
+      if (!known) {
+        price = 20_000n;
+        known = true;
+        throw new Error("the provider hung up"); // it had said its price: a failed answer is enough
+      }
+      return { text: "", tokens: 0, vouchers: 0, paid: 0n, model: "m", finish: "stop" };
+    },
+  } as unknown as Pepe;
+  const pay = payWithPepe(fake, "ws://x", 5_000_000n);
+  const go = (maxTokens: number) => pay(hi, maxTokens, () => {}, new AbortController().signal);
+  await assert.rejects(go(512), /hung up/); // 51.2 million at the cap: ten deposits, for an answer that may cost far less
+  await go(512); // 10.24 million at the real price: all of it, so a long answer is not cut
+  await go(5);
+  assert.deepEqual(asked, [5_000_000n, 10_240_000n, 100_000n]);
+  // A small first answer does not ask for more than it needs.
+  price = 1_000n;
+  known = false;
+  asked.length = 0;
+  await assert.rejects(go(5), /hung up/);
+  assert.deepEqual(asked, [5_000n]);
+});

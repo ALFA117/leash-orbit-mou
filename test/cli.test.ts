@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { StrKey } from "@stellar/stellar-sdk";
 import { WebSocketServer } from "ws";
 import { runAgent } from "../src/agent/agent-run.ts";
-import { checkProvider, describeError, ProviderDownError, ProviderRefusedError, ProviderUrlError, providerUrl, runCli } from "../src/lib/cli.ts";
+import { checkProvider, describeError, ProviderDownError, ProviderRefusedError, ProviderUrlError, portFromEnv, providerUrl, runCli } from "../src/lib/cli.ts";
 import { ROOT } from "../src/lib/config.ts";
 import { SorobanError } from "../src/lib/soroban.ts";
 
@@ -309,3 +309,46 @@ test("src/agent/cli.ts: PORT alone moves the default PROVIDER_URL", async () => 
   assert.equal(r.code, 1, r.stderr);
   assert.match(r.stderr, new RegExp(`^agent: no provider at ws://localhost:${port}; `));
 });
+
+test("portFromEnv: unset or empty is the default, and anything that is not a port is named", () => {
+  assert.equal(portFromEnv("PORT", 8787, {}), 8787);
+  assert.equal(portFromEnv("PORT", 8787, { PORT: " " }), 8787);
+  assert.equal(portFromEnv("PORT", 8787, { PORT: "0" }), 0);
+  assert.equal(portFromEnv("PORT", 8787, { PORT: "65535" }), 65_535);
+  for (const bad of ["abc", "-1", "65536", "87.8", "1e3", "0x10"]) assert.throws(() => portFromEnv("PORT", 8787, { PORT: bad }), new RegExp(`^Error: PORT "${bad.replace(".", "\\.")}" must be a port number`));
+});
+
+test("listenOrExit: a port in use exits 1 with one line, also with a WebSocketServer on the same server", async () => {
+  const taken = createHttpServer();
+  await new Promise<void>((done) => taken.listen(0, "127.0.0.1", done));
+  const { port } = taken.address() as AddressInfo;
+  const code = `
+    import { createServer } from "node:http";
+    import { WebSocketServer } from "ws";
+    import { listenOrExit } from "./src/lib/cli.ts";
+    const http = createServer();
+    new WebSocketServer({ server: http });
+    listenOrExit("demo", http, ${port}, "127.0.0.1", "PORT", () => console.log("listening"));`;
+  try {
+    const run = await new Promise<{ code: unknown; stdout: string; stderr: string }>((done) =>
+      execFile(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { cwd: ROOT, env: { ...process.env, VERBOSE: "" } }, (e, stdout, stderr) => done({ code: e ? e.code : 0, stdout, stderr })),
+    );
+    assert.equal(run.code, 1, run.stderr);
+    assert.equal(run.stdout, "");
+    assert.equal(run.stderr.trim(), `demo: port ${port} is already in use: stop the other process, or set PORT to a free port`);
+  } finally {
+    taken.close();
+  }
+});
+
+for (const [script, name] of [
+  ["src/provider/server.ts", "provider"],
+  ["src/demo/server.ts", "demo"],
+] as const) {
+  test(`${script}: with no deployment or keys, one named line and exit 1, not a stack`, async () => {
+    const r = await runEntry(script, { PORT: "0" });
+    assert.equal(r.code, 1, r.stderr);
+    assert.match(r.stderr, new RegExp(`^${name}: `));
+    assert.doesNotMatch(r.stderr, /\n\s+at /);
+  });
+}

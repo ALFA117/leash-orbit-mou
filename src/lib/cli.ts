@@ -3,6 +3,8 @@
  * the owner's commands): where the provider is, a quick check that it answers, and one named line
  * per known error instead of a raw stack trace. VERBOSE=1 also prints the stack.
  */
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { StrKey } from "@stellar/stellar-sdk";
 import WebSocket from "ws";
 import { type Announcement, readAnnouncement } from "./announce.ts";
@@ -23,6 +25,33 @@ export function providerAddress(env: Record<string, string | undefined> = proces
   if (!v) return undefined;
   if (!StrKey.isValidEd25519PublicKey(v)) throw new Error("PROVIDER_ADDRESS is not a valid Stellar address (G..., 56 characters)");
   return v;
+}
+
+/** The port in the variable `name`. Unset or empty: `fallback`. 0 means any free port. */
+export function portFromEnv(name: string, fallback: number, env: Record<string, string | undefined> = process.env): number {
+  const v = env[name]?.trim();
+  if (!v) return fallback;
+  if (!/^\d{1,5}$/.test(v) || Number(v) > 65_535) throw new Error(`${name} "${v}" must be a port number, at most 65535`);
+  return Number(v);
+}
+
+/**
+ * Listens, or prints `<name>: <one line>` and exits 1 (the port is taken, or HOST is not this machine's).
+ * The handler goes first: a WebSocketServer on the same server repeats its errors, and would throw.
+ * `ready` gets the port it listens on, which the system chose if `port` is 0.
+ */
+export function listenOrExit(name: string, server: Server, port: number, host: string, variable: string, ready: (port: number) => void): void {
+  const failed = (e: NodeJS.ErrnoException) => {
+    const why = e.code === "EADDRINUSE" ? `port ${port} is already in use: stop the other process, or set ${variable} to a free port` : describeError(e);
+    console.error(printable(`${name}: ${why}`));
+    verboseStack(e);
+    process.exit(1);
+  };
+  server.prependOnceListener("error", failed);
+  server.listen(port, host, () => {
+    server.off("error", failed);
+    ready((server.address() as AddressInfo).port);
+  });
 }
 
 /** Nothing answers at the provider's address. Raised before any channel is opened. */

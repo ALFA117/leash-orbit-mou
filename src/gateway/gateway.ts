@@ -31,7 +31,7 @@ const CHECK_AGAIN_MS = 10_000;
  * gets nothing sent and nothing signed.
  */
 export function payWithPepe(
-  pepe: Pick<Pepe, "ensureChannel" | "ask" | "expectedPrice"> & Partial<Pick<Pepe, "expectedInputCost" | "checkAnnounced">>,
+  pepe: Pick<Pepe, "ensureChannel" | "ask" | "expectedPrice"> & Partial<Pick<Pepe, "expectedInputCost" | "checkAnnounced" | "knowsPrice">>,
   url: string,
   deposit: bigint,
   log: (s: string) => void = () => {},
@@ -52,8 +52,10 @@ export function payWithPepe(
     }
     answeredAt = -Infinity;
     // Enough for the whole answer at the price the provider last asked (Pepe's cap before the first
-    // answer), plus the prompt if the provider charges for it.
-    const atLeast = BigInt(maxTokens) * pepe.expectedPrice(provider) + (pepe.expectedInputCost?.(messages, provider) ?? 0n);
+    // answer), plus the prompt if the provider charges for it. Before that answer, one deposit at most, as in
+    // `pnpm agent`: the cap can be far above the real price, and must not add a deposit at every restart.
+    const need = BigInt(maxTokens) * pepe.expectedPrice(provider) + (pepe.expectedInputCost?.(messages, provider) ?? 0n);
+    const atLeast = pepe.knowsPrice?.(provider) || need < deposit ? need : deposit;
     const c = await pepe.ensureChannel(deposit, provider, log, atLeast);
     if (signal.aborted) throw new CancelledError();
     const r = await pepe.ask(url, c, messages, maxTokens, { onText, signal });

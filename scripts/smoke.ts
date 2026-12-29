@@ -86,7 +86,7 @@ try {
   const xlm = Number(body.balances?.find((b) => b.asset_type === "native")?.balance ?? 0);
   const ok = r.ok && xlm >= 10;
   if (!ok) failed++;
-  feeLine = `${ok ? "PASS" : "FAIL"}  fee account of the real sends ${feeAccount}: ${r.ok ? `${xlm} testnet XLM` : `HTTP ${r.status}`}${ok ? "" : r.status === 404 ? `; create it again: curl "https://friendbot.stellar.org/?addr=${feeAccount}"` : "; send it testnet XLM from any account (friendbot only creates accounts)"}`;
+  feeLine = `${ok ? "PASS" : "FAIL"}  fee account of the real sends ${feeAccount}: ${r.ok ? `${xlm} testnet XLM` : `HTTP ${r.status}`}${ok ? "" : r.status === 404 ? `; create it again: curl "https://friendbot.stellar.org/?addr=${feeAccount}"` : `; add testnet XLM: curl "https://friendbot.stellar.org/?addr=${feeAccount}", or send it from any account`}`;
 } catch (e) {
   failed++;
   feeLine = `FAIL  fee account of the real sends ${feeAccount}: no answer from Horizon (${(e as Error).message})`;

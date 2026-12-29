@@ -19,10 +19,12 @@ await runCli("attacks", main, { guard: () => loadDeployment().channelGuard });
 
 async function main(): Promise<number> {
   const url = providerUrl();
-  await checkProvider(url);
+  const said = await checkProvider(url);
   const a: Actors = loadActors();
   a.dep = await withLiveRules(a);
   const pepe = new Pepe(a, priceFromEnv("MAX_PRICE_PER_TOKEN"), inputPriceFromEnv("MAX_INPUT_PRICE_PER_TOKEN"));
+  // Before the channel: a wrong address or price must not lock a deposit.
+  pepe.checkAnnounced(said);
   await pepe.reconcile(undefined, (s) => console.log(`· ${s}`));
   const c = await pepe.ensureChannel(5_000_000n, undefined, (s) => console.log(`· ${s}`), answerNeeds(pepe, ATTACK_PROMPT, ATTACK_MAX_TOKENS));
   const ctx = { channel: c.channel, providerUrl: url };

@@ -74,7 +74,7 @@ async function surfaces(run: (s: { demo: number; gateway: number; used: string[]
       },
     },
   } as unknown as Actors;
-  const pepe = { current: () => undefined, expectedPrice: () => 1n, expectedInputCost: () => 0n, ensureChannel: spend("open"), reclaim: spend("reclaim") } as unknown as Pepe;
+  const pepe = { checkAnnounced: () => {}, current: () => undefined, expectedPrice: () => 1n, expectedInputCost: () => 0n, ensureChannel: spend("open"), reclaim: spend("reclaim") } as unknown as Pepe;
   const providers = [{ id: "a", label: "Provider A", path: "/", p: { address: contract, llm: { name: "mock" }, close: spend("close") } }] as unknown as DemoProvider[];
   const d = createDemo({ a, pepe, providers, port: 0, host: "127.0.0.1", attacks: [{ id: "x", title: "X", who: "agent", run: spend("attack") }], controls: [] });
   const pay: Pay = async () => {
@@ -298,7 +298,7 @@ test("a misspelt freeze, limit, key or provider is a 400 and signs nothing", { t
 test("a line separator in the model's text reaches the page like any other letter", { timeout: 10_000 }, async () => {
   const text = "one\u2028two\u2029three";
   const pepe = {
-    current: () => undefined, expectedPrice: () => 1n, expectedInputCost: () => 0n, ensureChannel: async () => ({ channel: "C" }),
+    checkAnnounced: () => {}, current: () => undefined, expectedPrice: () => 1n, expectedInputCost: () => 0n, ensureChannel: async () => ({ channel: "C" }),
     ask: async (_u: string, _c: unknown, _p: unknown, _m: number, ev: { onText(t: string): void }) => {
       ev.onText(text);
       return { ...answer, text };

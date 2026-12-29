@@ -34,14 +34,16 @@ const { channel, tx: open } = await openChannel(a.sb, a.agent, {
   commitment: a.commitment,
 });
 console.error(`· opened ${channel}`);
-const removed = await setProviders(approved.filter((p) => p !== target));
-console.error("· the owner removed the provider");
 
 let by = "";
+let removeTx = "";
 let closeTx = "";
 let refundTx = "";
 let restored = "";
 try {
+  // Inside the try: if it lands but its answer is lost, the owner still approves the provider again.
+  removeTx = (await setProviders(approved.filter((p) => p !== target))).hash;
+  console.error("· the owner removed the provider");
   try {
     await topUp(a.sb, a.agent, channel, 1_000_000n);
     throw new Error("LEAKED: the top-up went through");
@@ -57,7 +59,8 @@ try {
   if ((await readChannel(a.sb, channel)).balance !== 0n) throw new Error("the channel still holds money");
   console.error("· Pepe took the money back");
 } finally {
+  if (!refundTx) console.error(`· channel ${channel} may still hold 0.1 USDC: Pepe's close or refund did not finish`);
   restored = (await setProviders(approved)).hash;
   console.error("· the owner approved the provider again");
 }
-console.log(JSON.stringify({ channel, openTx: open.hash, removeTx: removed.hash, topUpBlockedBy: by, closeTx, refundTx, restoreTx: restored }, null, 2));
+console.log(JSON.stringify({ channel, openTx: open.hash, removeTx, topUpBlockedBy: by, closeTx, refundTx, restoreTx: restored }, null, 2));

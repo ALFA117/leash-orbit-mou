@@ -33,10 +33,11 @@ import * as ChannelClient from "@stellar/mpp/channel/client";
 import { loadAgent, type AgentActors } from "../../src/lib/actors.ts";
 import { openChannel, readChannel, verifyVoucher } from "../../src/lib/channel.ts";
 import { dataDir, loadSecrets, need, type Deployment } from "../../src/lib/config.ts";
-import { readJson, writeJson } from "../../src/lib/json-file.ts";
+import { writeJson } from "../../src/lib/json-file.ts";
 import { MockLlm, pickLlm, type Llm } from "../../src/lib/llm.ts";
 import { LIST_PRICE } from "../../src/lib/protocol.ts";
 import { SorobanError } from "../../src/lib/soroban.ts";
+import { ChannelBook, type SavedChannel } from "../../src/agent/book.ts";
 import { Pepe } from "../../src/agent/pepe.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -74,17 +75,23 @@ const sdkLogger = {
   error: (msg: string) => say(`   [sdk] ${msg}`),
 };
 
-/** Same shape as Pepe's own record in src/agent/pepe.ts, so `pnpm reclaim` finds this channel. */
-interface SavedChannel {
-  channel: string;
-  provider: string;
-  commitmentSecretHex: string;
-  signed: string;
-  openTx: string;
+/** Pepe's own channel book, so `pnpm reclaim` finds this run's channel. It never holds the voucher secret. */
+const book = () => new ChannelBook(join(dataDir(), "pepe-channels.json"));
+/** The record of a channel this run opened or adopted, saved in the book. */
+function saveOpen(s: Setup, channel: string, openTx?: string): SavedChannel {
+  const c: SavedChannel = { channel, provider: s.dep.provider, commitmentPublicHex: s.a.commitment.publicHex, signed: "0", status: "open", openTx, createdAt: Date.now() };
+  book().put(c);
+  return c;
 }
-const channelsFile = () => join(dataDir(), "pepe-channels.json");
-const savedChannels = () => readJson<Record<string, SavedChannel>>(channelsFile()) ?? {};
-const saveChannel = (c: SavedChannel) => writeJson(channelsFile(), { ...savedChannels(), [c.provider]: c });
+/** A channel of an earlier run, other than `except`, that still holds money. */
+async function unfinished(s: Setup, except?: string): Promise<{ channel: string; balance: bigint } | undefined> {
+  for (const c of book().all()) {
+    if (c.provider !== s.dep.provider || c.status === "closed" || c.channel === except) continue;
+    const { balance } = await readChannel(s.a.sb, c.channel);
+    if (balance > 0n) return { channel: c.channel, balance };
+  }
+  return undefined;
+}
 
 /** Everything the run needs, checked before anything is sent. */
 interface Setup {
@@ -126,12 +133,10 @@ async function usdcBalance(s: Setup, who: string): Promise<bigint> {
 
 /** An earlier run that stopped half-way must be reclaimed before a new channel replaces its record. */
 async function refuseUnfinished(s: Setup): Promise<void> {
-  const earlier = savedChannels()[s.dep.provider];
-  if (!earlier) return;
-  const st = await readChannel(s.a.sb, earlier.channel);
-  if (st.balance > 0n) {
+  const earlier = await unfinished(s);
+  if (earlier) {
     throw new Error(
-      `an earlier run left ${usdc(st.balance)} in channel ${earlier.channel}. Get it back first, from the repo root:\n` +
+      `an earlier run left ${usdc(earlier.balance)} in channel ${earlier.channel}. Get it back first, from the repo root:\n` +
         `  LEASH_DATA_DIR=${dataDir()} pnpm reclaim`,
     );
   }
@@ -161,8 +166,7 @@ async function openGuarded(s: Setup): Promise<SavedChannel> {
     throw e;
   }
   const { channel, tx } = opened;
-  const saved: SavedChannel = { channel, provider: s.dep.provider, commitmentSecretHex: s.a.commitment.secretHex, signed: "0", openTx: tx.hash };
-  saveChannel(saved);
+  const saved = saveOpen(s, channel, tx.hash);
   say(`   channel   ${channel}`);
   say(`   open tx   ${tx.hash}`);
   say(`             ${txLink(tx.hash)}`);
@@ -265,7 +269,7 @@ async function pay(s: Setup, saved: SavedChannel, base: string): Promise<Receipt
             say(`   402 challenge for ${ev.amount} base units; Pepe's key signs a voucher for ${ev.cumulativeAmount} in total`);
           }
           // Like Pepe: what it signed is on disk before the voucher leaves.
-          if (ev.type === "signed") saveChannel({ ...saved, signed: ev.cumulativeAmount });
+          if (ev.type === "signed") book().raiseSigned(saved.channel, BigInt(ev.cumulativeAmount));
         },
       }),
     ],
@@ -394,11 +398,11 @@ async function adoptAndReclaim(s: Setup, channel: string): Promise<void> {
     say("   it is already empty: nothing to recover");
     return;
   }
-  const earlier = savedChannels()[s.dep.provider];
-  if (earlier && earlier.channel !== channel && (await readChannel(s.a.sb, earlier.channel)).balance > 0n) {
+  const earlier = await unfinished(s, channel);
+  if (earlier) {
     throw new Error(`the data dir already tracks ${earlier.channel}, which still holds money: reclaim it first`);
   }
-  saveChannel({ channel, provider: s.dep.provider, commitmentSecretHex: s.a.commitment.secretHex, signed: "0", openTx: earlier?.channel === channel ? earlier.openTx : "" });
+  saveOpen(s, channel);
   const r = await new Pepe(s.a).reclaim((line) => say(`   ${line}`), s.dep.provider);
   say(`   ${usdc(r.refunded)} back to Pepe (close_start ${r.closeTx ?? "-"}, refund ${r.refundTx ?? "-"})`);
 }
@@ -438,9 +442,10 @@ async function main(): Promise<void> {
     say(`   close tx  ${closeTx}`);
     say(`             ${txLink(closeTx)}`);
     const withdrawn = await checkClosed(s, saved.channel, latest, { pepe, provider });
+    book().patch(saved.channel, { status: "closed", closeTx });
 
     say(`Done: ${receipts.length} answers paid off-chain through the MPP SDK, 2 transactions on-chain.`);
-    say(`   open  ${txLink(saved.openTx)}`);
+    say(`   open  ${txLink(saved.openTx!)}`);
     say(`   close ${txLink(closeTx)}`);
     const runFile = join(dataDir(), "mpp-interop-run.json");
     writeJson(runFile, {

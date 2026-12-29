@@ -14,7 +14,7 @@
  */
 import { Pepe } from "../agent/pepe.ts";
 import { loadAgent } from "../lib/actors.ts";
-import { checkProvider, ProviderDownError, providerAddress, providerUrl, runCli } from "../lib/cli.ts";
+import { checkProvider, listenOrExit, portFromEnv, ProviderDownError, providerAddress, providerUrl, runCli } from "../lib/cli.ts";
 import { loadDeployment } from "../lib/config.ts";
 import { explain } from "../lib/explain.ts";
 import { depositFromEnv, describePrice, inputPriceFromEnv, priceFromEnv } from "../lib/price.ts";
@@ -23,7 +23,7 @@ import { createGateway, payWithPepe } from "./gateway.ts";
 await runCli(
   "gateway",
   async () => {
-    const port = Number(process.env.GATEWAY_PORT ?? 8788);
+    const port = portFromEnv("GATEWAY_PORT", 8788);
     const url = providerUrl();
     const provider = providerAddress();
     const deposit = depositFromEnv();
@@ -33,7 +33,7 @@ await runCli(
     // Settles opens whose answer was lost before a restart (network errors leave them for later).
     await pepe.reconcile(undefined, (s) => console.log(`· ${s}`)).catch((e: unknown) => console.log(`· could not check pending channels: ${(e as Error).message}`));
 
-    createGateway({
+    const gateway = createGateway({
       apiKey: process.env.LEASH_GATEWAY_KEY || undefined,
       pay: payWithPepe(pepe, url, deposit, (s) => console.log(`· ${s}`), checkProvider, provider),
       describe(e) {
@@ -43,7 +43,8 @@ await runCli(
         return { status: 502, message: (e as Error).message.split("\n")[0]! };
       },
       onPaid: (r) => console.log(`paid ${Number(r.paid) / 1e7} USDC for ${r.tokens} tokens${r.settled ? ` and ${Number(r.settled) / 1e7} USDC for earlier unpaid ones` : ""}, ${r.vouchers} vouchers (${r.model})`),
-    }).listen(port, "127.0.0.1", () => console.log(`OpenAI-style API on http://127.0.0.1:${port}/v1, paid per token by ${a.dep.pepeAccount.slice(0, 6)}…`));
+    });
+    listenOrExit("gateway", gateway, port, "127.0.0.1", "GATEWAY_PORT", (live) => console.log(`OpenAI-style API on http://127.0.0.1:${live}/v1, paid per token by ${a.dep.pepeAccount.slice(0, 6)}…`));
   },
   { guard: () => loadDeployment().channelGuard },
 );
